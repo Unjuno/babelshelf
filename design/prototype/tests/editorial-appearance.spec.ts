@@ -333,6 +333,19 @@ test('curved navigation keeps its Input anchor round and labels only an active d
  await input.click();await expect(input).toHaveAttribute('aria-expanded','false');await expect(input).toHaveAttribute('aria-current','page');
 });
 
+test('navigation supports menu-key movement and returns focus to Input on Escape',async({page})=>{
+ await page.goto('/');
+ const input=page.getByRole('button',{name:'Input',exact:true});await input.focus();
+ await page.keyboard.press('ArrowDown');
+ const menu=page.getByRole('menu',{name:'Go to'});
+ await expect(menu).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Memory',exact:true})).toBeFocused();
+ await page.keyboard.press('ArrowDown');await expect(page.getByRole('menuitem',{name:'Schedule',exact:true})).toBeFocused();
+ await page.keyboard.press('End');await expect(page.getByRole('menuitem',{name:'Settings',exact:true})).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(menu).toHaveCount(0);await expect(input).toBeFocused();
+});
+
 test('touch hold, slide and release selects the destination on the arc',async({page,context})=>{
  await page.setViewportSize({width:390,height:844});await page.goto('/');
  const input=page.getByRole('button',{name:'Input',exact:true});

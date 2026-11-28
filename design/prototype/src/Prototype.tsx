@@ -149,17 +149,18 @@ import {ModelSetSheets,type ModelSetSheetsView} from './ModelSetSheets';
 import { deletionContents, canRestore, trashLocation } from './memory-trash';
 import { memoryFilePath as filePath, uniqueMemoryFilePath, memoryFolderPath as folderPath, suggestedNoteName, SYSTEM_FOLDERS, isSystemFolder, MAX_FOLDER_DEPTH } from './memory-paths';
 import { memoryBreadcrumbs, memoryFolderEntries, memoryNoteMatchesLocation, memoryNoteMatchesScope, memoryCreationFolder, type MemoryScope } from './memory-navigation';
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {DeferredViewBoundary} from './DeferredViewBoundary';
 import {applyLocalFont,localFontStore} from './local-fonts';
 import type {LocalFont} from './local-font-contract.ts';
 import {appearancePaletteStyle} from './appearance-palette';
 import {runDeviceMemorySmokeTest} from './device-memory-smoke';
 import {readViewLocation,saveViewLocation,type Page,type SettingsPanel} from './view-location';
-import { ChatCircle, FolderSimple, GearSix, Camera, Microphone, PaperPlaneTilt, FileText, CaretRight, CaretDown, ArrowLeft, ArrowClockwise, WifiHigh, WifiSlash, X, Plus, Check, Clock, Bell, DotsThree, Trash, Play } from '@phosphor-icons/react';
+import { FolderSimple, Camera, Microphone, PaperPlaneTilt, FileText, CaretRight, CaretDown, ArrowLeft, ArrowClockwise, WifiHigh, WifiSlash, X, Plus, Check, Clock, Bell, DotsThree, Trash, Play } from '@phosphor-icons/react';
 import {CorrectionTargetSheet,useCorrectionTargetChoice} from './CorrectionTargetSheet';
 import {SourcedCalculationSheet,useSourcedCalculationReview} from './SourcedCalculationSheet';
 import {MemoryCreationSheet} from './MemoryCreationSheet';
+import {FanNavigation} from './FanNavigation';
 import { BottomSheet, KeyboardInput, KeyboardTextarea, MobileScroll, useKeyboard, useKeyboardInsets } from './mobile';
 
 type Schedule = TaskView;
@@ -187,7 +188,6 @@ const initialNotes: Note[] = [
   ...builtinPackageNotes,
   ...initialPreferenceNotes,
 ];
-const tabs = [{id:'input' as Page,label:'Input',icon:ChatCircle},{id:'memory' as Page,label:'Memory',icon:FolderSimple},{id:'schedule' as Page,label:'Schedule',icon:Clock},{id:'notifications' as Page,label:'Notifications',icon:Bell},{id:'settings' as Page,label:'Settings',icon:GearSix}];
 
 
 configureSemanticSearchRuntime(modelId=>knowledge.createSemanticSearchRuntime(modelId));
@@ -749,110 +749,7 @@ export default function Prototype() {
  const [semanticMemoryHits,setSemanticMemoryHits]=useState<MemoryPassageResult[]>([]),[semanticMemorySearchState,setSemanticMemorySearchState]=useState<'idle'|'not-ready'|'searching'|'ready'|'error'>('idle');
  function browseMemory(scope:MemoryScope,path=''){requestEditorExit(()=>{keyboard.hide();setMemoryScope(scope);setActiveFolder(path);setOpened(null);setEditing(false);setQuery('');});}
  const files=useRef<HTMLInputElement>(null), mediaFiles=useRef<HTMLInputElement>(null), cameraFiles=useRef<HTMLInputElement>(null), toolPackageImport=useRef<HTMLInputElement>(null);
- const [navOpen,setNavOpen]=useState(false),[navTarget,setNavTarget]=useState<Page|null>(null);
- const home=useRef<HTMLButtonElement>(null),navButtons=useRef<Partial<Record<Page,HTMLButtonElement|null>>>({});
- const holdTimer=useRef<ReturnType<typeof setTimeout>|null>(null),gestureClicks=useRef<Array<{x:number;y:number;until:number}>>([]),targetRef=useRef<Page|null>(null);
- const press=useRef<{id:number;x:number;y:number;held:boolean;moved:boolean}|null>(null);
- function clearHold(){if(holdTimer.current){clearTimeout(holdTimer.current);holdTimer.current=null;}}
- function releasePressCapture(){
-  const active=press.current;press.current=null;
-  const button=home.current;
-  if(active&&button?.hasPointerCapture(active.id)){
-   try{button.releasePointerCapture(active.id);}catch{/* The browser may have already released a cancelled pointer. */}
-  }
- }
- function clearGestureClickSuppression(){gestureClicks.current=[];}
- function suppressGestureClick(x:number,y:number){
-  const now=Date.now(),active=gestureClicks.current.filter(item=>item.until>=now);
-  active.push({x,y,until:now+750});
-  // Touch compatibility clicks can arrive after a following gesture has
-  // already completed. Keep a small, time-bounded queue rather than replacing
-  // the previous gesture's location with the newest one.
-  gestureClicks.current=active.slice(-16);
-  // Ignore only a compatibility click at the completed touch/pen gesture's
-  // location. A bounded queue avoids poisoning later intentional activations.
- }
- function consumeGestureClick(event:React.MouseEvent<HTMLButtonElement>){
-  const now=Date.now();gestureClicks.current=gestureClicks.current.filter(item=>item.until>=now);
-  if(!gestureClicks.current.length)return false;
-  const native=event.nativeEvent as unknown as PointerEvent;
-  if(native.pointerType==='mouse')return false;
-  if(native.pointerType==='touch'||native.pointerType==='pen'){
-   const index=gestureClicks.current.findIndex(item=>Math.hypot(event.clientX-item.x,event.clientY-item.y)<32);
-   if(index>=0)gestureClicks.current.splice(index,1);
-   return index>=0;
-  }
-  // Older engines may expose touch compatibility clicks as MouseEvent. Keep
-  // keyboard activation (detail=0) and clicks elsewhere fully functional.
-  const index=event.detail>0?gestureClicks.current.findIndex(item=>Math.hypot(event.clientX-item.x,event.clientY-item.y)<32):-1;
-  const matches=index>=0;
-  if(matches)gestureClicks.current.splice(index,1);
-  return matches;
- }
- function markTarget(next:Page|null){targetRef.current=next;setNavTarget(next);}
- function closeNav(){clearHold();releasePressCapture();setNavOpen(false);markTarget(null);}
- function showNav(){keyboard.hide();setNavOpen(true);markTarget(null);}
- useEffect(()=>()=>{clearHold();releasePressCapture();clearGestureClickSuppression();},[]);
- function beginHold(e:PointerEvent<HTMLButtonElement>){
-  if(!e.isPrimary||e.button!==0)return;
-  // A new primary pointer supersedes any gesture whose terminal event was
-  // lost (for example when the page loses focus during a touch interaction).
-  if(press.current)releasePressCapture();
-  clearHold();markTarget(null);
-  // Mouse/trackpad clicks use a persistent menu; only touch/pen owns a hold gesture.
-  if(e.pointerType!=='touch'&&e.pointerType!=='pen'){press.current=null;return;}
-  // Retain guards for completed gestures: their compatibility click may be
-  // delayed until after this new gesture finishes.
-  const gesture={id:e.pointerId,x:e.clientX,y:e.clientY,held:false,moved:false};
-  press.current=gesture;
-  e.currentTarget.setPointerCapture(e.pointerId);
-  // Bind the timer to this exact gesture. A timeout already queued when a
-  // pointer is cancelled must never turn the next pointer's press into a hold.
-  holdTimer.current=setTimeout(()=>{if(press.current!==gesture)return;gesture.held=true;showNav();},80);
- }
- function slideHold(e:PointerEvent<HTMLButtonElement>){
-  const p=press.current;if(!p||p.id!==e.pointerId)return;
-  if(Math.hypot(e.clientX-p.x,e.clientY-p.y)>12)p.moved=true;
-  if(!p.held){if(p.moved)clearHold();return;}
-  const center=home.current?.getBoundingClientRect();
-  if(center&&Math.hypot(e.clientX-center.x-center.width/2,e.clientY-center.y-center.height/2)<center.width*.6){markTarget(null);return;}
-  const distances=tabs.slice(1).map(t=>{const r=navButtons.current[t.id]?.getBoundingClientRect();return{id:t.id,d:r?Math.hypot(e.clientX-r.x-r.width/2,e.clientY-r.y-r.height/2):Infinity,r};}).sort((a,b)=>a.d-b.d);
-  const previous=distances.find(t=>t.id===targetRef.current),nearest=distances[0];
-  if(previous?.r&&previous.d<previous.r.width*.76&&previous.d<nearest.d+6)return;
-  markTarget(nearest.r&&nearest.d<nearest.r.width*.72?nearest.id:null);
- }
- function finishHold(e:PointerEvent<HTMLButtonElement>){
-  const p=press.current;if(!p||p.id!==e.pointerId)return;
-  slideHold(e);
-  clearHold();suppressGestureClick(e.clientX,e.clientY);releasePressCapture();
-  if(p.held){const next=targetRef.current;if(next){closeNav();navigate(next);}else markTarget(null);}
-  else if(!p.moved){closeNav();navigate('input');}
- }
- function cancelHold(e:PointerEvent<HTMLButtonElement>){
-  const active=press.current;
-  // Capture-loss/cancel can be delivered late after another pointer began.
-  // Only the gesture that owns this pointer may cancel the active press.
-  if(!active||active.id!==e.pointerId)return;
-  // pointercancel has no corresponding compatibility click. Preserve guards
-  // from earlier completed gestures, which may still be awaiting their click.
-  closeNav();
- }
- useEffect(()=>{
-  const reset=()=>{clearHold();releasePressCapture();clearGestureClickSuppression();setNavOpen(false);markTarget(null);};
-  const onPageShow=(event:PageTransitionEvent)=>{if(event.persisted)reset();};
-  const onVisibilityChange=()=>{if(document.visibilityState==='hidden')reset();};
-  window.addEventListener('blur',reset);window.addEventListener('pagehide',reset);window.addEventListener('pageshow',onPageShow);document.addEventListener('visibilitychange',onVisibilityChange);
-  return()=>{window.removeEventListener('blur',reset);window.removeEventListener('pagehide',reset);window.removeEventListener('pageshow',onPageShow);document.removeEventListener('visibilitychange',onVisibilityChange);};
- },[]);
- function navKeys(e:KeyboardEvent<HTMLElement>){
-  if(gestureClicks.current.length)clearGestureClickSuppression();
-  if(e.key==='Escape'){e.preventDefault();if(press.current)suppressGestureClick(press.current.x,press.current.y);closeNav();home.current?.focus();return;}
-  if(['ArrowDown','ArrowRight','ArrowUp','ArrowLeft','Home','End'].includes(e.key)){
-   e.preventDefault();showNav();const currentIndex=tabs.slice(1).findIndex(t=>navButtons.current[t.id]===document.activeElement);
-   const index=e.key==='Home'?0:e.key==='End'?3:(currentIndex+(e.key==='ArrowUp'||e.key==='ArrowLeft'?-1:1)+4)%4;
-   requestAnimationFrame(()=>{markTarget(tabs[index+1].id);navButtons.current[tabs[index+1].id]?.focus();});
-  }
- }
+ const home=useRef<HTMLButtonElement>(null);
  useEffect(()=>{if(sheet)keyboard.hide();},[sheet]);
  const current=notes.find(n=>n.id===opened);
  const editorDirty=editing&&(!editBase.current||editBody!==editBase.current.body||editPath!==editBase.current.path);
@@ -1531,13 +1428,7 @@ export default function Prototype() {
   </MobileScroll>
   {sheet===null&&<div className="app-header-actions"><button type="button" className="app-refresh-button" aria-label="Update app" aria-busy={appRefreshing} title={!downloads?'Switch Online to check for app updates':appRefreshBlocked()?'Finish or save current work before updating':'Check for and apply app updates'} data-blocked={downloads&&appRefreshBlocked()||undefined} disabled={!downloads||appRefreshing} onClick={()=>void refreshApp()}><ArrowClockwise size={18} className={appRefreshing?'is-spinning':undefined}/><span aria-live="polite">{appRefreshing?'Updating…':'Update'}</span></button><button type="button" className={'connection-status'+(downloads?'':' is-offline')} aria-label={`${downloads?'Online':'Offline'} · Tap to switch ${downloads?'Offline':'Online'}`} aria-pressed={downloads} title={`Tap to switch ${downloads?'Offline':'Online'}`} disabled={connectionSaving||storagePending||!storageReady||settingsNeedRecovery} onClick={()=>void setDownloads(!downloads)}>{downloads?<WifiHigh size={17} aria-hidden="true"/>:<WifiSlash size={17} aria-hidden="true"/>}<span>{downloads?'Online':'Offline'}</span></button></div>}
   {page==='memory'&&editing&&<div className="editor-actions" style={{bottom:bottomInset+8}}><div className="action-row"><button className="quiet-button" disabled={editSaving} onClick={()=>requestEditorExit(()=>{keyboard.hide();setEditing(false);})}>Cancel</button><button className="solid-button" disabled={editSaving||storagePending} onClick={save}><Check size={18}/>Save</button></div></div>}
-  <nav aria-label="Main navigation" onKeyDown={navKeys} onBlur={e=>{if(!press.current&&!e.currentTarget.contains(e.relatedTarget))closeNav();}}>
-   {navOpen&&<div className="nav-scrim" onPointerDown={()=>closeNav()} aria-hidden="true"/>}
-   <button ref={home} className={'chat-home'+(page==='input'?' selected':'')+(navOpen?' menu-open':'')} aria-label="Input" aria-haspopup="menu" aria-expanded={navOpen} aria-controls={navOpen?'arc-navigation':undefined} aria-current={page==='input'?'page':undefined} onPointerDown={beginHold} onPointerMove={slideHold} onPointerUp={finishHold} onPointerCancel={cancelHold} onLostPointerCapture={cancelHold} onContextMenu={e=>e.preventDefault()}
-    aria-description="Click: open or close navigation. Touch: hold for 80 milliseconds, slide to a destination, then release. Release without a destination to open the menu." onClick={e=>{if(press.current&&e.detail>0)return;if(consumeGestureClick(e))return;if(navOpen){closeNav();navigate('input');}else{showNav();if(e.detail===0)requestAnimationFrame(()=>navButtons.current.memory?.focus());}}}><ChatCircle size={32} weight={page==='input'?'fill':'regular'}/>{notifications.some(n=>!n.read)&&<span className="unread-badge" aria-label="Unread notifications">{notifications.filter(n=>!n.read).length}</span>}</button>
-   {navOpen&&<>{page!=='input'&&<button type="button" className="back-to-chat quiet-button" onClick={()=>{closeNav();navigate('input');}}>Back to chat</button>}<div className="glass-nav"><svg className="nav-curve" viewBox="0 0 146 146" aria-hidden="true"><path className="curve-edge" d="M101.86 14.98 A75 75 0 0 1 14.98 101.86"/><path className="curve-surface" d="M101.86 14.98 A75 75 0 0 1 14.98 101.86"/></svg><div className="nav-items" id="arc-navigation" role="menu" aria-label="Go to">{tabs.slice(1).map(t=><button ref={el=>{navButtons.current[t.id]=el;}} key={t.id} role="menuitem" aria-label={t.label} aria-current={page===t.id?'page':undefined} className={(page===t.id?'selected ':'')+(navTarget===t.id?'gesture-selected':'')} onFocus={()=>markTarget(t.id)} onPointerMove={e=>{if(!press.current&&(e.movementX||e.movementY))markTarget(t.id);}} onClick={()=>{closeNav();navigate(t.id);}}>{t.id==='notifications'&&notifications.some(n=>!n.read)&&<span className="arc-unread-dot"/>}<t.icon size={23} weight={page===t.id||navTarget===t.id?'fill':'regular'}/></button>)}</div></div>{navTarget&&<div className="arc-choice" role="status">{tabs.find(t=>t.id===navTarget)?.label}</div>}</>}
-
-  </nav>
+  <FanNavigation page={page} unreadCount={notifications.filter(notification=>!notification.read).length} homeRef={home} onOpen={()=>keyboard.hide()} onNavigate={navigate}/>
   {page==='input'&&sheet===null&&<div ref={composerElement} className="composer-dock" style={{bottom:bottomInset+12}}>
    <div className="conversation-manage"><button type="button" className="quiet-button" aria-label={`Manage conversations · ${conversationSessions?.sessions.length??0}`} disabled={!dialogueReady||!conversationSessions||storagePending||sending||taskController.busy||backupBusy} onClick={()=>setSheet('conversations')}>Conversations · {conversationSessions?.sessions.length??'…'}</button></div>
    {storageReady&&dialogueReady&&(offlineApp==='Not prepared'||offlineApp==='Preparation failed')&&<div className="input-file-context"><button type="button" className="quiet-button" onClick={()=>{keyboard.hide();navigate('settings');setSettingsPanel('connection');}}>Prepare offline app</button></div>}
