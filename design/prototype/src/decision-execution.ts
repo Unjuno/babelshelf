@@ -1,4 +1,4 @@
-export type DecisionBackend='webgpu'|'wasm';
+import type {DecisionBackend} from './decision-backend-contract.ts';
 
 /** Prefer WebGPU, but recover through the already packaged WASM backend when
  * GPU session creation fails. Cancellation stays terminal and is never retried.
