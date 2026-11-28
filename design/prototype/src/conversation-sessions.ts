@@ -51,9 +51,9 @@ export function switchConversationSession(value:ConversationSessions,id:string):
 export function renameConversationSession(value:ConversationSessions,id:string,name:string,now:string):ConversationSessions{
  const sessions=copy(value),target=requireSession(sessions,id);if(!validName(name))throw Error('Conversation name required · use 1–80 characters');if(!validTime(now))throw Error('Conversation timestamp invalid');target.name=name.trim();target.updatedAt=now;return validateConversationSessions(sessions);
 }
-export function deleteConversationSession(value:ConversationSessions,id:string,replacementId?:string):ConversationSessions{
- const sessions=copy(value);requireSession(sessions,id);if(sessions.sessions.length===1)throw Error('Create another conversation before deleting the last conversation');
- if(id===sessions.activeId){if(!replacementId||replacementId===id)throw Error('Choose a replacement conversation before deleting the active conversation');requireSession(sessions,replacementId);sessions.activeId=replacementId;}
+export function deleteConversationSession(value:ConversationSessions,id:string,replacementId:string|undefined,now:string):ConversationSessions{
+ const sessions=copy(value);requireSession(sessions,id);if(!validTime(now))throw Error('Conversation timestamp invalid');if(sessions.sessions.length===1)throw Error('Create another conversation before deleting the last conversation');
+ if(id===sessions.activeId){if(!replacementId||replacementId===id)throw Error('Choose a replacement conversation before deleting the active conversation');const replacement=requireSession(sessions,replacementId);sessions.activeId=replacementId;replacement.updatedAt=now;}
  else if(replacementId!==undefined)requireSession(sessions,replacementId);
  sessions.sessions=sessions.sessions.filter(session=>session.id!==id);return validateConversationSessions(sessions);
 }

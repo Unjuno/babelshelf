@@ -498,7 +498,7 @@ export default function Prototype() {
  }
  async function removeConversation(id:string,replacementId?:string){
   if(!conversationSessions||conversationLock.current)return;if(id===conversationSessions.activeId&&!canSwitchConversations){toast('Clear the current draft and remove unsent attachments before deleting this conversation');return;}
-  conversationLock.current=true;setConversationBusy(true);try{await fileFocusQueue.current!.settled();await dialogueWriter.current!.settled();await flushStorage();const next=await knowledge.deleteConversation(id,replacementId,conversationSessions,dialogue.current);if(id===conversationSessions.activeId)adoptConversation(next,true);else setConversationSessions(next.sessions);toast('Conversation deleted');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
+  conversationLock.current=true;setConversationBusy(true);try{await fileFocusQueue.current!.settled();await dialogueWriter.current!.settled();await flushStorage();const next=await knowledge.deleteConversation(id,replacementId,conversationSessions,dialogue.current,new Date().toISOString());if(id===conversationSessions.activeId)adoptConversation(next,true);else setConversationSessions(next.sessions);toast('Conversation deleted');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
  }
  const composerSnapshot=useRef({text:draft,attachments});composerSnapshot.current={text:draft,attachments};
  const theme=appearancePreferences.theme,background=appearancePreferences.background,material=appearancePreferences.glass,activePalette=appearancePreferences.paletteRegistry.find(palette=>palette.id===appearancePreferences.activePaletteId)??null;

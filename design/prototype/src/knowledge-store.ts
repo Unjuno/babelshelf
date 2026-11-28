@@ -591,7 +591,7 @@ export class KnowledgeStore {
   expected=structuredClone(expected);validateConversationSessions(expected);
   return this.transaction<ConversationSessions>(['settings'],'readwrite',(tx,done,fail)=>{const settings=tx.objectStore('settings'),index=settings.get(CONVERSATION_SESSIONS_KEY);index.onsuccess=()=>{try{if(!equal(index.result,expected))throw Error('Conversation list changed in another tab · reopen to continue');const next=renameConversationSession(expected,id,name,now);settings.put(next,CONVERSATION_SESSIONS_KEY);done(next);}catch(error){fail(error);}};index.onerror=()=>fail(Error('Conversation list unavailable'));});
  }
- async deleteConversation(id:string,replacementId:string|undefined,expected:ConversationSessions,before:Dialogue):Promise<{sessions:ConversationSessions;dialogue:Dialogue}>{
+ async deleteConversation(id:string,replacementId:string|undefined,expected:ConversationSessions,before:Dialogue,now:string):Promise<{sessions:ConversationSessions;dialogue:Dialogue}>{
   expected=structuredClone(expected);before=structuredClone(before);validateConversationSessions(expected);validateDialogue(before);
   return this.transaction<{sessions:ConversationSessions;dialogue:Dialogue}>(['settings','runs'],'readwrite',(tx,done,fail)=>{
    const settings=tx.objectStore('settings'),runs=tx.objectStore('runs'),index=settings.get(CONVERSATION_SESSIONS_KEY),current=settings.get('ui-v1-dialogue'),target=settings.get(conversationDialogueKey(id)),runKeys=runs.getAllKeys(),runValues=runs.getAll();let pending=5;
@@ -600,10 +600,10 @@ export class KnowledgeStore {
     const removedDialogue=id===expected.activeId?before:target.result?validateDialogue(target.result):emptyDialogue(),turnIds=new Set(removedDialogue.turns.map(turn=>turn.id));
     const discardActivity=()=>{for(let i=0;i<runKeys.result.length;i++){const value=runValues.result[i];if(turnIds.has(value?.turnId)&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type))runs.delete(runKeys.result[i]);}};
     if(id===expected.activeId){if(expected.sessions.length===1)throw Error('Create another conversation before deleting the last conversation');if(!replacementId)throw Error('Choose another conversation first');const replacement=settings.get(conversationDialogueKey(replacementId));replacement.onsuccess=()=>{try{
-      const targetDialogue=replacement.result?validateDialogue(replacement.result):emptyDialogue(),next=deleteConversationSession(expected,id,replacementId),sessions:ConversationSessions={...next,sessions:next.sessions.map(item=>item.id===replacementId?{...item,updatedAt:new Date().toISOString()}:item)};validateConversationSessions(sessions);
+      const targetDialogue=replacement.result?validateDialogue(replacement.result):emptyDialogue(),sessions=deleteConversationSession(expected,id,replacementId,now);validateConversationSessions(sessions);
       discardActivity();settings.delete(conversationDialogueKey(replacementId));settings.put(targetDialogue,'ui-v1-dialogue');settings.put(sessions,CONVERSATION_SESSIONS_KEY);done({sessions,dialogue:targetDialogue});
      }catch(error){fail(error);}};replacement.onerror=()=>fail(Error('Replacement conversation unavailable'));}
-    else{const next=deleteConversationSession(expected,id);discardActivity();settings.delete(conversationDialogueKey(id));settings.put(next,CONVERSATION_SESSIONS_KEY);done({sessions:next,dialogue:before});}
+    else{const next=deleteConversationSession(expected,id,undefined,now);discardActivity();settings.delete(conversationDialogueKey(id));settings.put(next,CONVERSATION_SESSIONS_KEY);done({sessions:next,dialogue:before});}
    }catch(error){fail(error);}};
    index.onsuccess=current.onsuccess=target.onsuccess=runKeys.onsuccess=runValues.onsuccess=commit;
    index.onerror=current.onerror=target.onerror=runKeys.onerror=runValues.onerror=()=>fail(Error('Conversation state unavailable'));
