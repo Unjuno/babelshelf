@@ -8,10 +8,10 @@ import {bindVoice} from './voice-input.ts';
 import type {VoiceInput} from './voice-input-contract.ts';
 import {recoverSubmittedInput} from './input-recovery.ts';
 
-export type SubmissionAttachment={id:string;name:string;kind:OriginalKind;size:number;status:string;asset?:OriginalRef;file?:File;prepared?:OriginalAsset;reviewedText?:ReviewedText;reading?:InputReadingRef;voice?:VoiceInput};
-type Sent<T extends SubmissionAttachment>=Omit<T,'file'|'prepared'|'reviewedText'>&{asset:OriginalRef};
+export type InputSubmissionAttachment={id:string;name:string;kind:OriginalKind;size:number;status:string;asset?:OriginalRef;file?:File;prepared?:OriginalAsset;reviewedText?:ReviewedText;reading?:InputReadingRef;voice?:VoiceInput};
+type Sent<T extends InputSubmissionAttachment>=Omit<T,'file'|'prepared'|'reviewedText'>&{asset:OriginalRef};
 type Snapshot={prior:Dialogue;expected:Dialogue|undefined};
-export type SubmissionPorts<T extends SubmissionAttachment,R>={
+export type SubmissionPorts<T extends InputSubmissionAttachment,R>={
  snapshot:()=>Promise<Snapshot>;
  original:(ref:OriginalRef)=>Promise<OriginalAsset>;
  read:(asset:OriginalAsset,item:T)=>Promise<{status:string;reading?:ReviewedText}>;
@@ -22,7 +22,7 @@ export type SubmissionPorts<T extends SubmissionAttachment,R>={
  * Cancellation cannot roll back a completed storage transaction. Keep its receipt
  * even when Stop occurs during commit; callers must adopt it before continuing.
  */
-export function createInputSubmission<T extends SubmissionAttachment>(id:string,text:string,attachments:T[],check:()=>void){
+export function createInputSubmission<T extends InputSubmissionAttachment>(id:string,text:string,attachments:T[],check:()=>void){
  const items=attachments.map(item=>({...item}));
  let started=false,committed:{text:string;attachments:Sent<T>[]} | null=null;
  return {

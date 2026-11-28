@@ -1,6 +1,6 @@
 # Architecture review and target — 2026-10-28
 
-## Current architecture work queue and decision log · 2026-11-28
+## Current architecture work queue and decision log · 2026-11-29
 
 The source-of-truth module/state map is in [ARCHITECTURE.md](ARCHITECTURE.md). This queue tracks structural work, not product release gates; the latter remain in [REMAINING-GATES.md](REMAINING-GATES.md). A batch is complete only after all callers move, the old path is removed, focused verification passes and any new invariant is enforceable.
 
@@ -8,9 +8,9 @@ The source-of-truth module/state map is in [ARCHITECTURE.md](ARCHITECTURE.md). T
 |---|---|---|---|
 | A1 | Conversation and planner dependency cluster | Stable dialogue record/context shapes, `WorkingFile`, request classification and input-context projection have single owners; every production consumer imports its owner directly. The static source graph has no SCCs. | Done 2026-11-28; callers migrated and cycle rule enforced |
 | A2 | Knowledge/recovery dependency cluster | Keep transaction/CAS authority in `knowledge-store.ts`; publish `NoteView` and backup/restore data shapes from domain contracts. | Done 2026-11-28; callers migrated and source cycle removed |
-| A3 | `Prototype.tsx` orchestration | It is the largest source file. The main chat operation delegates to `executeSubmission`, schedules to `useTasks`/`executeScheduledAnswer`, and file writes to `createReviewedFileSaver` plus `KnowledgeStore`; remaining callbacks coordinate React state and navigation. Extract only a complete operation with explicit inputs/results and migrated callers; keep view state local. | Reviewed 2026-11-29; still open, no further extraction justified from file size alone |
+| A3 | `Prototype.tsx` orchestration | It is the largest source file. Chat, schedule and file-write operations already delegate to `executeSubmission`, `useTasks`/`executeScheduledAnswer`, and `createReviewedFileSaver`/`KnowledgeStore`. Model-set definitions and validation live in `model-sets.ts`; component callbacks coordinate serialized `useKnowledge` updates with sheet/progress state. Extract only a complete operation with explicit inputs/results and migrated callers; keep view state local. | Reviewed 2026-11-29; no additional non-UI workflow boundary found in the model-set flow; still open for a stronger operation candidate |
 | A4 | Preference schema ownership | Model registrations, Model preferences, Harness profiles/preferences, reply-style choices, local font metadata, Appearance and Connection preferences have leaf owners. `preference-records.ts` remains the single authority for version, serialization, group dispatch, persisted-group shape checks and historical migrations. | Done for Model, Harness, Appearance, Connection and local-font metadata contracts; global versioning, serialization, migrations, dispatch and persisted-group shape checks remain centralized |
-| A5 | Architecture enforcement | `scripts/check-architecture.mjs` rejects every static source SCC, protects twenty leaf-contract modules, enforces thirty unique type owners and direct imports from their contract owners, rejects Model, Harness, Appearance and Connection preference type imports through the aggregate and forbids eager backup implementation loading from `KnowledgeStore`. | Done for the scanned static source imports; dynamic imports, package internals and build edges remain outside this bounded rule |
+| A5 | Architecture enforcement | `scripts/check-architecture.mjs` rejects every static source SCC, protects twenty-two leaf-contract modules, enforces thirty-four unique type owners and direct imports from their contract owners, rejects Model, Harness, Appearance and Connection preference type imports through the aggregate and forbids eager backup implementation loading from `KnowledgeStore`. | Done for the scanned static source imports; dynamic imports, package internals and build edges remain outside this bounded rule |
 | A6 | Dialogue persistence leaf dependencies | `dialogue-contract.ts` referenced file-result, original-asset and source-metadata shapes through implementation modules. Give these stable shapes leaf owners and migrate every consumer. | Done 2026-11-28; production callers migrated, single-owner and cycle checks pass |
 
 ## Optimization evidence pool
@@ -53,6 +53,8 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 
 - **ADR-A21 · 2026-11-29 · Read source text once per architecture scan.** `check-architecture.mjs` now reads each discovered source file once and reuses that text for import-edge, unique-owner and direct-import checks. All checks and reported graph counts remain unchanged. On this Windows checkout, one elapsed-time comparison was 21,254.6 ms before and 398.2 ms after; this is a local tooling observation, not a product performance guarantee.
 
+- **ADR-A22 · 2026-11-29 · Give shared model identifiers one owner and distinguish attachment phases.** `decision-backend-contract.ts` owns the provider union used by backend policy and session creation; `model-role-contract.ts` owns the role union used by catalog status, diagnostics and UI. The pre-submit attachment shape is named `InputSubmissionAttachment`; the richer workflow/composer shape is `ComposerAttachment`. Their fields and behavior remain distinct. The architecture checker enforces each unique declaration and direct imports for the shared identifiers.
+
 ### Progress
 
 - [x] Record current module/state ownership and relative-import cycle candidates.
@@ -70,6 +72,7 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - [x] Move local-font metadata bounds and registry validation into `local-font-contract.ts`; reuse the canonical size bound in OPFS import and keep selection validation in Appearance.
 - [x] Enforce direct leaf-contract type use for Model, Harness, Appearance and Connection preferences; migrate the remaining Appearance type consumer.
 - [x] Reuse one source-text snapshot for every architecture ownership and dependency check.
+- [x] Consolidate the Decision backend and model-role unions; rename pre-submit and composer attachment types by their distinct lifecycle meaning; enforce single ownership.
 - [x] Move stable FileResult, OriginalRef and SourceMetadataGuard shapes to leaf contracts, migrate all consumers and verify single ownership and acyclic dependencies. Current scan: 344 files / 1,132 static imports / zero cycles.
 - [x] Move custom model registration and saved model-set shapes to `model-registry-contract.ts`; migrate runtime, worker, UI and preference callers; enforce direct imports and unique declarations. Current scan: 344 files / 1,128 static imports / zero cycles.
 - [x] Move Harness profile/preferences and reply-style contracts out of parser/policy implementations; migrate type consumers and enforce their owners. Current scan at that batch: 346 files / 1,136 static imports / zero cycles.

@@ -1,4 +1,4 @@
-export type DecisionBackend='webgpu'|'wasm';
+import type {DecisionBackend} from './decision-backend-contract.ts';
 
 /** The pinned ONNX Runtime WebGPU backend does not support every ONNX op in
  * eligible D1 graphs. Route known unsupported graphs directly to WASM instead

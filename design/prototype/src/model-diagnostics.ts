@@ -1,4 +1,4 @@
-export type ModelRole='text'|'decision'|'speech'|'ocr'|'vision';
+import type {ModelRole} from './model-role-contract.ts';
 export type ModelIssue={role:ModelRole;label:string};
 
 const issue=(role:ModelRole):ModelIssue=>({role,label:role==='text'?'Text model':role==='speech'?'Speech to text':role==='ocr'?'Image text':role==='vision'?'Image understanding':'Decision model'});

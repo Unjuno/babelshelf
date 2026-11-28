@@ -1,6 +1,6 @@
 import {FileText} from '@phosphor-icons/react';
 import {ReferenceCard} from './ReferenceCard';
-import type {SubmissionAttachment} from './submission-workflow';
+import type {ComposerAttachment} from './submission-workflow';
 
 export type SourceCitationPreviewModel={
  noteId:string;
@@ -14,7 +14,7 @@ export type SourceCitationPreviewModel={
  currentAvailable?:boolean;
  currentRevision?:number;
  calculationAnswer?:string;
- original?:SubmissionAttachment;
+ original?:ComposerAttachment;
  vision?:{model:string;revision:string;prompt:string};
 };
 

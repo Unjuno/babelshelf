@@ -1,10 +1,10 @@
 import {capabilityState,type LocalCapability} from './local-capabilities.ts';
+import type {ModelRole} from './model-role-contract.ts';
 import type {CustomDecisionModel,CustomLocalModel,CustomSpeechModel,CustomVisionModel} from './model-registry-contract.ts';
 import {textAssetInput} from './asset-activity.ts';
 import {textExecutionRoute} from './text-execution-route.ts';
 import {textBackendPolicy} from './text-device-policy.ts';
 
-export type ModelRole='text'|'decision'|'speech'|'ocr'|'vision';
 const roleCapability:Record<ModelRole,LocalCapability>={
  text:'text.generate',decision:'decision.classify',speech:'audio.transcribe',ocr:'image.ocr',vision:'image.describe',
 };

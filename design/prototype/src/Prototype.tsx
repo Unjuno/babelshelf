@@ -17,14 +17,15 @@ import {startDeviceTestSuite} from './device-test-suite';
 import {executeScheduledAnswer} from './scheduled-answer';
 import {createModelExecutionManager} from './model-execution';
 import {createSubmissionController,submissionStageLabel,type SubmissionState} from './submission-controller';
-import {executeSubmission,type SubmissionAttachment} from './submission-workflow';
+import {executeSubmission,type ComposerAttachment} from './submission-workflow';
 import {makeAnswerCopyReview,makeDialogueCopyReview,selectDialogueCopy,reviewedDialogueCopy,type DialogueCopyReview} from './dialogue-copy';
 import {DialogueCopySource} from './DialogueCopySource';
 import {runtimeStatus} from './runtime-status';
 import {expireUndoNotices,nextUndoExpiry,type ToastNotice} from './toast-queue';
 import {harnessGuidanceBytes,validateHarnessGuidance} from './harness-guidance';
 import {useGuidanceDraft} from './useGuidanceDraft';
-import {diagnoseModelIssues,modelIssueAction,type ModelRole} from './model-diagnostics';
+import {diagnoseModelIssues,modelIssueAction} from './model-diagnostics';
+import type {ModelRole} from './model-role-contract.ts';
 import {readDialogueRecovery} from './dialogue-recovery';
 import {offlineShellStatus,subscribeOfflineShell,initializeOfflineShell,prepareOfflineAppShell,refreshAppVersion,activeAppBuild,enforceOfflineNetwork,checkOfflineAppShell,repairOfflineAppShell,createOfflineShellHealthProbe} from './offline-shell';
 import {CorrectionConflictError} from './note-corrections';
@@ -162,7 +163,7 @@ import {MemoryCreationSheet} from './MemoryCreationSheet';
 import { BottomSheet, KeyboardInput, KeyboardTextarea, MobileScroll, useKeyboard, useKeyboardInsets } from './mobile';
 
 type Schedule = TaskView;
-type Attachment = SubmissionAttachment;
+type Attachment = ComposerAttachment;
 type Citation = {noteId:string;revision:number;start:number;end:number;quote:string;citedQuote?:string;title?:string;groundingEligible?:boolean};
 type Message = {turnId:string;text:string;attachments:Attachment[];results?:Citation[];files?:FileResult[];status?:string;answer?:string;refs?:Citation[];toolCalls?:TextToolReceipt[];activity?:Activity[];earlierAttempts?:Pick<DialogueTurn,'id'|'status'|'activity'>[]};
 type NoticeEvent = {id:string;title:string;body:string;scheduleId:string;createdAt:string;read:boolean};
@@ -362,7 +363,7 @@ export default function Prototype() {
  function reviewModelSet(id:ModelSetId){const found=modelSetsFor(modelPreferences).find(set=>set.id===id);if(!found)return;textDeviceEpoch.current++;setTextDeviceCheck(null);setTextDeviceError('');setTextDeviceChecking(false);setModelSetApplied(false);setModelSetDraft(id);setModelSetExpected(JSON.stringify(modelPreferences));setSheet('model-set-review');}
  async function saveUserModelSet(){if(modelSetLock.current||storagePending||settingsNeedRecovery||!modelSetExpected)return;modelSetLock.current=true;setModelSetApplying(true);setSheetError('');try{const created=createUserModelSet(modelPreferences,modelSetName,modelSetDetail);let changed=false;setNotes(a=>{const current=readPreferenceWithFallback('models',a).value;if(JSON.stringify(current)!==modelSetExpected){changed=true;return a;}return updatePreference('models',a,value=>({...value,customSets:[...value.customSets,created]}));});await flushStorage();if(changed){await refreshSnapshot();setSheetState('model-sets');setSheetError('Model settings changed · open the set list again');return;}setModelSetName('');setModelSetDetail('');setSheet('model-sets');toast('Model set saved');}catch(error){setSheetError((error as Error).message||'Model set could not be saved');}finally{modelSetLock.current=false;setModelSetApplying(false);}}
  async function commitModelSet(){if(!modelSetDraft||modelSetLock.current||storagePending||settingsNeedRecovery||processorBusy)return;modelSetLock.current=true;setModelSetApplying(true);setSheetError('');try{let changed=false;setNotes(a=>{const current=readPreferenceWithFallback('models',a).value;if(JSON.stringify(current)!==modelSetExpected){changed=true;return a;}return updatePreference('models',a,value=>applyModelSet(value,modelSetDraft!));});await flushStorage();if(changed){const fresh=await refreshSnapshot();setModelSetExpected(JSON.stringify(readPreferenceWithFallback('models',fresh).value));setModelSetDraft(null);setSheetState('model-sets');setSheetError('Model settings changed · choose the set again');return;}setModelSetApplied(true);}catch(error){const message=(error as Error).message;if(/version conflict|changed/i.test(message)){try{const fresh=await refreshSnapshot();setModelSetExpected(JSON.stringify(readPreferenceWithFallback('models',fresh).value));setModelSetDraft(null);setSheetState('model-sets');setSheetError('Model settings changed · choose the set again');}catch{setSheetError('Could not refresh model settings · close and reopen');}}else setSheetError(message||'Model set could not be saved');}finally{modelSetLock.current=false;setModelSetApplying(false);}}
- function updateModelRole(role:'text'|'decision'|'speech'|'ocr'|'vision',value:string,add=false){
+ function updateModelRole(role:ModelRole,value:string,add=false){
   setNotes(a=>updatePreference('models',a,m=>{const selection=role==='text'?'textModel':role==='decision'?'decisionModel':role==='ocr'?'ocrModel':role==='vision'?'visionModel':'transcriptionModel';const library=role==='text'?'textLibrary':role==='decision'?'decisionLibrary':role==='ocr'?'ocrLibrary':role==='vision'?'visionLibrary':'transcriptionLibrary';return {...m,[selection]:value,...(add?{[library]:[...new Set([...m[library],value])]}:{})};}));
  }
  const modelRole=sheet?.startsWith('text-')?'text':sheet?.startsWith('decision-')?'decision':sheet?.startsWith('ocr-')?'ocr':sheet?.startsWith('vision-')?'vision':'speech';
@@ -1419,7 +1420,7 @@ export default function Prototype() {
   if(sheet==='model-set-review'){
    const set=modelSetsFor(modelPreferences).find(item=>item.id===modelSetDraft);
    if(!set)return null;
-   const names=(role:'text'|'decision'|'speech'|'ocr'|'vision',id:string)=>!id?'Off':(
+   const names=(role:ModelRole,id:string)=>!id?'Off':(
     role==='text'?textModels:role==='decision'?decisionModels:role==='speech'?speechModels:role==='vision'?visionModels:settings.models.ocr
    ).find(item=>item.value===id)?.label??'Unavailable';
    return {
