@@ -25,13 +25,14 @@ test('switching and renaming preserve all other session metadata',()=>{
  ]);
 });
 
-test('deleting an active conversation requires an existing replacement and never deletes the last one',()=>{
+test('deleting an active conversation requires an existing replacement and updates its timestamp',()=>{
  const created=createConversationSession(initial,'new-session','2026-11-14T01:00:00.000Z');
- const deleted=deleteConversationSession(created,'new-session','legacy');
+ const deleted=deleteConversationSession(created,'new-session','legacy','2026-11-14T03:00:00.000Z');
  assert.equal(deleted.activeId,'legacy');
- assert.deepEqual(deleted.sessions,initial.sessions);
- assert.throws(()=>deleteConversationSession(initial,'legacy',undefined),/last conversation/i);
- assert.throws(()=>deleteConversationSession(created,'legacy','missing'),/conversation unavailable/i);
+ assert.deepEqual(deleted.sessions,[{...initial.sessions[0],updatedAt:'2026-11-14T03:00:00.000Z'}]);
+ assert.throws(()=>deleteConversationSession(initial,'legacy',undefined,'2026-11-14T03:00:00.000Z'),/last conversation/i);
+ assert.throws(()=>deleteConversationSession(created,'legacy','missing','2026-11-14T03:00:00.000Z'),/conversation unavailable/i);
+ assert.throws(()=>deleteConversationSession(created,'legacy','new-session','invalid'),/timestamp invalid/i);
 });
 
 test('conversation session data rejects duplicate identities and unbounded or blank names',()=>{

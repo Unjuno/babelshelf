@@ -19,12 +19,12 @@ test('conversation sessions preserve messages across create, switch, rename and 
   sessions=await store.renameConversation('legacy','Research',now,sessions);assert.equal(sessions.sessions[0].name,'Research');
   current=await store.switchConversation('new-id',now,sessions,dialogue);sessions=current.sessions;dialogue=appendTurn(current.dialogue,{id:'discard-turn',user:'Remove with its conversation'});await store.setState('dialogue',dialogue);
   const db=await store.open();await new Promise((resolve,reject)=>{const tx=db.transaction('runs','readwrite');tx.objectStore('runs').put({schema:1,type:'turn-activity-meta',turnId:'discard-turn',count:0},'fixture-activity');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
-  current=await store.switchConversation('legacy',now,sessions,dialogue);sessions=current.sessions;dialogue=current.dialogue;
-  const deleted=await store.deleteConversation('new-id',undefined,sessions,dialogue);sessions=deleted.sessions;
+  const deleted=await store.deleteConversation('new-id','legacy',sessions,dialogue,'2026-11-16T02:00:00.000Z');sessions=deleted.sessions;
   assert.equal(deleted.dialogue.turns[0].user,'Keep this message');
+  assert.equal(sessions.sessions[0].updatedAt,'2026-11-16T02:00:00.000Z');
   assert.deepEqual(sessions.sessions.map(item=>item.id),['legacy']);
   const snapshot=await store.snapshot();assert.equal(snapshot.runs.length,0);assert.equal(conversationDialogueEntries(snapshot.settings).length,1);
   assert.equal(conversationDialogueEntries(snapshot.settings)[0].dialogue.turns[0].answer,'Keep this answer');
-  await assert.rejects(store.deleteConversation('legacy',undefined,sessions,deleted.dialogue),/last conversation/i);
+  await assert.rejects(store.deleteConversation('legacy',undefined,sessions,deleted.dialogue,'2026-11-16T03:00:00.000Z'),/last conversation/i);
  }finally{store.close();await deleteDatabase(name);}
 });
