@@ -14,12 +14,13 @@ async function collect(directory){
 }
 await collect(sourceRoot);
 const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]]));
+const sourceByFile=new Map(await Promise.all(files.map(async file=>[file,await fs.readFile(file,'utf8')])));
 function resolveRelative(from,specifier){
  const base=path.resolve(path.dirname(from),specifier);
  return [base,...extensions.map(extension=>base+extension),...['index.ts','index.tsx'].map(file=>path.join(base,file))].find(candidate=>fileSet.has(candidate));
 }
 for(const file of files){
- const source=await fs.readFile(file,'utf8');
+ const source=sourceByFile.get(file);
  const staticImport=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"](\.[^'"]+)['"]/g;
  for(const match of source.matchAll(staticImport)){
   const target=resolveRelative(file,match[1]);
@@ -29,11 +30,11 @@ for(const file of files){
 const contractTypeOwners=new Map([['SourceRef','source-reference-contract.ts'],['VoiceInput','voice-input-contract.ts'],['TextToolReceipt','text-transform-contract.ts'],['AudioRange','transcript-citation.ts'],['InputReadingRef','input-reading-contract.ts'],['CurrentInputRef','input-reading-contract.ts'],['DialogueOutcome','dialogue-contract.ts'],['DialogueTurn','dialogue-contract.ts'],['Dialogue','dialogue-contract.ts'],['DialogueContext','dialogue-contract.ts'],['WorkingFile','working-file-contract.ts'],['FileResult','file-result-contract.ts'],['OriginalRef','original-ref-contract.ts'],['SourceMetadataGuard','source-metadata-contract.ts'],['CustomLocalModel','model-registry-contract.ts'],['CustomDecisionModel','model-registry-contract.ts'],['CustomSpeechModel','model-registry-contract.ts'],['CustomVisionModel','model-registry-contract.ts'],['ModelSetSelection','model-registry-contract.ts'],['UserModelSet','model-registry-contract.ts'],['ModelPreferences','model-preference-contract.ts'],['HarnessProfile','harness-preference-contract.ts'],['HarnessPreferences','harness-preference-contract.ts'],['HarnessPreferenceRecord','harness-preference-contract.ts'],['ReplyStyle','reply-style-contract.ts'],['LocalFont','local-font-contract.ts'],['LocalFontFormat','local-font-contract.ts'],['AppearancePreferences','appearance-preference-contract.ts'],['ConnectionPreferences','connection-preference-contract.ts'],['RustXngSearchErrorCode','rustxng-search-contract.ts']]);
 for(const [name,owner] of contractTypeOwners){
  const declarations=[];
- for(const file of files){const source=await fs.readFile(file,'utf8');for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?type\\s+${name}\\s*=`, 'g')))declarations.push({file,offset:match.index});}
+ for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?type\\s+${name}\\s*=`, 'g')))declarations.push({file,offset:match.index});}
  if(declarations.length!==1||declarations[0].file!==path.join(sourceRoot,owner))throw Error(`${name} must have one declaration in ${owner}`);
 }
 for(const file of files){
- const source=await fs.readFile(file,'utf8');
+ const source=sourceByFile.get(file);
  for(const match of source.matchAll(/\b(?:import|export)\s+(?:type\s+)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)){
   const imported=match[1].split(',').map(value=>value.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0]);
   const misplaced=imported.filter(name=>contractTypeOwners.has(name)&&resolveRelative(file,match[2])!==path.join(sourceRoot,contractTypeOwners.get(name)));
@@ -43,7 +44,7 @@ for(const file of files){
 }
 for(const [name,owner] of [['requestNamesWorkingFile','dialogue-request.ts'],['requestNamesEarlierDialogue','dialogue-request.ts'],['planningContextForInputs','dialogue-context-projection.ts']]){
  const declarations=[];
- for(const file of files){const source=await fs.readFile(file,'utf8');for(const match of source.matchAll(new RegExp(`\\bexport\\s+function\\s+${name}\\s*\\(`,'g')))declarations.push(file);}
+ for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\bexport\\s+function\\s+${name}\\s*\\(`,'g')))declarations.push(file);}
  if(declarations.length!==1||declarations[0]!==path.join(sourceRoot,owner))throw Error(`${name} must have one implementation in ${owner}`);
 }
 
