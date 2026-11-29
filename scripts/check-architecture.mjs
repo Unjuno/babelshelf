@@ -72,6 +72,7 @@ for(const file of files){
   if(owner&&resolveRelative(file,match[1])!==path.join(sourceRoot,owner))throw Error(`Contract types must be referenced directly from their owner: ${path.relative(sourceRoot,file)} (${match[2]})`);
  }
  if(path.basename(file)!=='preference-records.ts'&&/\bPreferences\[['"](?:models|harness|appearance|connection)['"]\]/.test(source))throw Error(`Preference consumers must use their leaf contract instead of reaching through Preferences: ${path.relative(sourceRoot,file)}`);
+ if(path.basename(file)==='preference-records.ts'&&graph.get(file)?.includes(path.join(sourceRoot,'agent-loop.ts')))throw Error('Preference record parsing and migration must depend on agent-limits.ts, not the agent-loop execution module');
 }
 for(const [name,owner] of [['requestNamesWorkingFile','dialogue-request.ts'],['requestNamesEarlierDialogue','dialogue-request.ts'],['planningContextForInputs','dialogue-context-projection.ts']]){
  const declarations=[];

@@ -1,5 +1,5 @@
 import {settings} from './app-settings.ts';
-import {MAX_AGENT_RESULT_CHARS} from './agent-loop.ts';
+import {MAX_AGENT_RESULT_CHARS} from './agent-limits.ts';
 import {validateAppearancePalette} from './appearance-palette.ts';
 import {createAppearancePreferenceDefaults,validateAppearancePreference,type AppearancePreferences} from './appearance-preference-contract.ts';
 import {createConnectionPreferenceDefaults,validateConnectionPreference} from './connection-preference-contract.ts';
