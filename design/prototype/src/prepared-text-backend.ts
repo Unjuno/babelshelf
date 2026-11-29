@@ -1,4 +1,4 @@
-import type {TextBackend} from './text-engine-router.ts';
+import type {TextBackend} from './text-backend-contract.ts';
 import type {PinnedAssetProgress} from './pinned-text-assets.ts';
 type Store={status:(signal:AbortSignal)=>Promise<any>;verify:(signal:AbortSignal)=>Promise<void>;prepare:(allowNetwork:boolean,signal:AbortSignal,progress:PinnedAssetProgress,files:File[])=>Promise<unknown>;discardIncomplete?:(signal:AbortSignal)=>Promise<{discardedBytes:number;discardedAssets:number}>};
 export async function collectPreparedTextStatuses(stores:Iterable<[string,Pick<Store,'status'>]>,signal:AbortSignal){const result:Record<string,any>={};for(const [id,store]of stores){try{result[id]={...await store.status(signal),presenceOnly:true};}catch{signal.throwIfAborted();result[id]={filesPresent:false,presenceOnly:true,statusError:true};}signal.throwIfAborted();}return result;}

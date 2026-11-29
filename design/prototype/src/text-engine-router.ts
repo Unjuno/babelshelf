@@ -1,8 +1,8 @@
 import type {EngineGenerationFormat} from './text-inference.ts';
+import type {TextBackend} from './text-backend-contract.ts';
 import {nativeOutputRequest} from './native-output-format.ts';
 import {PlannerOutputError} from './planner-error.ts';
 import {combinedTextManifest,onnxTextModels} from './text-model-manifest.ts';
-export type TextBackend={manifest:any;loaded?:string|null;failed?:boolean;init:()=>Promise<any>;call:(cmd:string,args?:any,events?:any)=>Promise<any>;load:(id:string,events?:any)=>Promise<any>;unload:()=>Promise<any>;abort:()=>void|Promise<void>;worker:{terminate:()=>void}};
 export type TextBackendRegistration={id:string;modelIds:readonly string[];plannerProtocol?:'json'|'native-tool-calls';describe:(id:string)=>{contextTokens:number;maxOutputTokens?:number;runtime:{revision:string};models:any[]};create:()=>TextBackend};
 type Registered=TextBackendRegistration&{instance:TextBackend|null};
 // Some chat templates accept only one initial system message. Preserve the
