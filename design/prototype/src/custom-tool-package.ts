@@ -1,7 +1,7 @@
 import {validateCustomToolPackageSources} from './custom-tool-validation.ts';
 import type {CustomToolCapability,CustomToolPackage,CustomToolSourceRecord} from './custom-tool-types.ts';
 import {CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
-export type {CustomInputField,CustomInputSchema,CustomToolPackage,CustomToolSourceRecord} from './custom-tool-types.ts';
+export type {CustomInputField,CustomInputSchema,CustomToolPackage} from './custom-tool-types.ts';
 
 const utf8=new TextEncoder();
 const byteLength=(value:string)=>utf8.encode(value).byteLength;

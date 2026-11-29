@@ -1,4 +1,5 @@
-import {buildActiveToolRegistry,type ToolSourceRecord} from './active-tool-registry.ts';
+import {buildActiveToolRegistry} from './active-tool-registry.ts';
+import type {CustomToolSourceRecord} from './custom-tool-types.ts';
 import {agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,agentToolInfoFromCalls,agentEvidenceFromCalls,beginCustomEvidence,projectAgentActivityInput,projectAgentActivityResult,projectAgentToolResult} from './agent-evidence.ts';
 import {planDialogueAgent} from './dialogue-agent.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
@@ -111,7 +112,7 @@ export async function coordinateAgentTurn(input:{
  attachments:AgentAttachment[];
  excludedTools?:readonly string[];
  builtinPackages:readonly ToolPackage[];
- readToolSources:()=>Promise<ToolSourceRecord[]>;
+ readToolSources:()=>Promise<CustomToolSourceRecord[]>;
  search:(query:string,signal?:AbortSignal)=>Promise<MemorySearchResult[]>;
  webSearch?:(query:string,signal?:AbortSignal)=>Promise<unknown>;
  semanticSearch?:(query:string,signal?:AbortSignal)=>Promise<MemoryPassageResult[]|null>;
