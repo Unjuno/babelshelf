@@ -1,6 +1,6 @@
 import type {GenerationResult,TextRuntime} from './text-inference.ts';
+import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 
-export type InferenceMeasurements={measuredModelCalls:number;promptTokens?:number;outputTokens?:number;countMs?:number;generationWallMs?:number;runtimeTtftMs?:number;runtimePrefillMs?:number;runtimeDecodeMs?:number;runtimeCachedTokens?:number};
 export function addMeasurement(total:number|undefined,value:unknown,integer=false){
  if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER||integer&&!Number.isSafeInteger(value))return total;
  const next=(total??0)+value;return Number.isFinite(next)&&next<=Number.MAX_SAFE_INTEGER?next:total;

@@ -1,4 +1,5 @@
-import {observeInference,type InferenceMeasurements} from './inference-measurements.ts';
+import {observeInference} from './inference-measurements.ts';
+import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 import {newNoteSourceRef} from './note-creation.ts';
 import {createResolvedActions,answerCurrentVisionInput} from './resolved-actions.ts';
 import {makeDialogueCopyReview,type DialogueCopyReview} from './dialogue-copy.ts';

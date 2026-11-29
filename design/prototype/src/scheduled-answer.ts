@@ -1,4 +1,5 @@
-import {cleanReasoningMarkup,dialogueAnswerMessages,groundedAnswer,type GroundedAnswerDependencies,type AnswerInference} from './grounded-answer.ts';
+import {cleanReasoningMarkup,dialogueAnswerMessages,groundedAnswer,type GroundedAnswerDependencies} from './grounded-answer.ts';
+import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 import type {TextRuntime} from './text-inference.ts';
 import type {RunDiagnostic} from './task-run-contract.ts';
 import type {ReplyStyle} from './reply-style-contract.ts';
@@ -25,11 +26,11 @@ function repeatsSchedulePrompt(answer:string,prompt:string){
  const output=comparable(answer);
  return output===comparable(prompt)||output===comparable(schedulePromptBody(prompt));
 }
-function rejectRecoveredScheduleAnswer<T extends {answer:string;recovery?:string;recoveryReason?:string;model?:RunDiagnostic['model']}>(result:T,inference?:AnswerInference):T{
+function rejectRecoveredScheduleAnswer<T extends {answer:string;recovery?:string;recoveryReason?:string;model?:RunDiagnostic['model']}>(result:T,inference?:InferenceMeasurements):T{
  if(result.recovery==='verbatim-source')throw new ScheduleAnswerError('Could not verify a schedule answer · edit the prompt and retry',{stage:'answer-validation',reason:result.recoveryReason??'verbatim-source-recovery',candidate:result.answer.slice(0,4000),model:result.model,...(inference?{inference}:{})});
  return result;
 }
-function mergeInference(total:AnswerInference|undefined,next:Readonly<AnswerInference>):AnswerInference{
+function mergeInference(total:InferenceMeasurements|undefined,next:Readonly<InferenceMeasurements>):InferenceMeasurements{
  if(!total)return {...next};
  total.measuredModelCalls=addMeasurement(total.measuredModelCalls,next.measuredModelCalls,true)??total.measuredModelCalls;
  for(const key of ['promptTokens','outputTokens','countMs','generationWallMs','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeCachedTokens'] as const){
@@ -63,7 +64,7 @@ function scheduledProse(text:string,question:string){
 }
 async function scheduledConversation(engine:TextRuntime,input:{question:string;model:string;signal:AbortSignal;replyStyle:ReplyStyle;userGuidance:string}){
  const {question,model,signal,replyStyle,userGuidance}=input,check=()=>{if(signal.aborted)throw Error('Stopped');},manifest=engine.manifest,modelInfo={id:model,revision:manifest.models.find(item=>item.id===model)?.revision,runtime:manifest.runtime.revision};
- const inference:AnswerInference={measuredModelCalls:0};let candidate='';
+ const inference:InferenceMeasurements={measuredModelCalls:0};let candidate='';
  try{
   check();if(engine.loaded!==model)throw Error('Text model did not load');const pinned=engine.pin?.()??engine,measured=observeInference(pinned,inference);
   const base=dialogueAnswerMessages(question,undefined,replyStyle,userGuidance),protocol=' This is a scheduled, read-only response. Answer the current user request directly in its language. Do not repeat or quote the request, mention schedules, emit source labels, citations, tool calls, internal fields or an answer envelope. Do not claim that anything was saved, sent or executed. Give only the user-facing answer and honor the requested length or format.';
@@ -94,7 +95,7 @@ export async function executeScheduledAnswer(dependencies:Dependencies,input:Req
  if(calculation&&dependencies.calculate){const receipt=validateDecimalReceipt(await dependencies.calculate(calculation.expression,check));check();const answer=formatCalculation(receipt,calculation.showExpression?calculation.expression:undefined,calculation.unit);return {answer,sources:[],calculation:validateScheduledCalculation(question,answer,receipt)};}
  const conversationRequest=isSourceFreeConversationRequest(question);
  let engine:TextRuntime;try{engine=await dependencies.models.text(model,check);check();}catch(error){throw new ScheduleAnswerError((error as Error).message,{stage:'model-acquisition',reason:(error as Error).message,model:{id:model}});}
- let inference:AnswerInference|undefined,candidate='';
+ let inference:InferenceMeasurements|undefined,candidate='';
  const observeEngine=(runtime:TextRuntime):TextRuntime=>new Proxy(runtime,{get(target,property){if(property==='generate'){const generate=Reflect.get(target,property,target) as TextRuntime['generate'];return async(...args:Parameters<TextRuntime['generate']>)=>{const result=await generate.apply(target,args);if(typeof result.text==='string')candidate=result.text.slice(0,4000);return result;};}if(property==='pin'){const pin=Reflect.get(target,property,target) as TextRuntime['pin'];return typeof pin==='function'?()=>{const pinned=pin.call(target);return pinned?observeEngine(pinned):pinned;}:undefined;}return Reflect.get(target,property,target);}});
  const observedEngine=observeEngine(engine);
  const answer=(request:Parameters<typeof groundedAnswer>[1])=>groundedAnswer({store:dependencies.store,engine:observedEngine},{...request,onInference:metrics=>{inference=mergeInference(inference,metrics);}}).catch(error=>{

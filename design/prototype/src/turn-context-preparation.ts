@@ -2,7 +2,8 @@ import {boundedDialogueContext,compactDialogue,dialogueContextFits} from './conv
 import type {TextEngine} from './text-inference.ts';
 import type {Dialogue,DialogueContext} from './dialogue-contract.ts';
 import {independentSavedKnowledgeContext} from './dialogue-planner.ts';
-import {addMeasurement,recordGenerationMeasurements,type InferenceMeasurements} from './inference-measurements.ts';
+import {addMeasurement,recordGenerationMeasurements} from './inference-measurements.ts';
+import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 import type {ActivityTool} from './harness-activity.ts';
 
 type Trace=<T>(tool:ActivityTool,input:unknown,work:()=>Promise<T>,project?:(value:T)=>unknown,failureOf?:(value:T)=>unknown,failureProject?:(error:unknown)=>unknown)=>Promise<T>;
