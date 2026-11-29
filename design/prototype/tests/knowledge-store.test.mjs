@@ -118,7 +118,8 @@ test('saving an existing generated result preserves exact content and rejects st
 
 // Breaks caught: unreviewed mutation, stale approval/undo, authority from model fields,
 // and loss of original metadata. These exercise pure commit rules, not simulated inference.
-import * as edits from '../src/knowledge-store.ts';
+import * as edits from '../src/note-corrections.ts';
+import {assertFolderNamespace} from '../src/storage-namespaces.ts';
 test('a correction proposal cannot write and approved correction preserves canonical originals',()=>{
  assert.equal(typeof edits.prepareCorrection,'function');
  const note=createNote({path:'Notes/water.md',body:'水は3Lです。予備も3Lです。'});note.custom={keep:'legacy'};const before=structuredClone(note);
@@ -238,7 +239,7 @@ test('Save rejects stale generated ancestors and a source edit in the same atomi
  assert.throws(()=>applyKnowledgeChanges(records,views,[projectNote(changed),projectNote(parent),answer]),/Source changed/);assert.equal(original.revisions.length,1);
 });
 
-test('file and folder namespaces reject equal paths and files used as parents without rejecting normal descendants',()=>{const records=[createNote({path:'Notes/reserved.md',body:'original'})];assert.equal(typeof edits.assertFolderNamespace,'function');assert.throws(()=>edits.assertFolderNamespace(records,['Notes/reserved.md']),/collid/i);assert.throws(()=>edits.assertFolderNamespace(records,['Notes/reserved.md/child']),/collid/i);assert.throws(()=>edits.assertFolderNamespace(records,['notes/RESERVED.md']),/collid/i);assert.doesNotThrow(()=>edits.assertFolderNamespace(records,['Notes','Notes/other']));});
+test('file and folder namespaces reject equal paths and files used as parents without rejecting normal descendants',()=>{const records=[createNote({path:'Notes/reserved.md',body:'original'})];assert.equal(typeof assertFolderNamespace,'function');assert.throws(()=>assertFolderNamespace(records,['Notes/reserved.md']),/collid/i);assert.throws(()=>assertFolderNamespace(records,['Notes/reserved.md/child']),/collid/i);assert.throws(()=>assertFolderNamespace(records,['notes/RESERVED.md']),/collid/i);assert.doesNotThrow(()=>assertFolderNamespace(records,['Notes','Notes/other']));});
 
 test('preparation settings use fresh readonly keyed records and refuse malformed or missing settings',async()=>{
  const {KnowledgeStore}=await import('../src/knowledge-store.ts');const {initialPreferenceNotes}=await import('../src/preference-records.ts');

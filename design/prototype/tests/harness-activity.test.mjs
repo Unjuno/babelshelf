@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {recordOperation,startActivity,finishActivity,validateActivity,activityLabel} from '../src/harness-activity.ts';
-import {AgentToolResultTooLargeError} from '../src/agent-loop.ts';
+import {AgentToolResultTooLargeError} from '../src/agent-tool-errors.ts';
 import {emptyDialogue,appendTurn,dialogueContext,historyPayload,validateDialogue} from '../src/conversation.ts';
 import {planDialogue} from '../src/dialogue-planner.ts';
 const input={query:'日本語の記録'};

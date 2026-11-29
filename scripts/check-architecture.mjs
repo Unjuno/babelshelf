@@ -55,6 +55,16 @@ for(const file of files){
  }
 }
 const contractTypeOwners=new Map([['SourceRef','source-reference-contract.ts'],['VoiceInput','voice-input-contract.ts'],['TextToolReceipt','text-transform-contract.ts'],['AudioRange','transcript-citation.ts'],['InputReadingRef','input-reading-contract.ts'],['CurrentInputRef','input-reading-contract.ts'],['DialogueOutcome','dialogue-contract.ts'],['DialogueTurn','dialogue-contract.ts'],['Dialogue','dialogue-contract.ts'],['DialogueContext','dialogue-contract.ts'],['ActivityRecord','activity-contract.ts'],['Json','activity-contract.ts'],['WorkingFile','working-file-contract.ts'],['FileResult','file-result-contract.ts'],['OriginalRef','original-ref-contract.ts'],['SourceMetadataGuard','source-metadata-contract.ts'],['CustomLocalModel','model-registry-contract.ts'],['CustomDecisionModel','model-registry-contract.ts'],['CustomSpeechModel','model-registry-contract.ts'],['CustomVisionModel','model-registry-contract.ts'],['ModelSetSelection','model-registry-contract.ts'],['UserModelSet','model-registry-contract.ts'],['ModelPreferences','model-preference-contract.ts'],['HarnessProfile','harness-preference-contract.ts'],['HarnessPreferences','harness-preference-contract.ts'],['HarnessPreferenceRecord','harness-preference-contract.ts'],['ReplyStyle','reply-style-contract.ts'],['LocalFont','local-font-contract.ts'],['LocalFontFormat','local-font-contract.ts'],['AppearancePreferences','appearance-preference-contract.ts'],['ConnectionPreferences','connection-preference-contract.ts'],['RustXngSearchErrorCode','rustxng-search-contract.ts'],['DecisionBackend','decision-backend-contract.ts'],['ModelRole','model-role-contract.ts'],['InputSubmissionAttachment','input-submission.ts'],['ComposerAttachment','submission-workflow.ts']]);
+const ownedUtilityReexports=new Map([['agent-loop.ts',new Set(['AgentToolResultTooLargeError'])],['backup-state.ts',new Set(['stateHash'])],['custom-tool-package.ts',new Set(['validateCustomToolPackageSources'])],['knowledge-store.ts',new Set(['assertFolderNamespace','CorrectionConflictError','prepareCorrection','applyCorrection','undoCorrection','resolveCorrectionTarget','canUndoCorrection','loadCorrectionHistory','runReviewedCorrection'])],['model-execution.ts',new Set(['ModelPreparationRequired'])]]);
+for(const file of files){
+ const forbidden=ownedUtilityReexports.get(path.basename(file));if(!forbidden)continue;
+ const source=sourceByFile.get(file);
+ for(const match of source.matchAll(/\bexport\s*\{([^}]+)\}\s*from\s*['"][^'"]+['"]/g)){
+  const names=match[1].split(',').map(value=>value.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0]);
+  const misplaced=names.filter(name=>forbidden.has(name));
+  if(misplaced.length)throw Error(`Import owned utilities from their canonical modules instead of re-exporting them: ${path.relative(sourceRoot,file)} (${misplaced.join(', ')})`);
+ }
+}
 for(const [name,owner] of contractTypeOwners){
  const declarations=[];
  for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?type\\s+${name}(?:<[^>]+>)?\\s*=`, 'g')))declarations.push({file,offset:match.index});}

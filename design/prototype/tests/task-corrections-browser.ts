@@ -1,6 +1,7 @@
-import {KnowledgeStore,prepareCorrection} from '../src/knowledge-store';
+import {KnowledgeStore} from '../src/knowledge-store';
+import {prepareCorrection} from '../src/note-corrections';
 import {parseTask,type Task} from '../src/task-records';
-import {stateHash} from '../src/backup-state';
+import {stateHash} from '../src/backup-hash';
 const output=document.querySelector('#results')!;
 document.querySelector('#run')!.addEventListener('click',async()=>{
  const db='babelshelf-task-correction-qa-'+crypto.randomUUID(),a=new KnowledgeStore(db),b=new KnowledgeStore(db),restored=new KnowledgeStore(db+'-restored'),lines:string[]=[];

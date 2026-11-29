@@ -5,7 +5,7 @@ import {makeOcrText} from '../src/ocr-text';
 import {readingRef,type ReviewedText} from '../src/input-readings';
 import {appendTurn,emptyDialogue} from '../src/conversation';
 import type {Dialogue} from '../src/dialogue-contract';
-import {stateHash} from '../src/backup-state';
+import {stateHash} from '../src/backup-hash';
 const out=document.querySelector('#results')!;
 // Controlled extraction metadata: tests real transactions, not OCR/model accuracy.
 document.querySelector('#run')!.addEventListener('click',async()=>{

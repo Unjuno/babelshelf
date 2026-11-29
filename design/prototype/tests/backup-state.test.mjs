@@ -5,7 +5,7 @@ import {emptyDialogue,appendTurn,completeTurn,currentDialogueResult} from '../sr
 import {prepareCorrection,applyCorrection} from '../src/note-corrections.ts';
 import {formatTask,taskDefinition,createTaskNote,claimTaskRun,finishTaskRun} from '../src/task-records.ts';
 import {formatPreference,initialPreferenceNotes,readPreference} from '../src/preference-records.ts';
-import {makeStateBackup,parseStateBackup,planStateRestore,stateHash,serializeStateBackup} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup,planStateRestore,serializeStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
 import {planSettingsRestore,validateSettingsRestoreReceipt} from '../src/settings-restore.ts';
 import {makeDecimalReceipt} from '../src/tools/math.calculate/decimal-receipt.ts';
 import {noteSourceMetadata} from '../src/note-provenance.ts';

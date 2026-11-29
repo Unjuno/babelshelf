@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runReadOnlyAgentLoop,AgentContextCapacityError,AgentSourceCapacityError,AgentToolExecutionError,AgentSearchSnapshotChangedError,AgentToolResultTooLargeError} from '../src/agent-loop.ts';
+import {runReadOnlyAgentLoop,AgentContextCapacityError,AgentSourceCapacityError,AgentToolExecutionError,AgentSearchSnapshotChangedError} from '../src/agent-loop.ts';
+import {AgentToolResultTooLargeError} from '../src/agent-tool-errors.ts';
 const memoryTools=[{id:'memory.search',effect:'read',network:'none'},{id:'memory.read',effect:'read',network:'none'}];
 
 test('failed revision-checked read removes earlier ranges but preserves a later restarted read',async()=>{

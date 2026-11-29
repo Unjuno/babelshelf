@@ -1,7 +1,6 @@
 import {validatePendingCorrection,PENDING_CORRECTION_KEY} from './pending-correction.ts';
 import {validatePendingNoteReview,PENDING_NOTE_REVIEW_KEY} from './pending-note-review.ts';
 import {encodeBackupValue,stateHash} from './backup-hash.ts';
-export {stateHash} from './backup-hash.ts';
 import {validateHistoricalSourceRefs as sourceRefs} from './historical-source-refs.ts';
 import {validateDialogueCopyRecord} from './dialogue-copy.ts';
 import {assertFolderNamespace} from './storage-namespaces.ts';

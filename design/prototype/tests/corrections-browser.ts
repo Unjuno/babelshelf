@@ -1,4 +1,5 @@
-import {KnowledgeStore,prepareCorrection} from '../src/knowledge-store';
+import {KnowledgeStore} from '../src/knowledge-store';
+import {prepareCorrection} from '../src/note-corrections';
 const output=document.querySelector('#results')!;
 document.querySelector('#run')!.addEventListener('click',async()=>{
  const db='babelshelf-correction-qa-'+crypto.randomUUID(),a=new KnowledgeStore(db),b=new KnowledgeStore(db),lines:string[]=[];
