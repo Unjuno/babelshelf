@@ -1,5 +1,6 @@
-import {observeInference,type InferenceMeasurements} from './inference-measurements.ts';
-import {groundedAnswer,type AnswerInference,type GroundedAnswerRequest} from './grounded-answer.ts';
+import {observeInference} from './inference-measurements.ts';
+import type {InferenceMeasurements} from './inference-measurements-contract.ts';
+import {groundedAnswer,type GroundedAnswerRequest} from './grounded-answer.ts';
 import type {KnowledgeStore} from './knowledge-store.ts';
 import type {NoteView} from './knowledge-contract.ts';
 import type {TextRuntime} from './text-inference.ts';
@@ -71,7 +72,7 @@ export function createResolvedActions({store,engine,model,question,check,trace,s
    return completion('read-completion',runtime=>resolveReadCompletion(runtime,question,check),source);
   },
   async answer(request:GroundedAnswerRequest,metadata:{mode?:'capture';toolCalls?:string[];budgetReason?:AgentBudgetReason}={}){
-   let observedInference:AnswerInference|undefined;
+   let observedInference:InferenceMeasurements|undefined;
    const parsed=await trace('knowledge.answer',{model:request.model,question:request.question,...(request.query!==undefined?{query:request.query}:{}),mode:metadata.mode??request.mode,...(request.reply?{execution:'agent-terminal-reply'}:{}),...(request.scope.kind==='attachments'?{inputReadings:request.scope.readings}:{}),...(metadata.toolCalls?.length?{toolCalls:metadata.toolCalls}:{}),...(metadata.budgetReason?{budgetReason:metadata.budgetReason}:{})},()=>groundedAnswer({store,engine,acquireModel},{...request,onPreview:request.onPreview??onPreview,check,onInference:metrics=>{observedInference={...metrics};request.onInference?.(metrics);}}),value=>({model:value.model,sourceCount:value.sources.length,...('answerBudget' in value&&value.answerBudget?{answerBudget:value.answerBudget}:{}),...(value.status?{status:value.status}:{}),...(value.inference?{inference:value.inference}:{})}),undefined,()=>observedInference?{inference:observedInference}:undefined);
    check();const {inference:_inference,...answer}=parsed;return {kind:'answer' as const,...answer};
   },

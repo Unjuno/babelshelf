@@ -1,8 +1,9 @@
 import type {DecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
 import type {SourceRef} from './source-reference-contract.ts';
+import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 
 export type RunStatus='running'|'succeeded'|'failed'|'stopped'|'missed'|'interrupted'|'skipped';
-export type RunDiagnostic={stage:'answer-validation'|'model-acquisition'|'generation';reason:string;candidate?:string;model?:{id:string;revision?:string;runtime?:string};inference?:{measuredModelCalls:number;promptTokens?:number;outputTokens?:number;countMs?:number;generationWallMs?:number;runtimeTtftMs?:number;runtimePrefillMs?:number;runtimeDecodeMs?:number;runtimeCachedTokens?:number}};
+export type RunDiagnostic={stage:'answer-validation'|'model-acquisition'|'generation';reason:string;candidate?:string;model?:{id:string;revision?:string;runtime?:string};inference?:InferenceMeasurements};
 export type RunAttemptReceipt={attempt:number;status:RunStatus;startedAt:string;finishedAt?:string;answer?:string;error?:string;diagnostic?:RunDiagnostic;model?:RunData['model'];sources?:SourceRef[];calculation?:DecimalReceipt};
 export type RunData={taskId:string;taskRevision:number;definition:string;dueAt:string;attempt:number;owner:string;leaseUntil:string;status:RunStatus;startedAt:string;manualRerun?:true;finishedAt?:string;prompt:string;answer?:string;error?:string;sources?:SourceRef[];calculation?:DecimalReceipt;model?:{id:string;revision?:string;runtime:string};diagnostic?:RunDiagnostic;attemptHistory?:RunAttemptReceipt[]};
 

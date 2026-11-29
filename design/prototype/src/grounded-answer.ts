@@ -1,4 +1,5 @@
-import {observeInference as observeAnswerInference,type InferenceMeasurements as AnswerInference} from './inference-measurements.ts';
+import {observeInference as observeAnswerInference} from './inference-measurements.ts';
+import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 import {workingFileEvidence,workingFileNote} from './working-file.ts';
 import type {WorkingFile} from './working-file-contract.ts';
 import {checkAnswerConsistency,ConflictingSourceValuesError} from './answer-consistency.ts';
@@ -104,14 +105,13 @@ export type GroundedAnswerRequest={
  context?:DialogueContext;check?:()=>void;prepareContext?:()=>Promise<DialogueContext>;
  toolEvidence?:AnswerToolEvidence;replyStyle?:ReplyStyle;userGuidance?:string;
  /** Bounded numeric execution measurements only; generated content is never passed here. */
- onInference?:(metrics:Readonly<AnswerInference>)=>void;
+ onInference?:(metrics:Readonly<InferenceMeasurements>)=>void;
  /** Transient prose only; never a validated answer or a save candidate. */
  onPreview?:(text:string)=>void;
  /** A terminal native reply from observed evidence or explicitly source-free conversation. */
  reply?:SourceLabelAnswer;
 };
 export type GroundedAnswerDependencies={store:Pick<KnowledgeStore,'all'|'search'>;engine:TextRuntime;acquireModel?:()=>Promise<TextRuntime>};
-export type {InferenceMeasurements as AnswerInference} from './inference-measurements.ts';
 function exactNamedSavedNote(records:any[],subject:string){
  // A filename/ID selector is an exact read target, not a lexical topic. Resolve
  // it against canonical metadata first so an ID near the end of a long body
@@ -141,7 +141,7 @@ function sameExcerpt(a:SourceRef&{coverage?:string},b:SourceRef&{coverage?:strin
 }
 export async function groundedAnswer(dependencies:GroundedAnswerDependencies,request:GroundedAnswerRequest){
  let {engine}=dependencies;const {store}=dependencies;
- const inference:AnswerInference={measuredModelCalls:0};
+ const inference:InferenceMeasurements={measuredModelCalls:0};
  const {model,question,context,check=()=>{},prepareContext,toolEvidence,replyStyle='balanced',userGuidance=''}=request;
  let {query=question,mode='answer'}=request;
  const scope=request.scope;
