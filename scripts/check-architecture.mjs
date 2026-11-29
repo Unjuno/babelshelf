@@ -76,6 +76,7 @@ for(const file of files){
   const imported=match[1].split(',').map(value=>value.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0]);
   const misplaced=imported.filter(name=>contractTypeOwners.has(name)&&resolveRelative(file,match[2])!==path.join(sourceRoot,contractTypeOwners.get(name)));
   if(misplaced.length)throw Error(`Contract types must be imported directly from their owner: ${path.relative(sourceRoot,file)} (${misplaced.join(', ')})`);
+   if(imported.includes('saveReviewedMedia')&&resolveRelative(file,match[2])!==path.join(sourceRoot,'reviewed-media-save.ts'))throw Error(`saveReviewedMedia must be imported directly from reviewed-media-save.ts: ${path.relative(sourceRoot,file)}`);
  }
  for(const match of source.matchAll(/\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)\s*\.([A-Z][\w$]*)/g)){
   const owner=contractTypeOwners.get(match[2]);
@@ -84,9 +85,10 @@ for(const file of files){
  if(path.basename(file)!=='preference-records.ts'&&/\bPreferences\[['"](?:models|harness|appearance|connection)['"]\]/.test(source))throw Error(`Preference consumers must use their leaf contract instead of reaching through Preferences: ${path.relative(sourceRoot,file)}`);
  if(['preference-records.ts','active-tool-registry.ts','builtin-tool-preferences.ts','harness-profile-review.ts'].includes(path.basename(file))&&graph.get(file)?.includes(path.join(sourceRoot,'agent-loop.ts')))throw Error(`Configuration and preference modules must not depend on the agent-loop execution module: ${path.relative(sourceRoot,file)}`);
 }
-for(const [name,owner] of [['requestNamesWorkingFile','dialogue-request.ts'],['requestNamesEarlierDialogue','dialogue-request.ts'],['planningContextForInputs','dialogue-context-projection.ts'],['readOfflineRestartMarker','device-diagnostic-storage.ts'],['writeOfflineRestartMarker','device-diagnostic-storage.ts'],['clearOfflineRestartMarker','device-diagnostic-storage.ts'],['claimOfflineRestartAttempt','device-diagnostic-storage.ts'],['readSavedDeviceTestReport','device-diagnostic-storage.ts'],['writeSavedDeviceTestReport','device-diagnostic-storage.ts'],['clearSavedDeviceTestReport','device-diagnostic-storage.ts'],['safeRuntimeMetrics','runtime-metrics-contract.ts'],['safeRuntimeLoadMetrics','runtime-metrics-contract.ts']]){
+ for(const file of files)if(/\bexport\s+(?:async\s+)?function\s+saveReviewedTranscript\s*\(/.test(sourceByFile.get(file)))throw Error(`Obsolete Transcript save workflow remains in ${path.relative(sourceRoot,file)}`);
+for(const [name,owner] of [['requestNamesWorkingFile','dialogue-request.ts'],['requestNamesEarlierDialogue','dialogue-request.ts'],['planningContextForInputs','dialogue-context-projection.ts'],['readOfflineRestartMarker','device-diagnostic-storage.ts'],['writeOfflineRestartMarker','device-diagnostic-storage.ts'],['clearOfflineRestartMarker','device-diagnostic-storage.ts'],['claimOfflineRestartAttempt','device-diagnostic-storage.ts'],['readSavedDeviceTestReport','device-diagnostic-storage.ts'],['writeSavedDeviceTestReport','device-diagnostic-storage.ts'],['clearSavedDeviceTestReport','device-diagnostic-storage.ts'],['safeRuntimeMetrics','runtime-metrics-contract.ts'],['safeRuntimeLoadMetrics','runtime-metrics-contract.ts'],['saveReviewedMedia','reviewed-media-save.ts']]){
  const declarations=[];
- for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\bexport\\s+function\\s+${name}\\s*\\(`,'g')))declarations.push(file);}
+  for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\bexport\\s+(?:async\\s+)?function\\s+${name}(?:<[^>]+>)?\\s*\\(`,'g')))declarations.push(file);}
  if(declarations.length!==1||declarations[0]!==path.join(sourceRoot,owner))throw Error(`${name} must have one implementation in ${owner}`);
 }
 const webGpuLimitsDeclarations=[];

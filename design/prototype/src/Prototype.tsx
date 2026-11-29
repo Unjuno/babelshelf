@@ -106,7 +106,8 @@ import {voicePrompt,bindVoice} from './voice-input';
 import {transcriptCitationRange} from './transcript-citation';
 import {startRecording} from './recording-session';
 import {createOriginalLoader} from './original-loader';
-import {MicrophoneGate,saveReviewedTranscript} from './speech-control';
+import {MicrophoneGate} from './speech-control';
+import {saveReviewedMedia} from './reviewed-media-save';
 import {useSpeech} from './useSpeech';
 import {useVision} from './useVision';
 import {makeTranscript,type Transcript} from './speech-transcript';
@@ -750,9 +751,23 @@ export default function Prototype() {
   }catch(error){setVisionError((error as Error).message);}finally{visionReadLock.current=false;}
  }
  async function saveVisionToMemory(){
-  const receipt=visionReceipt;if(!receipt||visionSaveLock.current)return;visionSaveLock.current=true;setVisionSaving(true);setVisionError('');
-  try{await flushStorage();const note=await knowledge.saveVisionText(receipt.id,receipt.value,receipt.fresh?receipt.asset:undefined);setAttachments(items=>items.map(item=>item.id===receipt.asset.id?{...item,asset:originalRef(receipt.asset),file:undefined,prepared:undefined,status:'Original saved'}:item));setVisionReceipt(null);setSheet(null);try{await refreshStorage();navigate('memory');openNote(note.id);toast('Image notes saved');}catch{toast('Image notes saved · reopen app to view');}}
-  catch(error){setVisionError((error as Error).message);}finally{visionSaveLock.current=false;setVisionSaving(false);}
+  const receipt=visionReceipt;if(!receipt||visionSaveLock.current)return;setVisionError('');
+  try{
+   const result=await saveReviewedMedia({
+    acquire:()=>{if(visionSaveLock.current)return false;visionSaveLock.current=true;setVisionSaving(true);return true;},
+    release:()=>{visionSaveLock.current=false;setVisionSaving(false);},
+    flush:flushStorage,
+    commit:()=>knowledge.saveVisionText(receipt.id,receipt.value,receipt.fresh?receipt.asset:undefined),
+    afterCommit:()=>{
+     setAttachments(items=>items.map(item=>item.id===receipt.asset.id?{...item,asset:originalRef(receipt.asset),file:undefined,prepared:undefined,status:'Original saved'}:item));
+     setVisionReceipt(null);setSheet(null);
+    },
+    refresh:refreshStorage
+   });
+   if(!result)return;
+   if(result.refreshError){toast('Image notes saved · reopen app to view');return;}
+   navigate('memory');openNote(result.note.id);toast('Image notes saved');
+  }catch(error){setVisionError((error as Error).message);}
  }
  async function openOriginal(ref:OriginalRef){await showAttachment({id:ref.id,asset:ref,name:'Original',kind:'file',size:0,url:'',status:'Reading'});}
  function attachmentCard(item:Attachment,removable=false){return <div className="media-card" key={item.id}><button type="button" className="media-open" onClick={()=>showAttachment(item)}>{item.kind==='image'&&item.url?<img src={item.url} alt=""/>:item.kind==='video'&&item.url?<span className="attachment-video"><video className="attachment-video-thumb" src={item.url} muted playsInline preload="metadata"/><Play size={18}/></span>:<span className="media-kind">{item.kind==='audio'?<><Microphone size={18}/>Listen</>:item.kind==='text'?'Text':item.kind==='image'?'Image':item.kind==='video'?'Video':'File'}</span>}<span className="media-info"><strong>{item.name}</strong><small>{Math.max(1,Math.ceil(item.size/1024))} KB · {inputReadProgress?.id===item.id?inputReadProgress.label:item.status}</small></span></button>{removable&&<button type="button" className="icon-button" aria-label={'Remove '+item.name} disabled={sending} onClick={()=>{if(sendLock.current)return;setAttachments(a=>a.filter(x=>x.id!==item.id));URL.revokeObjectURL(item.url);assetURLs.current.delete(item.url);}}><X size={18}/></button>}</div>;}
@@ -949,7 +964,24 @@ export default function Prototype() {
   item.url=kind==='ocr'?ocrReview!.url:URL.createObjectURL(new Blob([readOriginal(review.asset).slice().buffer],{type:review.asset.mime}));assetURLs.current.add(item.url);setAttachments(next);setOcrReview(null);setPdfReview(null);setSheet(null);navigate('input');
  }
  async function saveOcrText(){
-  if(!ocrReview||ocrLock.current)return;const reviewed=ocrReview;setSheetError('');ocrLock.current=true;setOcrReading(true);try{await flushStorage();const note=await knowledge.saveOcrText(reviewed.id,reviewed.value,reviewed.fresh?reviewed.asset:undefined);setAttachments(items=>items.map(a=>a.id===reviewed.asset.id?{...a,asset:originalRef(reviewed.asset),file:undefined,prepared:undefined}:a));setOcrReview(null);setSheet(null);try{await refreshStorage();navigate('memory');openNote(note.id);toast('Text saved');}catch{toast('Text saved · reopen app to view');}}catch(e){reportSheetError((e as Error).message);}finally{ocrLock.current=false;setOcrReading(false);}
+  if(!ocrReview||ocrLock.current)return;
+  const reviewed=ocrReview;setSheetError('');
+  try{
+   const result=await saveReviewedMedia({
+    acquire:()=>{if(ocrLock.current)return false;ocrLock.current=true;setOcrReading(true);return true;},
+    release:()=>{ocrLock.current=false;setOcrReading(false);},
+    flush:flushStorage,
+    commit:()=>knowledge.saveOcrText(reviewed.id,reviewed.value,reviewed.fresh?reviewed.asset:undefined),
+    afterCommit:()=>{
+     setAttachments(items=>items.map(a=>a.id===reviewed.asset.id?{...a,asset:originalRef(reviewed.asset),file:undefined,prepared:undefined}:a));
+     setOcrReview(null);setSheet(null);
+    },
+    refresh:refreshStorage
+   });
+   if(!result)return;
+   if(result.refreshError){toast('Text saved · reopen app to view');return;}
+   navigate('memory');openNote(result.note.id);toast('Text saved');
+  }catch(error){reportSheetError((error as Error).message);}
  }
  useEffect(()=>()=>ocrController.current?.abort(),[]);
  function pdfOcrOptions(progress:(s:string)=>void,beforeOcr?:()=>Promise<void>){return ocrModel==='tesseract-7'&&ocr.ready?{language:ocrLanguage,progress,...(beforeOcr?{beforeOcr}:{})}:undefined;}
@@ -962,8 +994,24 @@ export default function Prototype() {
   }catch(e){const message=(e as Error).message;if(!controller.signal.aborted){toast(message);setSheet(null);}else if(/record unavailable/.test(message))toast(message);}finally{pdfLock.current=false;setPdfReading(false);}
  }
  async function savePdfText(){
-  if(!pdfReview||pdfLock.current)return;const reviewed=pdfReview;setSheetError('');pdfLock.current=true;setPdfReading(true);
-  try{await flushStorage();const note=await knowledge.savePdfText(reviewed.id,reviewed.value,reviewed.fresh?reviewed.asset:undefined);setAttachments(items=>items.map(a=>a.id===reviewed.asset.id?{...a,asset:originalRef(reviewed.asset),file:undefined,prepared:undefined}:a));setPdfReview(null);setSheet(null);try{await refreshStorage();navigate('memory');openNote(note.id);toast('Text saved');}catch{toast('Text saved · reopen app to view');}}catch(e){reportSheetError((e as Error).message);}finally{pdfLock.current=false;setPdfReading(false);}
+  if(!pdfReview||pdfLock.current)return;
+  const reviewed=pdfReview;setSheetError('');
+  try{
+   const result=await saveReviewedMedia({
+    acquire:()=>{if(pdfLock.current)return false;pdfLock.current=true;setPdfReading(true);return true;},
+    release:()=>{pdfLock.current=false;setPdfReading(false);},
+    flush:flushStorage,
+    commit:()=>knowledge.savePdfText(reviewed.id,reviewed.value,reviewed.fresh?reviewed.asset:undefined),
+    afterCommit:()=>{
+     setAttachments(items=>items.map(a=>a.id===reviewed.asset.id?{...a,asset:originalRef(reviewed.asset),file:undefined,prepared:undefined}:a));
+     setPdfReview(null);setSheet(null);
+    },
+    refresh:refreshStorage
+   });
+   if(!result)return;
+   if(result.refreshError){toast('Text saved · reopen app to view');return;}
+   navigate('memory');openNote(result.note.id);toast('Text saved');
+  }catch(error){reportSheetError((error as Error).message);}
  }
  useEffect(()=>()=>pdfController.current?.abort(),[]);
  async function transcribeAudio(input:File|OriginalRef,pendingId?:string,name?:string){
@@ -989,7 +1037,13 @@ export default function Prototype() {
  }
  async function saveTranscript(){
   if(!transcript)return;const reviewed=transcript;setSheetError('');
-  try{const result=await saveReviewedTranscript(()=>{if(transcriptLock.current)return false;transcriptLock.current=true;setTranscriptSaving(true);return true;},()=>{transcriptLock.current=false;setTranscriptSaving(false);},async()=>{await flushStorage();return knowledge.saveTranscript(reviewed.id,reviewed.value,reviewed.fresh?reviewed.asset:undefined);},refreshStorage);
+   try{const result=await saveReviewedMedia({
+    acquire:()=>{if(transcriptLock.current)return false;transcriptLock.current=true;setTranscriptSaving(true);return true;},
+    release:()=>{transcriptLock.current=false;setTranscriptSaving(false);},
+    flush:flushStorage,
+    commit:()=>knowledge.saveTranscript(reviewed.id,reviewed.value,reviewed.fresh?reviewed.asset:undefined),
+    refresh:refreshStorage
+   });
    if(!result)return;setAttachments(items=>items.map(a=>a.id===reviewed.asset.id?{...a,asset:originalRef(reviewed.asset),file:undefined,prepared:undefined}:a));setTranscript(null);setSheet(null);if(result.refreshError){toast('Transcript saved · reopen app to view');return;}navigate('memory');openNote(result.note.id);toast('Transcript saved');
   }catch(e){reportSheetError((e as Error).message);}
  }
