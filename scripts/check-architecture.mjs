@@ -19,9 +19,24 @@ function resolveRelative(from,specifier){
  const base=path.resolve(path.dirname(from),specifier);
  return [base,...extensions.map(extension=>base+extension),...['index.ts','index.tsx'].map(file=>path.join(base,file))].find(candidate=>fileSet.has(candidate));
 }
+function assertDynamicImportsAreLiteral(file,source){
+ const methodDeclarations=new Set([...source.matchAll(/\b(?:async\s+)?import\s*\([^)]*\)\s*\{/g)].map(match=>match.index+match[0].search(/\bimport/)));
+ for(const match of source.matchAll(/\bimport\s*\(/g)){
+  if(methodDeclarations.has(match.index)||/\.\s*$/.test(source.slice(0,match.index)))continue;
+  let argument=match.index+match[0].length;
+  while(argument<source.length){
+   if(/\s/.test(source[argument])){argument++;continue;}
+   if(source.startsWith('//',argument)){const end=source.indexOf('\n',argument+2);argument=end<0?source.length:end+1;continue;}
+   if(source.startsWith('/*',argument)){const end=source.indexOf('*/',argument+2);argument=end<0?source.length:end+2;continue;}
+   break;
+  }
+  if(source[argument]!=="'"&&source[argument]!=="\"")throw Error(`Dynamic imports must use a literal module path: ${path.relative(sourceRoot,file)}`);
+ }
+}
 let importTypeEdges=0,dynamicImportEdges=0;
 for(const file of files){
  const source=sourceByFile.get(file);
+ assertDynamicImportsAreLiteral(file,source);
  const staticImport=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"](\.[^'"]+)['"]/g;
  for(const match of source.matchAll(staticImport)){
   const target=resolveRelative(file,match[1]);
