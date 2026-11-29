@@ -1,4 +1,4 @@
-import type {Activity} from './harness-activity.ts';
+import type {ActivityRecord} from './activity-contract.ts';
 import {builtinToolIds} from './tools/builtin-tools.ts';
 
 export type TurnWorkSummary={
@@ -30,7 +30,7 @@ function isAgentTool(tool:string){
 }
 
 /** Read-only rollup of measured model and registered-tool work from turn receipts. */
-export function summarizeTurnWork(activities:readonly Activity[]):TurnWorkSummary|null{
+export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWorkSummary|null{
  let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined;
  for(const activity of activities){
   if((activity.tool==='dialogue.plan'||activity.tool==='knowledge.answer'||activity.tool==='dialogue.compact'||activity.tool==='text.inspect'||activity.tool==='schedule.propose'||activity.tool==='memory.propose_correction')&&activity.status!=='running'){

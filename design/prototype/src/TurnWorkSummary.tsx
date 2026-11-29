@@ -1,9 +1,9 @@
-import type {Activity} from './harness-activity.ts';
+import type {ActivityRecord} from './activity-contract.ts';
 import {summarizeTurnWork} from './turn-work-summary.ts';
 
 function duration(value:number){return value<1000?`${Math.round(value)} ms`:`${(value/1000).toFixed(1)} s`;}
 
-export default function TurnWorkSummary({activities}:{activities:readonly Activity[]}){
+export default function TurnWorkSummary({activities}:{activities:readonly ActivityRecord[]}){
  const summary=summarizeTurnWork(activities);
  if(!summary)return null;
  return <section aria-label="Turn work summary" className="turn-work-summary">

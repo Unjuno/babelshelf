@@ -5,6 +5,8 @@ import {parseJSON} from '../../../dist/core.js';
 import {validHarnessAction} from './harness-actions.ts';
 import {builtinTools,builtinToolIds} from './tools/builtin-tools.ts';
 import {makeDecimalReceipt,validateDecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
+import type {ActivityRecord,Json} from './activity-contract.ts';
+import type {Dialogue} from './dialogue-contract.ts';
 
 // Retain only protocol categories, never model-authored strings or key names.
 function queryFailureShape(error:PlannerOutputError){
@@ -47,8 +49,7 @@ export function activityBoundedToolBudget(recordedEvents:number,configured:numbe
  const storageBudget=Math.max(0,Math.floor((remaining-RESERVED_AGENT_COMPLETION_EVENTS-RESERVED_AGENT_REPAIR_EVENTS)/ACTIVITY_EVENTS_PER_AGENT_TOOL));
  return configured===null?storageBudget:Math.min(configured,storageBudget);
 }
-export type Json=null|boolean|number|string|Json[]|{[key:string]:Json};
-export type Activity={schema:1;id:string;tool:ActivityTool;input:Json;startedAt:string;status:'running'|'succeeded'|'failed'|'stopped';finishedAt?:string;output?:Json;error?:{code:string;message:string}};
+export type Activity=ActivityRecord<ActivityTool>;
 const codes=['stopped','source_changed','context_limit','generation_budget_exhausted','result_too_large','not_prepared','invalid_model_output','not_found','operation_failed','planner_protocol','agent_protocol','invalid_tool_input','tool_execution','model_runtime','persistence_failure'];
 const validTool=(tool:unknown):tool is ActivityTool=>typeof tool==='string'&&(activityTools.includes(tool as typeof activityTools[number])||/^user\.[a-z][a-z0-9-]{0,47}$/.test(tool));
 function payload(value:unknown):Json{
@@ -56,7 +57,7 @@ function payload(value:unknown):Json{
  walk(value,0,new Set());const raw=JSON.stringify(value);if(new TextEncoder().encode(raw).length>300000)throw Error('Activity payload limit');return JSON.parse(raw);
 }
 const validTime=(at:unknown)=>typeof at==='string'&&Number.isFinite(Date.parse(at));
-export function validateActivity(value:unknown):asserts value is Activity[]{
+export function validateActivity(value:unknown):asserts value is ActivityRecord[]{
  if(!Array.isArray(value)||value.length>MAX_ACTIVITY_EVENTS_PER_TURN)throw Error('Activity list limit');const ids=new Set();
  for(const a of value){if(!a||a.schema!==1||typeof a.id!=='string'||!a.id||a.id.length>100||ids.has(a.id))throw Error('Invalid or duplicate activity');ids.add(a.id);if(!validTool(a.tool))throw Error('Unknown activity operation');if(!validTime(a.startedAt)||a.finishedAt!==undefined&&!validTime(a.finishedAt))throw Error('Invalid activity time');payload(a.input);
  if(a.status==='running'){if(a.finishedAt!==undefined||a.output!==undefined||a.error!==undefined)throw Error('Invalid running activity result');}
@@ -74,7 +75,7 @@ export class ActivityPersistenceError extends Error {
   super(quota?quotaMessage:'Activity record unavailable');this.name='ActivityPersistenceError';
  }
 }
-async function persistActivity(persist:(activity:Activity)=>Promise<void>,activity:Activity){try{await persist(structuredClone(activity));}catch(error){throw new ActivityPersistenceError(error);}}
+async function persistActivity<TTool extends string>(persist:(activity:ActivityRecord<TTool>)=>Promise<void>,activity:ActivityRecord<TTool>){try{await persist(structuredClone(activity));}catch(error){throw new ActivityPersistenceError(error);}}
 export function finishActivity(a:Activity,result:{output?:unknown;error?:unknown}):Activity{validateActivity([a]);if(a.status!=='running')throw Error('Activity already finished');let next:Activity;if('error' in result){const error=failure(result.error);next={...a,finishedAt:new Date().toISOString(),status:error.code==='stopped'?'stopped':'failed',error,...(result.output!==undefined?{output:payload(result.output)}:{})};}else next={...a,finishedAt:new Date().toISOString(),status:'succeeded',output:payload(result.output??null)};validateActivity([next]);return structuredClone(next);}
 export async function recordOperation<T>(tool:ActivityTool,input:unknown,work:()=>Promise<T>,persist:(activity:Activity)=>Promise<void>,project:(result:T)=>unknown=result=>result??null,failureOf:(result:T)=>unknown=()=>undefined,failureProject:(error:unknown)=>unknown=()=>undefined,onStarted?:(tool:ActivityTool)=>void):Promise<T>{
  const started=startActivity(tool,input);await persistActivity(persist,started);try{onStarted?.(tool);}catch{/* Live status must not change execution. */}let result:T;
@@ -92,7 +93,7 @@ export async function recordOperation<T>(tool:ActivityTool,input:unknown,work:()
  // A final persistence failure must not run the tool again or invent a tool failure.
  try{await persistActivity(persist,finishActivity(started,{output,...(reported!==undefined?{error:reported}:{})}));}catch(error){throw new ActivityPersistenceError(error);}return result;
 }
-export function createTurnActivityTracer(ports:{check:()=>void;readActivities:()=>Activity[]|undefined;persistActivities:(activities:Activity[])=>Promise<void>;persistActivity?:(activity:Activity)=>Promise<void>;onFailureRecorded:()=>void;onStepStarted?:(tool:ActivityTool)=>void;onStepCompleted?:()=>void;diagnosticsEnabled:boolean;writeDiagnostic:(event:{tool:ActivityTool;status:'failed'|'stopped';code:string;message:string})=>void}){
+export function createTurnActivityTracer(ports:{check:()=>void;readActivities:()=>ActivityRecord[]|undefined;persistActivities:(activities:ActivityRecord[])=>Promise<void>;persistActivity?:(activity:ActivityRecord)=>Promise<void>;onFailureRecorded:()=>void;onStepStarted?:(tool:ActivityTool)=>void;onStepCompleted?:()=>void;diagnosticsEnabled:boolean;writeDiagnostic:(event:{tool:ActivityTool;status:'failed'|'stopped';code:string;message:string})=>void}){
  // Turn receipts are durable, user-visible diagnostics. Keep useful shape and
  // measurements, but never persist arbitrary prompt, query, source or answer
  // strings passed through operation inputs and results.
@@ -108,7 +109,7 @@ export function createTurnActivityTracer(ports:{check:()=>void;readActivities:()
   return null;
  };
  const safeFailureMessage=(code:string)=>({stopped:'Stopped',source_changed:'Source changed',context_limit:'Context limit reached',generation_budget_exhausted:'Generation budget exhausted',result_too_large:'Result too large',not_prepared:'Not prepared',invalid_model_output:'Invalid model output',not_found:'Not found',operation_failed:'Operation failed',planner_protocol:'Planner response invalid',agent_protocol:'Agent response invalid',invalid_tool_input:'Tool input invalid',tool_execution:'Tool failed',model_runtime:'Model runtime failed',persistence_failure:'Activity record unavailable'} as Record<string,string>)[code]??'Operation failed';
- const safeActivity=(activity:Activity):Activity=>{
+ const safeActivity=(activity:ActivityRecord):ActivityRecord=>{
   const input=safeValue(activity.input) as Json,rawOutput=activity.output;
   // Keep only calculator expressions accepted by its closed arithmetic parser.
   // The offline calculation receipt UI and verified follow-up both read this
@@ -139,15 +140,15 @@ export function createTurnActivityTracer(ports:{check:()=>void;readActivities:()
  };
 }
 /** Preserve old inline receipts and append overflow in separately persisted pages. */
-export async function persistTurnActivity(ports:{turnId:string;readActivities:()=>Activity[]|undefined;readStored:()=>import('./dialogue-contract.ts').Dialogue|undefined;persistInline:(activities:Activity[])=>Promise<void>;persistPaged:(turnId:string,activity:Activity,expected:import('./dialogue-contract.ts').Dialogue)=>Promise<void>},activity:Activity){
+export async function persistTurnActivity(ports:{turnId:string;readActivities:()=>ActivityRecord[]|undefined;readStored:()=>Dialogue|undefined;persistInline:(activities:ActivityRecord[])=>Promise<void>;persistPaged:(turnId:string,activity:ActivityRecord,expected:Dialogue)=>Promise<void>},activity:ActivityRecord){
  const inline=ports.readActivities();if(!inline)throw Error('Input unavailable');
  if(inline.some(item=>item.id===activity.id)||inline.length<MAX_ACTIVITY_EVENTS_PER_TURN){await ports.persistInline(updateActivity(inline,activity));return false;}
  const expected=ports.readStored();if(!expected)throw Error('Input unavailable');await ports.persistPaged(ports.turnId,activity,expected);return true;
 }
-export function activityLabel(tool:ActivityTool){return builtinTools.find(entry=>entry.tool.definition.id===tool)?.activityLabel??(lifecycleActivityLabels as Record<string,string>)[tool]??tool;}
-export function updateActivity(list:Activity[],next:Activity):Activity[]{
+export function activityLabel(tool:string){return builtinTools.find(entry=>entry.tool.definition.id===tool)?.activityLabel??(lifecycleActivityLabels as Record<string,string>)[tool]??tool;}
+export function updateActivity(list:ActivityRecord[],next:ActivityRecord):ActivityRecord[]{
  validateActivity(list);validateActivity([next]);const old=list.find(a=>a.id===next.id);
  if(!old){if(next.status!=='running')throw Error('Activity start unavailable');const added=[...list,structuredClone(next)];validateActivity(added);return added;}
  if(old.status!=='running')throw Error('Activity already finished');if(next.status==='running'||old.tool!==next.tool||old.startedAt!==next.startedAt||JSON.stringify(old.input)!==JSON.stringify(next.input))throw Error('Activity identity changed');return list.map(a=>a.id===next.id?structuredClone(next):a);
 }
-export function activityStatus(a:Activity,active=false){return a.status==='running'?(active?'Running':'Incomplete'):a.status==='succeeded'?'Done':a.status==='stopped'?'Stopped':'Failed';}
+export function activityStatus(a:ActivityRecord,active=false){return a.status==='running'?(active?'Running':'Incomplete'):a.status==='succeeded'?'Done':a.status==='stopped'?'Stopped':'Failed';}

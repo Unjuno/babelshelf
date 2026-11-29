@@ -15,7 +15,7 @@ import {buildInputReadings,validateInputReadings,inputReadingKind,type ReviewedT
 import {ocrTextNote,type OcrText} from './ocr-text.ts';
 import {visionTextNote,type VisionText} from './vision-text.ts';
 import {processingKey,processingUpdate,validateProcessing,type ProcessingRecord} from './processing-history.ts';
-import type {Activity} from './harness-activity.ts';
+import type {ActivityRecord} from './activity-contract.ts';
 import {updateActivity,validateActivity} from './harness-activity.ts';
 import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,validateTurnActivityBackup,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
 import {pdfTextNote,type PdfText} from './pdf-text.ts';
@@ -639,19 +639,19 @@ export class KnowledgeStore {
  /** Explicit opt-in local semantic route; deterministic search remains unchanged. */
  async createSemanticSearchRuntime(modelId:string){const {createSemanticSearchRuntime}=await import('./semantic-search-runtime.ts');return createSemanticSearchRuntime(this,modelId);}
  async searchPage(query:string,options:{offset:number;limit:number;snapshot?:string;pathPrefix?:string},signal?:AbortSignal){const all=await this.all(signal);signal?.throwIfAborted();const records=searchableRecords(all,query,options.pathPrefix);if(typeof Worker==='undefined')return this.searchCache.search(records,query,options);this.searchWorker??=createPagedSearchClient();return this.searchWorker.search(records,query,options,signal);}
- async processingHistory():Promise<Activity[]>{
-  const tx=await this.startTransaction(['runs'],'readonly');return new Promise((resolve,reject)=>{const range=IDBKeyRange.bound(processingKey(''),processingKey('')+'\uffff'),q=tx.objectStore('runs').openCursor(range),items:Activity[]=[];let error:unknown;
+ async processingHistory():Promise<ActivityRecord[]>{
+  const tx=await this.startTransaction(['runs'],'readonly');return new Promise((resolve,reject)=>{const range=IDBKeyRange.bound(processingKey(''),processingKey('')+'\uffff'),q=tx.objectStore('runs').openCursor(range),items:ActivityRecord[]=[];let error:unknown;
    q.onsuccess=()=>{const cursor=q.result;if(!cursor)return;try{validateProcessing(String(cursor.key),cursor.value);items.push(structuredClone(cursor.value.activity));cursor.continue();}catch(e){error=e;tx.abort();}};
    tx.oncomplete=()=>resolve(items.sort((a,b)=>b.startedAt.localeCompare(a.startedAt)||b.id.localeCompare(a.id)));tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Processing history unavailable'));
   });
  }
- async recordProcessing(next:Activity):Promise<void>{
+ async recordProcessing(next:ActivityRecord):Promise<void>{
   return this.transaction<void>(['runs'],'readwrite',(tx,done,fail)=>{const store=tx.objectStore('runs'),key=processingKey(next.id),q=store.get(key);
    q.onsuccess=()=>{try{store.put(processingUpdate(q.result as ProcessingRecord|undefined,next),key);done();}catch(error){fail(error);}};
   });
  }
  /** Store one new or completed receipt without rewriting the conversation. */
- async recordTurnActivity(turnId:string,next:Activity,expected:Dialogue):Promise<void>{
+ async recordTurnActivity(turnId:string,next:ActivityRecord,expected:Dialogue):Promise<void>{
   const receipt=structuredClone(next);validateActivity([receipt]);validateDialogue(expected);const expectedHash=stateHash(expected),metaKey=turnActivityMetaKey(turnId),indexKey=turnActivityIndexKey(turnId,receipt.id);
   return this.transaction<void>(['settings','runs'],'readwrite',(tx,done,fail)=>{const runs=tx.objectStore('runs'),dialogue=tx.objectStore('settings').get('ui-v1-dialogue'),meta=runs.get(metaKey),index=runs.get(indexKey);let pending=3;
    const read=()=>{if(--pending)return;try{
@@ -684,9 +684,9 @@ export class KnowledgeStore {
   });
  }
  /** Read one bounded activity page and its current continuation. */
- async turnActivityPage(turnId:string,pageNumber:number):Promise<{items:Activity[];nextPage:number|null}>{
+ async turnActivityPage(turnId:string,pageNumber:number):Promise<{items:ActivityRecord[];nextPage:number|null}>{
   const metaKey=turnActivityMetaKey(turnId),pageKey=turnActivityPageKey(turnId,pageNumber),tx=await this.startTransaction('runs','readonly');
-  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),page=runs.get(pageKey);let pending=2,error:unknown,result:{items:Activity[];nextPage:number|null}={items:[],nextPage:null};
+  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),page=runs.get(pageKey);let pending=2,error:unknown,result:{items:ActivityRecord[];nextPage:number|null}={items:[],nextPage:null};
    const read=()=>{if(--pending)return;try{
     const value=meta.result as TurnActivityMeta|undefined,record=page.result as TurnActivityPage|undefined;
     if(!value){
@@ -702,9 +702,9 @@ export class KnowledgeStore {
    }catch(e){error=e;tx.abort();}};meta.onsuccess=read;page.onsuccess=read;tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Activity page unavailable'));
   });
  }
- async turnActivities(turnId:string):Promise<Activity[]>{
+ async turnActivities(turnId:string):Promise<ActivityRecord[]>{
   const prefix=turnActivityPagePrefix(turnId),metaKey=turnActivityMetaKey(turnId),tx=await this.startTransaction('runs','readonly');
-  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),request=runs.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));let result:Activity[]=[],pending=2,error:unknown;
+  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),request=runs.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));let result:ActivityRecord[]=[],pending=2,error:unknown;
    const read=()=>{if(--pending)return;try{
     const value=meta.result as TurnActivityMeta|undefined,pages=request.result as TurnActivityPage[];if(!value){if(pages.length)throw Error('Activity metadata unavailable');return;}
     validateTurnActivityMeta(metaKey,value);const ids=new Set<string>();

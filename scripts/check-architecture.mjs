@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const sourceRoot=path.resolve('design/prototype/src');
 const extensions=['.ts','.tsx','.js','.jsx'];
-const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts']);
+const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts']);
 const files=[];
 async function collect(directory){
  for(const entry of await fs.readdir(directory,{withFileTypes:true})){
@@ -19,6 +19,7 @@ function resolveRelative(from,specifier){
  const base=path.resolve(path.dirname(from),specifier);
  return [base,...extensions.map(extension=>base+extension),...['index.ts','index.tsx'].map(file=>path.join(base,file))].find(candidate=>fileSet.has(candidate));
 }
+let importTypeEdges=0;
 for(const file of files){
  const source=sourceByFile.get(file);
  const staticImport=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"](\.[^'"]+)['"]/g;
@@ -26,11 +27,16 @@ for(const file of files){
   const target=resolveRelative(file,match[1]);
   if(target)graph.get(file).push(target);
  }
+ const inlineTypeImports=[/\btypeof\s+import\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g,/(?<!typeof )\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)\s*\.[A-Z][\w$]*/g];
+ for(const pattern of inlineTypeImports)for(const match of source.matchAll(pattern)){
+  const target=resolveRelative(file,match[1]);
+  if(target){graph.get(file).push(target);importTypeEdges++;}
+ }
 }
-const contractTypeOwners=new Map([['SourceRef','source-reference-contract.ts'],['VoiceInput','voice-input-contract.ts'],['TextToolReceipt','text-transform-contract.ts'],['AudioRange','transcript-citation.ts'],['InputReadingRef','input-reading-contract.ts'],['CurrentInputRef','input-reading-contract.ts'],['DialogueOutcome','dialogue-contract.ts'],['DialogueTurn','dialogue-contract.ts'],['Dialogue','dialogue-contract.ts'],['DialogueContext','dialogue-contract.ts'],['WorkingFile','working-file-contract.ts'],['FileResult','file-result-contract.ts'],['OriginalRef','original-ref-contract.ts'],['SourceMetadataGuard','source-metadata-contract.ts'],['CustomLocalModel','model-registry-contract.ts'],['CustomDecisionModel','model-registry-contract.ts'],['CustomSpeechModel','model-registry-contract.ts'],['CustomVisionModel','model-registry-contract.ts'],['ModelSetSelection','model-registry-contract.ts'],['UserModelSet','model-registry-contract.ts'],['ModelPreferences','model-preference-contract.ts'],['HarnessProfile','harness-preference-contract.ts'],['HarnessPreferences','harness-preference-contract.ts'],['HarnessPreferenceRecord','harness-preference-contract.ts'],['ReplyStyle','reply-style-contract.ts'],['LocalFont','local-font-contract.ts'],['LocalFontFormat','local-font-contract.ts'],['AppearancePreferences','appearance-preference-contract.ts'],['ConnectionPreferences','connection-preference-contract.ts'],['RustXngSearchErrorCode','rustxng-search-contract.ts'],['DecisionBackend','decision-backend-contract.ts'],['ModelRole','model-role-contract.ts'],['InputSubmissionAttachment','input-submission.ts'],['ComposerAttachment','submission-workflow.ts']]);
+const contractTypeOwners=new Map([['SourceRef','source-reference-contract.ts'],['VoiceInput','voice-input-contract.ts'],['TextToolReceipt','text-transform-contract.ts'],['AudioRange','transcript-citation.ts'],['InputReadingRef','input-reading-contract.ts'],['CurrentInputRef','input-reading-contract.ts'],['DialogueOutcome','dialogue-contract.ts'],['DialogueTurn','dialogue-contract.ts'],['Dialogue','dialogue-contract.ts'],['DialogueContext','dialogue-contract.ts'],['ActivityRecord','activity-contract.ts'],['Json','activity-contract.ts'],['WorkingFile','working-file-contract.ts'],['FileResult','file-result-contract.ts'],['OriginalRef','original-ref-contract.ts'],['SourceMetadataGuard','source-metadata-contract.ts'],['CustomLocalModel','model-registry-contract.ts'],['CustomDecisionModel','model-registry-contract.ts'],['CustomSpeechModel','model-registry-contract.ts'],['CustomVisionModel','model-registry-contract.ts'],['ModelSetSelection','model-registry-contract.ts'],['UserModelSet','model-registry-contract.ts'],['ModelPreferences','model-preference-contract.ts'],['HarnessProfile','harness-preference-contract.ts'],['HarnessPreferences','harness-preference-contract.ts'],['HarnessPreferenceRecord','harness-preference-contract.ts'],['ReplyStyle','reply-style-contract.ts'],['LocalFont','local-font-contract.ts'],['LocalFontFormat','local-font-contract.ts'],['AppearancePreferences','appearance-preference-contract.ts'],['ConnectionPreferences','connection-preference-contract.ts'],['RustXngSearchErrorCode','rustxng-search-contract.ts'],['DecisionBackend','decision-backend-contract.ts'],['ModelRole','model-role-contract.ts'],['InputSubmissionAttachment','input-submission.ts'],['ComposerAttachment','submission-workflow.ts']]);
 for(const [name,owner] of contractTypeOwners){
  const declarations=[];
- for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?type\\s+${name}\\s*=`, 'g')))declarations.push({file,offset:match.index});}
+ for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?type\\s+${name}(?:<[^>]+>)?\\s*=`, 'g')))declarations.push({file,offset:match.index});}
  if(declarations.length!==1||declarations[0].file!==path.join(sourceRoot,owner))throw Error(`${name} must have one declaration in ${owner}`);
 }
 for(const file of files){
@@ -75,4 +81,4 @@ if(reachable.has(backup))throw Error('KnowledgeStore static dependency graph mus
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
-console.log(`Architecture contracts / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${edgeCount} static imports · 0 cycles`);
+console.log(`Architecture contracts / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${edgeCount-importTypeEdges} static imports · ${importTypeEdges} inline type-import edges · 0 cycles`);

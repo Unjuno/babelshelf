@@ -93,7 +93,8 @@ import {copyDiagnosticReport,revealAndSelectDiagnosticReport} from './diagnostic
 import {prepareProductRuntimeAssets,verifyProductRuntimeAssets,productRuntimeAssetInput,productRuntimeProgressLabel,runtimeRoleForModelEngine,runtimeRoleForPreparation,prepareTextAssets,shouldAcquireRuntimeAfterVerification,canReusePreparedRuntime,type ProductRuntimeRole,type ProductRuntimeProgress,type ProductRuntimeResult} from './product-runtime-assets';
 import {PdfPreview} from './PdfPreview';
 import {isPdf,pdfCitationPage,type PdfText} from './pdf-text';
-import {activityLabel,activityStatus,type Activity} from './harness-activity';
+import {activityLabel,activityStatus} from './harness-activity';
+import type {ActivityRecord} from './activity-contract.ts';
 import TurnWorkSummary from './TurnWorkSummary';
 import {LiveTextWork} from './LiveTextWork';
 import {shouldShowLiveTextWork} from './live-text-work';
@@ -166,7 +167,7 @@ import { BottomSheet, KeyboardInput, KeyboardTextarea, MobileScroll, useKeyboard
 type Schedule = TaskView;
 type Attachment = ComposerAttachment;
 type Citation = {noteId:string;revision:number;start:number;end:number;quote:string;citedQuote?:string;title?:string;groundingEligible?:boolean};
-type Message = {turnId:string;text:string;attachments:Attachment[];results?:Citation[];files?:FileResult[];status?:string;answer?:string;refs?:Citation[];toolCalls?:TextToolReceipt[];activity?:Activity[];earlierAttempts?:Pick<DialogueTurn,'id'|'status'|'activity'>[]};
+type Message = {turnId:string;text:string;attachments:Attachment[];results?:Citation[];files?:FileResult[];status?:string;answer?:string;refs?:Citation[];toolCalls?:TextToolReceipt[];activity?:ActivityRecord[];earlierAttempts?:Pick<DialogueTurn,'id'|'status'|'activity'>[]};
 type NoticeEvent = {id:string;title:string;body:string;scheduleId:string;createdAt:string;read:boolean};
 type ItemTarget = {kind:'file'|'folder';value:string;label:string;revision?:number};
 type TrashBatch = {id:string;label:string;notes:Note[];folders:string[]};
@@ -278,7 +279,7 @@ export default function Prototype() {
  const [initialPrep,setInitialPrep]=useState<InitialPreparation|null>(null),[initialPrepBusy,setInitialPrepBusy]=useState(false),[initialPrepStatus,setInitialPrepStatus]=useState('');
  const modelImport=useRef<HTMLInputElement>(null),decisionImport=useRef<HTMLInputElement>(null),visionImport=useRef<HTMLInputElement>(null);const restoreFile=useRef<HTMLInputElement>(null);const [restoreText,setRestoreText]=useState(''),[restoreReview,setRestoreReview]=useState<Awaited<ReturnType<typeof knowledge.reviewBackup>>|null>(null),[backupBusy,setBackupBusy]=useState(false),[backupPickerStatus,setBackupPickerStatus]=useState('');const backupLock=useRef(false);const [reviewingSettings,setReviewingSettings]=useState(false),[reviewingNote,setReviewingNote]=useState<string|null>(null);
  const [operation,setOperation]=useState<TextToolReceipt|null>(null);
- const [processingHistory,setProcessingHistory]=useState<Activity[]>([]);const activeProcessing=useRef(new Set<string>());
+ const [processingHistory,setProcessingHistory]=useState<ActivityRecord[]>([]);const activeProcessing=useRef(new Set<string>());
  const [webCitations,setWebCitations]=useState<Record<string,WebCitation[]>>({});
  const [activityTurn,setActivityTurn]=useState<string|null>(null);
  const [correctionStale,setCorrectionStale]=useState(false);const [correction,setCorrection]=useState<CorrectionProposal|null>(null),[correctionTurn,setCorrectionTurn]=useState<string|null>(null),[correctionError,setCorrectionError]=useState(''),[correctionSaving,setCorrectionSaving]=useState(false),[correctionReceipts,setCorrectionReceipts]=useState<CorrectionReceipt[]>([]);const [settingsRecoveryHistory,setSettingsRecoveryHistory]=useState<Awaited<ReturnType<typeof knowledge.settingsRecoveryHistory>>>([]);
@@ -301,7 +302,7 @@ export default function Prototype() {
   const [sheet,setSheetState]=useState<'ocr-reading'|'ocr-review'|'ocr-model'|'ocr-library'|'ocr-language'|'speech-language'|'vision-model'|'vision-library'|'vision-result'|'processing-history'|'pdf-reading'|'pdf-review'|'transcript'|'correction'|'voice'|'history'|'schedule'|'file'|'folder'|'tool-package'|'tool-test'|'source'|'activity'|'operation'|'initial-preparation'|'custom-model'|'custom-decision-model'|'custom-speech-model'|'custom-vision-model'|'text-model'|'decision-model'|'item-actions'|'delete'|'trash'|'rename'|'notification'|'attachment'|'attachment-source'|'speech-model'|'speech-library'|'schedule-repeat'|'text-library'|'decision-library'|'huggingface'|'restore-backup'|'restore-defaults'|'model-sets'|'model-set-review'|'model-set-save'|'harness-profile'|'task-actions'|'executions'|'execution'|'conversations'|'app-update'|'model-prepare'|null>(null);const [noticeQueue,setNoticeQueue]=useState<ToastNotice[]>([]);const notice=noticeQueue[0]?.text??'';const toastElement=useRef<HTMLDivElement|null>(null),[toastHeight,setToastHeight]=useState(0);const activityMinimized=useRef(false);
  const [sheetError,setSheetError]=useState(''),[scheduleRunCooldown,setScheduleRunCooldown]=useState(false),scheduleRunGuard=useRef(false),scheduleRunCooldownTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  useEffect(()=>()=>{if(scheduleRunCooldownTimer.current)clearTimeout(scheduleRunCooldownTimer.current);},[]);
- type ActivityPages={turnId:string;pages:Activity[][];nextPage:number|null};
+ type ActivityPages={turnId:string;pages:ActivityRecord[][];nextPage:number|null};
  const [pagedActivity,setPagedActivity]=useState<ActivityPages|null>(null),[pagedActivityState,setPagedActivityState]=useState<'idle'|'loading'|'error'>('idle'),[activityPageVersion,setActivityPageVersion]=useState(0);
  const activityPagesRef=useRef<ActivityPages|null>(null),activityLoadEpoch=useRef(0);
  const setActivityPages=(value:ActivityPages|null)=>{activityPagesRef.current=value;setPagedActivity(value);};
