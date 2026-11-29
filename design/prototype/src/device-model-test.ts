@@ -1,6 +1,5 @@
 import type {GenerationFormat,GenerationResult} from './text-inference.ts';
-export type DeviceModelTestMode='quick'|'performance'|'full-cycle';
-export type DeviceTestMode='app'|'offline-readiness'|'storage-health'|'runtime-support'|'model-readiness'|DeviceModelTestMode;
+import type {DeviceModelTestMode} from './device-test-contract.ts';
 export type DeviceModelTestFailureStage='runtime-setup'|'model-preparation'|'model-load'|'count'|'generation'|'warm-generation'|'output-validation'|'unload';
 /** Prepare the separately cached runtime before model acquisition or loading. */
 export async function prepareFullCycleAssets<TModel,TRuntime>(prepareModel:()=>Promise<TModel>,prepareRuntime:()=>Promise<TRuntime>){

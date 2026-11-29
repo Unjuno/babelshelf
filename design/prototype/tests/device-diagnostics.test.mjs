@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cacheRoundtripProbe,canRunSelectedModelDiagnostic,claimOfflineRestartAttempt,clearOfflineRestartMarker,clearSavedDeviceTestReport,completeInterruptedOfflineRestartReport,completeOfflineRestartReport,describeDiagnosticEnvironment,formatDeviceDiagnosticReport,inspectWebGpuAdapter,isStandalonePwa,readOfflineRestartMarker,readSavedDeviceTestReport,runDeviceDiagnostics,wasmThreadCapability,writeOfflineRestartMarker,writeSavedDeviceTestReport} from '../src/device-diagnostics.ts';
+import {cacheRoundtripProbe,canRunSelectedModelDiagnostic,completeInterruptedOfflineRestartReport,completeOfflineRestartReport,describeDiagnosticEnvironment,formatDeviceDiagnosticReport,inspectWebGpuAdapter,isStandalonePwa,runDeviceDiagnostics,wasmThreadCapability} from '../src/device-diagnostics.ts';
+import {claimOfflineRestartAttempt,clearOfflineRestartMarker,clearSavedDeviceTestReport,readOfflineRestartMarker,readSavedDeviceTestReport,writeOfflineRestartMarker,writeSavedDeviceTestReport} from '../src/device-diagnostic-storage.ts';
 
 test('diagnostic environment uses bounded platform and browser labels without trusting raw strings',()=>{
  assert.equal(describeDiagnosticEnvironment('iPhone','Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Mobile/15E148 Safari/604.1'),'iPhone · Safari 26.6.1');

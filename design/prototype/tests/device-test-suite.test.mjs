@@ -24,6 +24,6 @@ test('Full cycle runs the selected model when its files are missing without armi
 });
 
 test('legacy Performance restart markers remain readable and invalid modes are discarded',async()=>{
- const {writeOfflineRestartMarker,readOfflineRestartMarker}=await import('../src/device-diagnostics.ts');const f=setup(report()),result=await startDeviceTestSuite(f.ports,'quick');result.marker.modelTestMode='performance';const values=new Map(),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+ const {writeOfflineRestartMarker,readOfflineRestartMarker}=await import('../src/device-diagnostic-storage.ts');const f=setup(report()),result=await startDeviceTestSuite(f.ports,'quick');result.marker.modelTestMode='performance';const values=new Map(),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
  writeOfflineRestartMarker(storage,result.marker);assert.equal(readOfflineRestartMarker(storage).modelTestMode,'performance');const key=[...values.keys()][0],value=JSON.parse(values.get(key));values.set(key,JSON.stringify({...value,modelTestMode:'execute external command'}));assert.equal(readOfflineRestartMarker(storage),null);assert.equal(values.size,0);
 });

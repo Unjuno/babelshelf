@@ -1,5 +1,5 @@
-import type {DeviceModelTestMode,DeviceTestMode} from './device-model-test.ts';
-import {offlineRestartManualSteps,type DeviceDiagnosticReport,type OfflineRestartMarker} from './device-diagnostics.ts';
+import {offlineRestartManualSteps} from './device-diagnostics.ts';
+import type {DeviceModelTestMode,DeviceTestMode,DeviceDiagnosticReport,OfflineRestartMarker} from './device-test-contract.ts';
 type Ports={collect:()=>Promise<DeviceDiagnosticReport>;save:(report:DeviceDiagnosticReport)=>Promise<void>;arm:(marker:OfflineRestartMarker)=>Promise<void>;testModel:(report:DeviceDiagnosticReport,mode:DeviceModelTestMode)=>Promise<DeviceDiagnosticReport|null>};
 function notRun(report:DeviceDiagnosticReport,failureType:string,testMode:DeviceModelTestMode){const model=report.selectedModel;if(model)report.modelGeneration={status:'not-run',testMode,model:model.id,modelRevision:model.revision,runtimeRevision:model.runtimeRevision,failureType};}
 /** Performance runs here on every surface. Quick in an installed PWA defers

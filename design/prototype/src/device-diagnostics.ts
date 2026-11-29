@@ -1,17 +1,6 @@
-import type {DeviceModelTestMode,DeviceTestMode} from './device-model-test.ts';
-import {safeRuntimeMetrics,safeRuntimeLoadMetrics,type RuntimeLoadMetrics,type RuntimeGenerationMetrics} from './text-inference.ts';
+import {WEBGPU_DIAGNOSTIC_LIMIT_NAMES,type DeviceDiagnosticReport,type DiagnosticCheck,type HardwareDiagnostic,type ModelGenerationDiagnostic,type OfflineRestartMarker,type WasmThreadDiagnostic,type WebGpuDiagnostic,type WebGpuVendor} from './device-test-contract.ts';
 // @ts-expect-error Shared worker adapter preflight.
 import {requestHighPerformanceAdapter} from '../../../dist/webgpu-preflight.js';
-export type DiagnosticCheck={id:string;status:'pass'|'fail'|'warning'|'not-run';detail:string};
-export type ModelGenerationDiagnostic={status:'pass'|'fail'|'not-run'|'stopped'|'interrupted';testMode?:DeviceModelTestMode;quantization?:string;workload?:'ready-v1'|'prose-128-v1'|'prose-128-v2'|'warm-64-v1';inputTokens?:number;maxOutputTokens?:number;loadState?:'already-loaded'|'loaded-for-test'|'not-loaded';configuredContextTokens?:number;testContextTokens?:number;assetState?:'reused'|'prepared'|'not-run';preparationDurationMs?:number;downloadedBytes?:number;expectedModelBytes?:number;runtimePreparationDurationMs?:number;runtimeBytesRead?:number;runtimeDownloadedBytes?:number;modelStartToFirstTextMs?:number;warmDurationMs?:number;warmOutputTokens?:number;warmTokensPerSecond?:number;warmRuntimeMetrics?:RuntimeGenerationMetrics;failureStage?:'load'|'runtime-setup'|'model-preparation'|'model-load'|'count'|'generation'|'warm-generation'|'output-validation'|'unload';model:string;modelRevision:string;runtimeRevision:string;loadDurationMs?:number;loadMetrics?:RuntimeLoadMetrics;durationMs?:number;outputTokens?:number;tokensPerSecond?:number;answerCharacters?:number;failureType?:string;runtimeMetrics?:RuntimeGenerationMetrics};
-export type SelectedModelDiagnostic={id:string;revision:string;engine?:string;backend?:'webgpu'|'cpu-wasm';runtimeRevision:string;contextTokens?:number;quantization?:string;filesPresent:boolean;loaded:boolean};
-export const WEBGPU_DIAGNOSTIC_LIMIT_NAMES=['maxBufferSize','maxStorageBufferBindingSize','maxComputeWorkgroupStorageSize','maxComputeInvocationsPerWorkgroup','maxComputeWorkgroupSizeX','maxComputeWorkgroupSizeY','maxComputeWorkgroupSizeZ','maxComputeWorkgroupsPerDimension','minStorageBufferOffsetAlignment'] as const;
-export type WebGpuVendor='amd'|'apple'|'arm'|'google'|'intel'|'mediatek'|'microsoft'|'nvidia'|'qualcomm'|'samsung'|'other';
-export type WebGpuDiagnostic={available:boolean;probeStatus?:'available'|'unavailable'|'failed'|'timed-out';fallbackAdapter:boolean|null;vendor?:WebGpuVendor;architecture?:string;features:string[];limits:Partial<Record<typeof WEBGPU_DIAGNOSTIC_LIMIT_NAMES[number],number>>};
-export type WasmThreadDiagnostic={crossOriginIsolated:boolean;sharedArrayBuffer:boolean;sharedWasmMemory:boolean;prerequisitesReady:boolean};
-export type HardwareDiagnostic={logicalProcessors:number;memoryGiBEstimate?:number};
-export type DeviceDiagnosticReport={schema:1;createdAt:string;appBuild:string;bundle:string;platform:string;userAgent:string;standalone:boolean;connectionMode:'offline'|'online';onlineSignal:boolean;checks:DiagnosticCheck[];webgpu:WebGpuDiagnostic;wasmThreads:WasmThreadDiagnostic;hardware?:HardwareDiagnostic;manualSteps:string[];deviceTestMode?:DeviceTestMode;selectedModel?:SelectedModelDiagnostic;offlineRestart?:{startedAt:string;previousBuild:string;returnObserved:true;baseline:OfflineRestartMarker['baseline']};modelGeneration?:ModelGenerationDiagnostic;scope:string[]};
-
 export function isIOSDiagnosticEnvironment(platform:string,userAgent:string):boolean{return /iphone|ipad|ipod|ios/i.test(platform+' '+userAgent);}
 export function offlineRestartManualSteps(platform:string,userAgent:string,standalone:boolean):string[]{
  if(isIOSDiagnosticEnvironment(platform,userAgent))return standalone?['Select Run tests in Settings > Developer.','Switch iPhone to Airplane Mode, force-close BabelShelf, and reopen it from the Home Screen.','The return check runs automatically. Open Settings > Developer and copy the saved report.']:['Open BabelShelf from its Home Screen icon before starting the one-run cold-restart check. Browser-tab and installed-PWA storage can differ.','In the Home Screen app, open Settings > Developer and select Run tests.','Switch iPhone to Airplane Mode, force-close BabelShelf, and reopen it from the Home Screen. The return check runs automatically.'];
@@ -27,7 +16,6 @@ export function describeDiagnosticEnvironment(platform:string,userAgent:string):
  for(const [pattern,name] of browserMatch){const match=ua.match(pattern);if(match){const version=ua.slice(match.index!+match[0].length).match(/^[\d.]+/)?.[0];browser=version?`${name} ${version}`:name;break;}}
  return `${device} · ${browser}`;
 }
-export type OfflineRestartMarker={schema:1;startedAt:string;appBuild:string;returnAttempted?:boolean;modelTestRequested?:boolean;modelTestModel?:string;modelTestMode?:DeviceModelTestMode;baseline:{checkedAt:string;appBuild:string;standalone:boolean;onlineSignal:boolean;checks:DiagnosticCheck[];modelGeneration?:ModelGenerationDiagnostic}};
 export function canRunSelectedModelDiagnostic(input:{modelSelected:boolean;filesPresent:boolean;busy:boolean;otherModelLoaded:boolean}){return input.modelSelected&&input.filesPresent&&!input.busy&&!input.otherModelLoaded;}
 /** iOS exposes Home Screen launch both through display-mode and its legacy Safari standalone flag. */
 export function isStandalonePwa(displayModeStandalone:boolean,iosStandalone?:boolean){return displayModeStandalone||iosStandalone===true;}
@@ -38,74 +26,14 @@ export function wasmThreadCapability(input:{crossOriginIsolated?:boolean;sharedA
  if(sharedWasmMemory===undefined){try{const memory=new WebAssembly.Memory({initial:1,maximum:1,shared:true});sharedWasmMemory=typeof SharedArrayBuffer!=='undefined'&&memory.buffer instanceof SharedArrayBuffer;}catch{sharedWasmMemory=false;}}
  return {crossOriginIsolated,sharedArrayBuffer,sharedWasmMemory,prerequisitesReady:crossOriginIsolated&&sharedArrayBuffer&&sharedWasmMemory};
 }
-const offlineRestartKey='babelshelf.device-test.offline-restart.v1';
-const savedReportKey='babelshelf.device-test.report.v1';
-const offlineRestartTtlMs=24*60*60*1000;
-const indexedDbNameCollision='Temporary IndexedDB name collision; existing database left untouched';
 const emptyWebGpuDiagnostic=():WebGpuDiagnostic=>({available:false,fallbackAdapter:null,features:[],limits:{}});
-const validWebGpuDiagnostic=(value:unknown):value is WebGpuDiagnostic=>{
- if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const item=value as Record<string,unknown>,limits=item.limits,vendors:readonly string[]=['amd','apple','arm','google','intel','mediatek','microsoft','nvidia','qualcomm','samsung','other'];
- return typeof item.available==='boolean'&&(item.probeStatus===undefined||['available','unavailable','failed','timed-out'].includes(String(item.probeStatus)))&&(item.fallbackAdapter===null||typeof item.fallbackAdapter==='boolean')&&(item.vendor===undefined||vendors.includes(String(item.vendor)))&&(item.architecture===undefined||typeof item.architecture==='string'&&/^[a-z0-9]+(?:[._-][a-z0-9]+){0,5}$/.test(item.architecture)&&item.architecture.length<=48)&&Array.isArray(item.features)&&item.features.length<=64&&item.features.every(feature=>typeof feature==='string'&&/^[a-z0-9-]{1,64}$/.test(feature))&&!!limits&&typeof limits==='object'&&!Array.isArray(limits)&&Object.keys(limits).every(key=>(WEBGPU_DIAGNOSTIC_LIMIT_NAMES as readonly string[]).includes(key)&&Number.isSafeInteger((limits as Record<string,unknown>)[key])&&Number((limits as Record<string,unknown>)[key])>0);
-};
-const validWasmThreadsDiagnostic=(value:unknown):value is WasmThreadDiagnostic=>!!value&&typeof value==='object'&&!Array.isArray(value)&&typeof (value as WasmThreadDiagnostic).crossOriginIsolated==='boolean'&&typeof (value as WasmThreadDiagnostic).sharedArrayBuffer==='boolean'&&typeof (value as WasmThreadDiagnostic).sharedWasmMemory==='boolean'&&typeof (value as WasmThreadDiagnostic).prerequisitesReady==='boolean'&&(value as WasmThreadDiagnostic).prerequisitesReady===((value as WasmThreadDiagnostic).crossOriginIsolated&&(value as WasmThreadDiagnostic).sharedArrayBuffer&&(value as WasmThreadDiagnostic).sharedWasmMemory);
-function validHardwareDiagnostic(value:unknown):value is HardwareDiagnostic{
- if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const hardware=value as Record<string,unknown>,processors=hardware.logicalProcessors,memory=hardware.memoryGiBEstimate;
- return Number.isSafeInteger(processors)&&Number(processors)>=1&&Number(processors)<=256&&(memory===undefined||typeof memory==='number'&&Number.isFinite(memory)&&memory>=0.25&&memory<=1024);
-}
-const validRuntimeMetrics=(value:unknown):value is RuntimeGenerationMetrics=>{
- if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const item=value as Record<string,unknown>,allowed=new Set(['countMs','visibleTextTtftMs','generationMs','outputTokens','generationTokensPerSecond','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers','runtimePromptTokens','runtimeCachedTokens','runtimePrefillMs','runtimeTtftMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth','memoryBefore','memoryAfter']);
- for(const [key,entry]of Object.entries(item)){
-  if(!allowed.has(key))return false;
-  if(key==='memoryBefore'||key==='memoryAfter'){
-   if(!entry||typeof entry!=='object'||Array.isArray(entry)||Object.keys(entry).length>16||Object.entries(entry).some(([name,n])=>!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name)||typeof n!=='number'||!Number.isFinite(n)||n<0||n>Number.MAX_SAFE_INTEGER))return false;
-  }else if((safeRuntimeMetrics({[key]:entry}) as Record<string,unknown>|undefined)?.[key]!==entry)return false;
- }
- return true;
-};
-const validLoadMetrics=(value:unknown)=>{const safe=safeRuntimeLoadMetrics(value);return !!safe&&Object.keys(safe).length===Object.keys(value as object).length;};
-const validModelGeneration=(value:unknown):value is ModelGenerationDiagnostic=>{
- if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const item=value as Record<string,unknown>;
- return (item.quantization===undefined||typeof item.quantization==='string'&&item.quantization.length<=100)&&(item.testMode===undefined||['quick','performance','full-cycle'].includes(String(item.testMode)))&&(item.workload===undefined||['ready-v1','prose-128-v1','prose-128-v2','warm-64-v1'].includes(String(item.workload)))&&(item.loadState===undefined||['already-loaded','loaded-for-test','not-loaded'].includes(String(item.loadState)))&&(item.assetState===undefined||['reused','prepared','not-run'].includes(String(item.assetState)))&&(item.failureStage===undefined||['load','runtime-setup','model-preparation','model-load','count','generation','warm-generation','output-validation','unload'].includes(String(item.failureStage)))&&['inputTokens','maxOutputTokens','warmOutputTokens','downloadedBytes','expectedModelBytes','runtimeBytesRead','runtimeDownloadedBytes'].every(key=>item[key]===undefined||Number.isSafeInteger(item[key])&&Number(item[key])>=0&&Number(item[key])<=Number.MAX_SAFE_INTEGER)&&['configuredContextTokens','testContextTokens'].every(key=>item[key]===undefined||Number.isSafeInteger(item[key])&&Number(item[key])>=1&&Number(item[key])<=262144)&&['pass','fail','not-run','stopped','interrupted'].includes(String(item.status))&&typeof item.model==='string'&&item.model.length>0&&item.model.length<=120&&typeof item.modelRevision==='string'&&item.modelRevision.length>0&&item.modelRevision.length<=120&&typeof item.runtimeRevision==='string'&&item.runtimeRevision.length>0&&item.runtimeRevision.length<=120&&(['loadDurationMs','durationMs','tokensPerSecond','answerCharacters','preparationDurationMs','runtimePreparationDurationMs','modelStartToFirstTextMs','warmDurationMs','warmTokensPerSecond'].every(key=>item[key]===undefined||typeof item[key]==='number'&&Number.isFinite(item[key])&&item[key]>=0&&item[key]<=Number.MAX_SAFE_INTEGER))&&(item.failureType===undefined||typeof item.failureType==='string'&&item.failureType.length<=80)&&(item.loadMetrics===undefined||validLoadMetrics(item.loadMetrics))&&(item.runtimeMetrics===undefined||validRuntimeMetrics(item.runtimeMetrics))&&(item.warmRuntimeMetrics===undefined||validRuntimeMetrics(item.warmRuntimeMetrics));
-};
+const indexedDbNameCollision='Temporary IndexedDB name collision; existing database left untouched';
 const probeId=()=>{
  const cryptoApi=globalThis.crypto;
  if(cryptoApi?.randomUUID)return cryptoApi.randomUUID();
  if(cryptoApi?.getRandomValues){const bytes=cryptoApi.getRandomValues(new Uint8Array(16));return Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');}
  throw Error('Secure random identifiers unavailable');
 };
-
-export function readOfflineRestartMarker(storage:Pick<Storage,'getItem'|'removeItem'>,now=Date.now()):OfflineRestartMarker|null{
- let raw:string|null;try{raw=storage.getItem(offlineRestartKey);}catch{return null;}if(raw===null)return null;
- try{const value=JSON.parse(raw),generation=value?.baseline?.modelGeneration,started=Date.parse(value?.startedAt);if((value?.modelTestMode===undefined||['quick','performance'].includes(value.modelTestMode))&&value?.schema===1&&typeof value.startedAt==='string'&&Number.isFinite(started)&&now>=started&&now-started<=offlineRestartTtlMs&&typeof value.appBuild==='string'&&value.appBuild.length<=40&&(value.returnAttempted===undefined||typeof value.returnAttempted==='boolean')&&(!('modelTestRequested' in value)||typeof value.modelTestRequested==='boolean'&&(value.modelTestRequested===false||typeof value.modelTestModel==='string'&&value.modelTestModel.length>0&&value.modelTestModel.length<=120))&&value.baseline&&Number.isFinite(Date.parse(value.baseline.checkedAt))&&typeof value.baseline.appBuild==='string'&&value.baseline.appBuild.length<=40&&typeof value.baseline.standalone==='boolean'&&typeof value.baseline.onlineSignal==='boolean'&&Array.isArray(value.baseline.checks)&&value.baseline.checks.length<=20&&value.baseline.checks.every((check:DiagnosticCheck)=>typeof check?.id==='string'&&check.id.length<=60&&['pass','fail','warning','not-run'].includes(check.status)&&typeof check.detail==='string'&&check.detail.length<=180)&&(!generation||validModelGeneration(generation)))return value;}catch{}
- try{storage.removeItem(offlineRestartKey);}catch{}return null;
-}
-export function writeOfflineRestartMarker(storage:Pick<Storage,'setItem'>,marker:OfflineRestartMarker){
- if((marker.modelTestMode!==undefined&&!['quick','performance'].includes(marker.modelTestMode))||marker.schema!==1||!Number.isFinite(Date.parse(marker.startedAt))||typeof marker.appBuild!=='string'||marker.appBuild.length>40||(marker.returnAttempted!==undefined&&typeof marker.returnAttempted!=='boolean')||(marker.modelTestRequested!==undefined&&typeof marker.modelTestRequested!=='boolean')||(marker.modelTestRequested===true&&(typeof marker.modelTestModel!=='string'||!marker.modelTestModel.length||marker.modelTestModel.length>120))||!Number.isFinite(Date.parse(marker.baseline?.checkedAt))||typeof marker.baseline?.appBuild!=='string'||marker.baseline.appBuild.length>40||marker.baseline.checks.length>20||marker.baseline.checks.some(check=>check.id.length>60||check.detail.length>180||!['pass','fail','warning','not-run'].includes(check.status)))throw Error('Invalid offline test marker');
- storage.setItem(offlineRestartKey,JSON.stringify(marker));
-}
-export function clearOfflineRestartMarker(storage:Pick<Storage,'removeItem'>){storage.removeItem(offlineRestartKey);}
-/** Persist the one allowed post-restart attempt before any potentially failing probe starts. */
-export function claimOfflineRestartAttempt(storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>,marker:OfflineRestartMarker,now=Date.now()):boolean{
- const current=readOfflineRestartMarker(storage,now);
- if(!current||current.startedAt!==marker.startedAt||current.returnAttempted)return false;
- writeOfflineRestartMarker(storage,{...current,returnAttempted:true});return true;
-}
-
-function validSelectedModelDiagnostic(value:unknown):value is SelectedModelDiagnostic{
- if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const item=value as Record<string,unknown>;
- return typeof item.id==='string'&&item.id.length>0&&item.id.length<=120&&typeof item.revision==='string'&&item.revision.length>0&&item.revision.length<=120&&(item.engine===undefined||typeof item.engine==='string'&&/^[a-z0-9][a-z0-9._-]{0,79}$/.test(item.engine))&&(item.backend===undefined||item.backend==='webgpu'||item.backend==='cpu-wasm')&&typeof item.runtimeRevision==='string'&&item.runtimeRevision.length>0&&item.runtimeRevision.length<=120&&(item.contextTokens===undefined||Number.isSafeInteger(item.contextTokens)&&Number(item.contextTokens)>=1&&Number(item.contextTokens)<=262144)&&(item.quantization===undefined||typeof item.quantization==='string'&&item.quantization.length<=100)&&typeof item.filesPresent==='boolean'&&typeof item.loaded==='boolean';
-}
-
-export function readSavedDeviceTestReport(storage:Pick<Storage,'getItem'>):string{
- try{const report=storage.getItem(savedReportKey)??'';if(report.length>40000)return'';const value=JSON.parse(report);return value?.schema===1&&typeof value.createdAt==='string'&&Array.isArray(value.checks)&&value.checks.length<=30&&(!('deviceTestMode' in value)||['app','offline-readiness','storage-health','runtime-support','model-readiness','quick','performance','full-cycle'].includes(value.deviceTestMode))&&(!('webgpu' in value)||validWebGpuDiagnostic(value.webgpu))&&(!('wasmThreads' in value)||validWasmThreadsDiagnostic(value.wasmThreads))&&(!('hardware' in value)||validHardwareDiagnostic(value.hardware))&&(!('selectedModel' in value)||validSelectedModelDiagnostic(value.selectedModel))&&(!('modelGeneration' in value)||validModelGeneration(value.modelGeneration))?report:'';}catch{return'';}
-}
-export function writeSavedDeviceTestReport(storage:Pick<Storage,'setItem'>,report:string){if(report.length>40000)throw Error('Device test report is too large');const value=JSON.parse(report);if(value?.schema!==1||typeof value.createdAt!=='string'||!Array.isArray(value.checks)||value.checks.length>30||('deviceTestMode' in value&&!['app','offline-readiness','storage-health','runtime-support','model-readiness','quick','performance','full-cycle'].includes(value.deviceTestMode))||('webgpu' in value&&!validWebGpuDiagnostic(value.webgpu))||('wasmThreads' in value&&!validWasmThreadsDiagnostic(value.wasmThreads))||('hardware' in value&&!validHardwareDiagnostic(value.hardware))||('selectedModel' in value&&!validSelectedModelDiagnostic(value.selectedModel))||('modelGeneration' in value&&!validModelGeneration(value.modelGeneration)))throw Error('Invalid device test report');storage.setItem(savedReportKey,report);}
-export function clearSavedDeviceTestReport(storage:Pick<Storage,'removeItem'>){storage.removeItem(savedReportKey);}
 
 /** Adds browser-observed return signals without claiming proof of OS-level actions. */
 export function completeOfflineRestartReport(report:DeviceDiagnosticReport,marker:OfflineRestartMarker):DeviceDiagnosticReport{

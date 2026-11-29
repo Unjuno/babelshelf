@@ -1,6 +1,6 @@
-import type {DeviceTestMode} from './device-model-test';
+import type {DeviceTestMode,OfflineRestartMarker,ModelGenerationDiagnostic} from './device-test-contract';
 import type {DiagnosticLog} from './diagnostic-logs';
-import {describeDiagnosticEnvironment,offlineRestartManualSteps,type OfflineRestartMarker,type ModelGenerationDiagnostic} from './device-diagnostics';
+import {describeDiagnosticEnvironment,offlineRestartManualSteps} from './device-diagnostics';
 
 type Props={
  testMode:DeviceTestMode;onTestModeChange:(mode:DeviceTestMode)=>void;
