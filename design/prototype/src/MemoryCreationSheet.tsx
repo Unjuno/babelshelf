@@ -4,13 +4,13 @@ import {FolderSimple} from '@phosphor-icons/react';
 import {KeyboardInput,KeyboardTextarea} from './mobile';
 
 export type MemoryCreationMode='file'|'folder';
-type RestoreConflict={id:string;disabled:boolean;onRestore:()=>void};
+type RestoreConflictAction={id:string;disabled:boolean;onRestore:()=>void};
 
 /** Presentation for creating a Memory file or folder. Storage policy stays with the caller. */
 export function MemoryCreationSheet({mode,saving,ready,storagePending,canCreateFolder,draft=false,name,content,location,depth,error,sourceControls,restoreConflicts,onModeChange,onNameChange,onContentChange,onSave,onCancel,onDiscard}:{
  mode:MemoryCreationMode;saving:boolean;ready:boolean;storagePending:boolean;canCreateFolder:boolean;
  draft?:boolean;
- name:string;content:string;location:string;depth:string;error:string;sourceControls:ReactNode;restoreConflicts:RestoreConflict[];
+ name:string;content:string;location:string;depth:string;error:string;sourceControls:ReactNode;restoreConflicts:RestoreConflictAction[];
  onModeChange:(mode:MemoryCreationMode)=>void;onNameChange:(name:string)=>void;onContentChange:(content:string)=>void;
  onSave:()=>void;onCancel:()=>void;onDiscard?:()=>void;
 }){
