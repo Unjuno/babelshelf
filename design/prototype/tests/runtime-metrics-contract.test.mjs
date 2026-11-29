@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {safeRuntimeLoadMetrics,safeRuntimeMetrics} from '../src/runtime-metrics-contract.ts';
+
+test('load metrics retain only supported nonnegative counters and enum values',()=>{
+ assert.deepEqual(safeRuntimeLoadMetrics({verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded',secret:'private'}),{verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded'});
+ assert.deepEqual(safeRuntimeLoadMetrics({verificationMs:-1,importMs:Infinity,totalLoadMs:Number.MAX_SAFE_INTEGER+1,executionBackend:'remote',runtimeVariant:'other',gpuFallbackReason:'raw error'}),undefined);
+ assert.equal(safeRuntimeLoadMetrics(null),undefined);
+});
+
+test('generation metrics enforce per-field numeric bounds and keep only bounded memory counters',()=>{
+ const memoryBefore={rss:100,invalid:-1,'bad key':5},memoryAfter=Object.fromEntries(Array.from({length:18},(_,index)=>[`v${index}`,index]));
+ assert.deepEqual(safeRuntimeMetrics({countMs:1.5,outputTokens:6,runtimePromptTokens:9,requestedThreads:4,runtimeObservedGpuLayers:12,decodePipelineDepth:2,memoryBefore,memoryAfter,privatePrompt:'secret'}),{
+  countMs:1.5,outputTokens:6,runtimePromptTokens:9,requestedThreads:4,runtimeObservedGpuLayers:12,decodePipelineDepth:2,memoryBefore:{rss:100},memoryAfter:Object.fromEntries(Object.entries(memoryAfter).slice(0,16))
+ });
+ assert.deepEqual(safeRuntimeMetrics({runtimePromptTokens:1.5,requestedThreads:0,runtimeThreads:65,runtimeObservedGpuLayers:1025,generationMs:-1,unknown:4}),undefined);
+ assert.equal(safeRuntimeMetrics(undefined),undefined);
+});

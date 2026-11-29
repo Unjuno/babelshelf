@@ -1,4 +1,4 @@
-import {safeRuntimeMetrics,safeRuntimeLoadMetrics,type RuntimeLoadMetrics,type RuntimeGenerationMetrics} from './text-inference.ts';
+import {safeRuntimeMetrics,safeRuntimeLoadMetrics,type RuntimeLoadMetrics,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
 import {WEBGPU_DIAGNOSTIC_LIMIT_NAMES,type DiagnosticCheck,type DeviceModelTestMode,type DeviceTestMode,type HardwareDiagnostic,type ModelGenerationDiagnostic,type OfflineRestartMarker,type SelectedModelDiagnostic,type WasmThreadDiagnostic,type WebGpuDiagnostic} from './device-test-contract.ts';
 const offlineRestartKey='babelshelf.device-test.offline-restart.v1';
 const savedReportKey='babelshelf.device-test.report.v1';

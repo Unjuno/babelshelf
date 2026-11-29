@@ -1,0 +1,30 @@
+export type RuntimeLoadMetrics={verificationMs?:number;importMs?:number;runtimeLoadMs?:number;totalLoadMs?:number;runtimeModuleReused?:boolean;executionBackend?:'webgpu'|'cpu-wasm';runtimeVariant?:'standard'|'compatibility';gpuFallbackReason?:'webgpu-unavailable'|'webgpu-model-load-failed'|'webgpu-no-layers-offloaded'};
+/** Optional worker-reported load phases only; never adapter identity or raw output. */
+export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefined{
+ if(!value||typeof value!=='object'||Array.isArray(value))return;
+ const source=value as Record<string,unknown>,result:RuntimeLoadMetrics={};
+ for(const key of ['verificationMs','importMs','runtimeLoadMs','totalLoadMs'] as const){const n=source[key];if(typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER)result[key]=n;}
+ if(typeof source.runtimeModuleReused==='boolean')result.runtimeModuleReused=source.runtimeModuleReused;
+ if(source.executionBackend==='webgpu'||source.executionBackend==='cpu-wasm')result.executionBackend=source.executionBackend;
+ if(source.runtimeVariant==='standard'||source.runtimeVariant==='compatibility')result.runtimeVariant=source.runtimeVariant;
+ if(source.gpuFallbackReason==='webgpu-unavailable'||source.gpuFallbackReason==='webgpu-model-load-failed'||source.gpuFallbackReason==='webgpu-no-layers-offloaded')result.gpuFallbackReason=source.gpuFallbackReason;
+ return Object.keys(result).length?result:undefined;
+}
+
+export type RuntimeGenerationMetrics={countMs?:number;visibleTextTtftMs?:number;generationMs?:number;outputTokens?:number;generationTokensPerSecond?:number;runtimeTtftMs?:number;runtimePrefillMs?:number;runtimeDecodeMs?:number;runtimeDecodeTokensPerSecond?:number;runtimePromptTokens?:number;runtimeCachedTokens?:number;requestedThreads?:number;runtimeThreads?:number;runtimeObservedGpuLayers?:number;runtimeObservedGpuTotalLayers?:number;decodePipelineDepth?:number;memoryBefore?:Record<string,number>;memoryAfter?:Record<string,number>};
+const metricNames=['countMs','visibleTextTtftMs','generationMs','outputTokens','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
+function safeMetricMap(value:unknown):Record<string,number>|undefined{
+ if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
+ const result:Record<string,number>={};
+ for(const [key,number] of Object.entries(value).slice(0,16))if(/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(key)&&typeof number==='number'&&Number.isFinite(number)&&number>=0&&number<=Number.MAX_SAFE_INTEGER)result[key]=number;
+ return Object.keys(result).length?result:undefined;
+}
+export function safeRuntimeMetrics(value:unknown):RuntimeGenerationMetrics|undefined{
+ if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
+ const source=value as Record<string,unknown>,result:RuntimeGenerationMetrics={};
+ for(const key of metricNames){const number=source[key];if(typeof number==='number'&&Number.isFinite(number)&&number>=0&&number<=Number.MAX_SAFE_INTEGER)(result as Record<string,unknown>)[key]=number;}
+ for(const key of ['runtimePromptTokens','runtimeCachedTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){const number=source[key],thread=key==='requestedThreads'||key==='runtimeThreads',gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';if(typeof number==='number'&&Number.isSafeInteger(number)&&number>=(thread?1:0)&&number<=(thread?64:gpu?1024:Number.MAX_SAFE_INTEGER))result[key]=number;}
+ const memoryBefore=safeMetricMap(source.memoryBefore),memoryAfter=safeMetricMap(source.memoryAfter);
+ if(memoryBefore)result.memoryBefore=memoryBefore;if(memoryAfter)result.memoryAfter=memoryAfter;
+ return Object.keys(result).length?result:undefined;
+}
