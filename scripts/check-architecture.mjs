@@ -13,24 +13,30 @@ async function collect(directory){
  }
 }
 await collect(sourceRoot);
-const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]]));
+const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]])),staticGraph=new Map(files.map(file=>[file,[]]));
 const sourceByFile=new Map(await Promise.all(files.map(async file=>[file,await fs.readFile(file,'utf8')])));
 function resolveRelative(from,specifier){
  const base=path.resolve(path.dirname(from),specifier);
  return [base,...extensions.map(extension=>base+extension),...['index.ts','index.tsx'].map(file=>path.join(base,file))].find(candidate=>fileSet.has(candidate));
 }
-let importTypeEdges=0;
+let importTypeEdges=0,dynamicImportEdges=0;
 for(const file of files){
  const source=sourceByFile.get(file);
  const staticImport=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"](\.[^'"]+)['"]/g;
  for(const match of source.matchAll(staticImport)){
   const target=resolveRelative(file,match[1]);
-  if(target)graph.get(file).push(target);
+  if(target){graph.get(file).push(target);staticGraph.get(file).push(target);}
  }
  const inlineTypeImports=[/\btypeof\s+import\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g,/(?<!typeof )\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)\s*\.[A-Z][\w$]*/g];
  for(const pattern of inlineTypeImports)for(const match of source.matchAll(pattern)){
   const target=resolveRelative(file,match[1]);
-  if(target){graph.get(file).push(target);importTypeEdges++;}
+  if(target){graph.get(file).push(target);staticGraph.get(file).push(target);importTypeEdges++;}
+ }
+ for(const match of source.matchAll(/\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g)){
+  const before=source.slice(0,match.index),after=source.slice(match.index+match[0].length);
+  if(/\btypeof\s*$/.test(before)||/^\s*\.[A-Z][\w$]*/.test(after))continue;
+  const target=resolveRelative(file,match[1]);
+  if(target){graph.get(file).push(target);dynamicImportEdges++;}
  }
 }
 const contractTypeOwners=new Map([['SourceRef','source-reference-contract.ts'],['VoiceInput','voice-input-contract.ts'],['TextToolReceipt','text-transform-contract.ts'],['AudioRange','transcript-citation.ts'],['InputReadingRef','input-reading-contract.ts'],['CurrentInputRef','input-reading-contract.ts'],['DialogueOutcome','dialogue-contract.ts'],['DialogueTurn','dialogue-contract.ts'],['Dialogue','dialogue-contract.ts'],['DialogueContext','dialogue-contract.ts'],['ActivityRecord','activity-contract.ts'],['Json','activity-contract.ts'],['WorkingFile','working-file-contract.ts'],['FileResult','file-result-contract.ts'],['OriginalRef','original-ref-contract.ts'],['SourceMetadataGuard','source-metadata-contract.ts'],['CustomLocalModel','model-registry-contract.ts'],['CustomDecisionModel','model-registry-contract.ts'],['CustomSpeechModel','model-registry-contract.ts'],['CustomVisionModel','model-registry-contract.ts'],['ModelSetSelection','model-registry-contract.ts'],['UserModelSet','model-registry-contract.ts'],['ModelPreferences','model-preference-contract.ts'],['HarnessProfile','harness-preference-contract.ts'],['HarnessPreferences','harness-preference-contract.ts'],['HarnessPreferenceRecord','harness-preference-contract.ts'],['ReplyStyle','reply-style-contract.ts'],['LocalFont','local-font-contract.ts'],['LocalFontFormat','local-font-contract.ts'],['AppearancePreferences','appearance-preference-contract.ts'],['ConnectionPreferences','connection-preference-contract.ts'],['RustXngSearchErrorCode','rustxng-search-contract.ts'],['DecisionBackend','decision-backend-contract.ts'],['ModelRole','model-role-contract.ts'],['InputSubmissionAttachment','input-submission.ts'],['ComposerAttachment','submission-workflow.ts']]);
@@ -74,15 +80,15 @@ function visit(file){
 for(const file of files)if(!indices.has(file))visit(file);
 for(const component of components){
  const protectedMembers=component.filter(file=>protectedContracts.has(path.basename(file)));
- if(protectedMembers.length)throw Error(`Architecture contract participates in a static import cycle: ${protectedMembers.map(file=>path.relative(sourceRoot,file)).join(', ')}`);
+ if(protectedMembers.length)throw Error(`Architecture contract participates in a source dependency cycle: ${protectedMembers.map(file=>path.relative(sourceRoot,file)).join(', ')}`);
 }
-if(components.length)throw Error(`Source modules must be acyclic; found ${components.length} strongly connected component(s): ${components.map(component=>component.map(file=>path.relative(sourceRoot,file).replaceAll(path.sep,'/')).sort().join(' ↔ ')).join(' | ')}`);
+if(components.length)throw Error(`Source modules must be acyclic across static, type and literal dynamic imports; found ${components.length} strongly connected component(s): ${components.map(component=>component.map(file=>path.relative(sourceRoot,file).replaceAll(path.sep,'/')).sort().join(' ↔ ')).join(' | ')}`);
 
 const store=path.join(sourceRoot,'knowledge-store.ts'),backup=path.join(sourceRoot,'backup-state.ts');
 const reachable=new Set(),pending=[store];
-while(pending.length){const file=pending.pop();if(reachable.has(file))continue;reachable.add(file);for(const target of graph.get(file)??[])pending.push(target);}
+while(pending.length){const file=pending.pop();if(reachable.has(file))continue;reachable.add(file);for(const target of staticGraph.get(file)??[])pending.push(target);}
 if(reachable.has(backup))throw Error('KnowledgeStore static dependency graph must defer backup validation to its operation path');
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
-console.log(`Architecture contracts / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${edgeCount-importTypeEdges} static imports · ${importTypeEdges} inline type-import edges · 0 cycles`);
+console.log(`Architecture contracts / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${edgeCount-importTypeEdges-dynamicImportEdges} static imports · ${importTypeEdges} inline type-import edges · ${dynamicImportEdges} literal dynamic imports · 0 cycles`);
