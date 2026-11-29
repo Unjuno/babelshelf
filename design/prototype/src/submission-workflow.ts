@@ -66,12 +66,12 @@ import type {ReviewedText} from './input-readings.ts';
 import type {InputReadingRef,CurrentInputRef} from './input-reading-contract.ts';
 import type {AudioRange} from './transcript-citation.ts';
 import type {VoiceInput} from './voice-input-contract.ts';
+import type {CapturedNoteRequest} from './captured-note-workflow.ts';
 import type {ocrCitationRegion} from './ocr-text.ts';
 import type {pdfCitationPage} from './pdf-text.ts';
 export type ComposerAttachment = {id:string;name:string;mime?:string;url:string;kind:'image'|'audio'|'video'|'text'|'file';size:number;status:string;text?:string;asset?:OriginalRef;file?:File;prepared?:OriginalAsset;reviewedText?:ReviewedText;reading?:InputReadingRef;voice?:VoiceInput;range?:AudioRange;imageRegion?:ReturnType<typeof ocrCitationRegion>;pdfPage?:ReturnType<typeof pdfCitationPage>};
 type Attachment=ComposerAttachment;
 type Note=NoteView;
-export type CaptureInput={turnId:string;source:DialogueCopyReview|null;body:string;sources:NonNullable<DialogueTurn['refs']>;kind:'original'|'generated'};
 export type SubmissionView={
  adopt:(next:Dialogue,sent:Attachment[])=>void;
  consume:(text:string)=>void;
@@ -80,7 +80,7 @@ export type SubmissionView={
  toast:(message:string)=>void;
  failure:(message:string)=>void;
  openNote:(id:string,path:string)=>void;
- saveCapture:(capture:CaptureInput)=>void|Promise<void>;
+ saveCapture:(capture:CapturedNoteRequest)=>void|Promise<void>;
  reviewCorrection:(proposal:CorrectionProposal,turnId:string)=>void|Promise<void>;
  reviewSourcedCalculation?:(candidate:CalculationReview)=>Promise<boolean>;
  chooseCorrectionTarget?:(options:CorrectionTargetOption[])=>Promise<{noteId:string;revision:number}|null>;
