@@ -1,7 +1,7 @@
 import {validateTask,type Task} from './task-records.ts';
 import {localDate,nextScheduleOccurrence} from './schedule-time.ts';
 import {historyPayload} from './conversation.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
 // @ts-expect-error Shared baseline parser is JavaScript.
 import {parseJSON} from '../../../dist/core.js';

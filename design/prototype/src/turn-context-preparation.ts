@@ -1,5 +1,5 @@
 import {boundedDialogueContext,compactDialogue,dialogueContextFits} from './conversation.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import type {Dialogue,DialogueContext} from './dialogue-contract.ts';
 import {independentSavedKnowledgeContext} from './dialogue-planner.ts';
 import {addMeasurement,recordGenerationMeasurements} from './inference-measurements.ts';

@@ -1,4 +1,5 @@
-import {createTextInference,type TextRuntime,type EngineGenerationFormat,type NativeToolPlanFormat} from './text-inference.ts';
+import {createTextInference} from './text-inference.ts';
+import type {TextRuntime,EngineGenerationFormat,NativeToolPlanFormat} from './text-inference-contract.ts';
 import {createStructuredGrammar,createStructuredSchema} from './structured-grammar.ts';
 import {PlannerOutputError} from './planner-error.ts';
 import {nativeFinalActionBinding} from './native-output-format.ts';

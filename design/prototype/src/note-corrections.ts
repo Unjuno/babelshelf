@@ -10,7 +10,7 @@ import {notePath} from '../../../dist/files.js';
 import {SHA256} from '../../../dist/sha256.js';
 import {applyTextTransform,textTransformMessages} from './text-transform.ts';
 import type {TextToolReceipt} from './text-transform-contract.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import {validateCustomToolInputSchema,validateCustomToolPackageSources} from './custom-tool-validation.ts';
 import {parsePreference} from './preference-records.ts';
 import {snapshotHarnessToolSources} from './harness-tool-choices.ts';

@@ -57,7 +57,7 @@ export function dialogueOutcome(turn:Pick<DialogueTurn,'id'|'answer'|'status'>):
  const status=dialogueTurnStatus(turn);if(!status?.trim())return undefined;
  return status.length<=512?{status}:{omitted:true};
 }
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 export const emptyDialogue=():Dialogue=>({schema:1,revision:0,turns:[],compaction:null});
 export function appendTurn(state:Dialogue,turn:DialogueTurn):Dialogue{if(state.turns.some(t=>t.id===turn.id))throw Error('Duplicate turn');return {...state,revision:state.revision+1,turns:[...state.turns,turn]};}
 export function completeTurn(state:Dialogue,id:string,result:Partial<Omit<DialogueTurn,'id'|'user'>>):Dialogue{

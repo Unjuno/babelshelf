@@ -1,4 +1,5 @@
-import {checkTextStorageStatus,type TextRuntime} from './text-inference.ts';
+import {checkTextStorageStatus} from './text-inference.ts';
+import type {TextRuntime} from './text-inference-contract.ts';
 import {safeRuntimeLoadMetrics} from './runtime-metrics-contract.ts';
 import {releaseIdleInference} from './inference-ownership.ts';
 import {runtimeRoleForModelEngine,type ProductRuntimeRole} from './product-runtime-assets.ts';

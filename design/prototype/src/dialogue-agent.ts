@@ -1,7 +1,7 @@
 import {AgentNoUsefulEvidenceError,runReadOnlyAgentLoop,type AgentToolCapability,type AgentToolAttempt,type AgentToolCall} from './agent-loop.ts';
 import {agentCorrectionTarget} from './agent-correction-target.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import {planDialogue,type DialoguePlan,type PlannerInferenceMetrics,type AgentPlannerContext} from './dialogue-planner.ts';
 import {PlannerOutputError} from './planner-error.ts';
 import {DEFERRED_TOOL_SEARCH_ID} from './deferred-tool-search.ts';

@@ -1,4 +1,4 @@
-import type {GenerationFormat,GenerationResult} from './text-inference.ts';
+import type {GenerationFormat,GenerationResult} from './text-inference-contract.ts';
 import type {DeviceModelTestMode} from './device-test-contract.ts';
 export type DeviceModelTestFailureStage='runtime-setup'|'model-preparation'|'model-load'|'count'|'generation'|'warm-generation'|'output-validation'|'unload';
 /** Prepare the separately cached runtime before model acquisition or loading. */

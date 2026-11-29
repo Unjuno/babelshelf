@@ -1,4 +1,4 @@
-import type {TextRuntime} from './text-inference.ts';
+import type {TextRuntime} from './text-inference-contract.ts';
 // @ts-expect-error Shared canonical JSON parser is JavaScript.
 import {parseJSON} from '../../../dist/core.js';
 async function resolveCompletion(engine:Pick<TextRuntime,'manifest'|'count'|'generate'>,question:string,kind:'read'|'search',check:()=>void){

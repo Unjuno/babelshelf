@@ -1,6 +1,6 @@
 import {cleanReasoningMarkup,dialogueAnswerMessages,groundedAnswer,type GroundedAnswerDependencies} from './grounded-answer.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
-import type {TextRuntime} from './text-inference.ts';
+import type {TextRuntime} from './text-inference-contract.ts';
 import type {RunDiagnostic} from './task-run-contract.ts';
 import type {ReplyStyle} from './reply-style-contract.ts';
 import {addMeasurement,observeInference} from './inference-measurements.ts';

@@ -1,4 +1,4 @@
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 
 export const MAX_TURN_GENERATION_TOKENS=131_072;
 export const MAX_TURN_GENERATION_MS=3_600_000;

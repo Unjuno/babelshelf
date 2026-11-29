@@ -1,7 +1,7 @@
 // Read-only literal operation on one exact earlier message. No storage/network capability.
 // @ts-expect-error Shared baseline parser is JavaScript.
 import {parseJSON} from '../../../dist/core.js';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import type {TextToolReceipt} from './text-transform-contract.ts';
 export type ReadOriginal={turnId:string;turnIndex:number;speaker?:string;quote:string;start:number;end:number};
 const lineFormatInstruction=' For formatting the existing nonempty lines as a checklist, bulleted list or numbered list, use {"action":"format_lines","format":"checklist"}, {"action":"format_lines","format":"bullets"} or {"action":"format_lines","format":"numbered"}. This changes list markers only; do not compose new items or explain response rules. Extraction or summarization is not line formatting.';

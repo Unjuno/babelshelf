@@ -7,7 +7,7 @@ import {OCR_LANGUAGES} from './ocr-assets.ts';
 import speechLanguages from './speech-languages.json' with {type:'json'};
 import {harnessToolChoices} from './harness-tool-choices.ts';
 import {proposalOutputTokens} from './proposal-budget.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 // @ts-expect-error Shared baseline core is JavaScript.
 import {latest,parseJSON} from '../../../dist/core.js';
 // @ts-expect-error Shared incremental hash is JavaScript.
