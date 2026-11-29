@@ -33,10 +33,19 @@ function assertDynamicImportsAreLiteral(file,source){
   if(source[argument]!=="'"&&source[argument]!=="\"")throw Error(`Dynamic imports must use a literal module path: ${path.relative(sourceRoot,file)}`);
  }
 }
+function assertContractHasNoUiFrameworkImport(file,source){
+ if(!protectedContracts.has(path.basename(file)))return;
+ const framework=/^(?:react|react-dom|react-native)(?:\/|$)/;
+ const staticImports=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"]([^'"]+)['"]/g;
+ for(const match of source.matchAll(staticImports))if(framework.test(match[1]))throw Error(`Leaf contracts must not depend on UI frameworks: ${path.relative(sourceRoot,file)} -> ${match[1]}`);
+ const dynamicImports=/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+ for(const match of source.matchAll(dynamicImports))if(framework.test(match[1]))throw Error(`Leaf contracts must not depend on UI frameworks: ${path.relative(sourceRoot,file)} -> ${match[1]}`);
+}
 let importTypeEdges=0,dynamicImportEdges=0;
 for(const file of files){
  const source=sourceByFile.get(file);
  assertDynamicImportsAreLiteral(file,source);
+ assertContractHasNoUiFrameworkImport(file,source);
  const staticImport=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"](\.[^'"]+)['"]/g;
  for(const match of source.matchAll(staticImport)){
   const target=resolveRelative(file,match[1]);
