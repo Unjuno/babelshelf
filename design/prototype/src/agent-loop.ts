@@ -4,8 +4,6 @@
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import {MAX_CONFIGURED_AGENT_TOOLS,MAX_AGENT_RESULT_CHARS} from './agent-limits.ts';
 export {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
-export {MAX_CONFIGURED_AGENT_TOOLS} from './agent-limits.ts';
-export {builtinToolIds as SAFE_AGENT_TOOL_IDS} from './tools/builtin-tools.ts';
 
 export type AgentToolEffect='read'|'review'|'external';
 export type AgentToolCapability={id:string;effect:AgentToolEffect;network:'none'|'explicit-online';usage?:string;inputSchema?:Readonly<Record<string,unknown>>};

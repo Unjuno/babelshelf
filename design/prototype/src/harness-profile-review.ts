@@ -2,7 +2,7 @@ import {prepareCorrection} from './note-corrections.ts';
 import {settingsCorrectionTarget} from './settings-corrections.ts';
 import type {HarnessPreferences} from './harness-preference-contract.ts';
 import {initialPreferenceNotes,parsePreference,updatePreference,type PreferenceRecord} from './preference-records.ts';
-import {MAX_CONFIGURED_AGENT_TOOLS} from './agent-loop.ts';
+import {MAX_CONFIGURED_AGENT_TOOLS} from './agent-limits.ts';
 import type {ToolPackage} from './tools/tool-registry.ts';
 
 /** A three-call setting may be intentional; only a reviewed proposal changes it. */

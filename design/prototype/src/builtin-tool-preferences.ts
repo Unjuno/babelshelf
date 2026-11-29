@@ -1,4 +1,4 @@
-import {SAFE_AGENT_TOOL_IDS} from './agent-loop.ts';
+import {builtinToolIds as SAFE_AGENT_TOOL_IDS} from './tools/builtin-tools.ts';
 import type {HarnessPreferences} from './harness-preference-contract.ts';
 
 export function setBuiltinToolEnabled<T extends HarnessPreferences>(value:T,profileId:string,id:string,enabled:boolean):T{
