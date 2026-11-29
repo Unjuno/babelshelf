@@ -1,4 +1,5 @@
-import {MAX_CONFIGURED_AGENT_TOOLS,SAFE_AGENT_TOOL_IDS} from './agent-loop.ts';
+import {MAX_CONFIGURED_AGENT_TOOLS} from './agent-limits.ts';
+import {builtinToolIds as SAFE_AGENT_TOOL_IDS} from './tools/builtin-tools.ts';
 import {createToolRegistry} from './tools/tool-registry.ts';
 import type {CustomToolPackage} from './custom-tool-types.ts';
 import type {ToolPackage} from './tools/tool-registry.ts';
