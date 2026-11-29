@@ -1,19 +1,19 @@
 import type {TextRuntime} from './text-inference.ts';
+import {isTextWorkerCommand,type TextWorkerRequest} from './text-worker-protocol.ts';
 type Runtime=TextRuntime&{unload:()=>Promise<void>};
-type Message={id:number;cmd:string;args?:any};
 // Host receives only an app-owned prepared runtime. It has no acquisition or write command.
 export function createTextWorkerHost(readRuntime:(progress:(value:string)=>void,configuration?:any)=>Promise<Runtime>,send:(message:any)=>void,disposeChildren:()=>void=()=>{}){
  let disposed=false,busy=false,activeId:number|null=null,current:Runtime|undefined,ready:Promise<Runtime>|undefined;
  const progress=(value:string)=>{if(busy&&activeId!==null)send({id:activeId,type:'progress',value:String(value).slice(0,2000)});};
  const getRuntime=async(configuration?:any)=>{try{return await(ready??=Promise.resolve().then(()=>readRuntime(progress,configuration)));}catch(error){ready=undefined;throw error;}};
- return async({data}:{data:Message})=>{
+ return async({data}:{data:TextWorkerRequest})=>{
   const {id,cmd,args={}}=data;if(id===0&&cmd==='dispose'){
    disposed=true;let cleanupFailed=false;
    try{current?.stop();}catch{cleanupFailed=true;}
    try{disposeChildren();}catch{cleanupFailed=true;}
    send({id:0,type:'disposed',...(cleanupFailed?{cleanupFailed:true}:{})});return;
   }if(!Number.isSafeInteger(id)||id<1)return;if(disposed){send({id,type:'error',value:'Stopped'});return;}
-  if(!['init','status','load','unload','count','generate'].includes(cmd)){send({id,type:'error',value:'Unknown text operation'});return;}
+  if(!isTextWorkerCommand(cmd)){send({id,type:'error',value:'Unknown text operation'});return;}
   if(busy){send({id,type:'error',value:'Model busy'});return;}busy=true;activeId=id;
   try{const runtime=await getRuntime(cmd==='init'?args:undefined);if(disposed)throw Error('Stopped');current=runtime;let value:any;
    if(cmd==='init'||cmd==='status')value=runtime.assets;

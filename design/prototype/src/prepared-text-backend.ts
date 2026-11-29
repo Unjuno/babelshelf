@@ -1,16 +1,17 @@
-import type {TextBackend} from './text-engine-router.ts';
+import type {TextBackend} from './text-backend-contract.ts';
+import type {TextWorkerClient} from './text-worker-protocol.ts';
 import type {PinnedAssetProgress} from './pinned-text-assets.ts';
 type Store={status:(signal:AbortSignal)=>Promise<any>;verify:(signal:AbortSignal)=>Promise<void>;prepare:(allowNetwork:boolean,signal:AbortSignal,progress:PinnedAssetProgress,files:File[])=>Promise<unknown>;discardIncomplete?:(signal:AbortSignal)=>Promise<{discardedBytes:number;discardedAssets:number}>};
 export async function collectPreparedTextStatuses(stores:Iterable<[string,Pick<Store,'status'>]>,signal:AbortSignal){const result:Record<string,any>={};for(const [id,store]of stores){try{result[id]={...await store.status(signal),presenceOnly:true};}catch{signal.throwIfAborted();result[id]={filesPresent:false,presenceOnly:true,statusError:true};}signal.throwIfAborted();}return result;}
 // Asset authority belongs to this app-owned controller, never the inference worker.
-export function createPreparedTextBackend({manifest,stores,createClient}:{manifest:any;stores:ReadonlyMap<string,Store>;createClient:()=>TextBackend}):TextBackend{
+export function createPreparedTextBackend({manifest,stores,createClient}:{manifest:any;stores:ReadonlyMap<string,Store>;createClient:()=>TextWorkerClient}):TextBackend{
  const fixed=structuredClone(manifest),owned=new Map(stores);
  if(!Array.isArray(fixed.models)||!fixed.models.length||fixed.models.some((m:any)=>!owned.has(m.id))||new Set(fixed.models.map((m:any)=>m.id)).size!==fixed.models.length||owned.size!==fixed.models.length)throw Error('Invalid prepared text backend');
- let client:TextBackend|null=null,busy=false,controller:AbortController|null=null,epoch=0,fault=false;
+ let client:TextWorkerClient|null=null,busy=false,controller:AbortController|null=null,epoch=0,fault=false;
  const storeFor=(id:string)=>{const store=owned.get(id);if(!store)throw Error('Unknown text model');return store;};
  async function operation<T>(work:(signal:AbortSignal,check:()=>void)=>Promise<T>){if(fault)throw Error('Stopped');if(busy)throw Error('Model busy');busy=true;const active=new AbortController(),own=epoch;controller=active;const check=()=>{active.signal.throwIfAborted();if(own!==epoch)throw Error('Stopped');};try{const result=await work(active.signal,check);check();return result;}finally{if(controller===active)controller=null;busy=false;}}
  function abort(){fault=true;epoch++;controller?.abort(Error('Stopped'));const old=client;client=null;return old?.abort();}
- async function disposeFailedClient(active:TextBackend){if(client!==active)return;client=null;try{await active.abort();}catch{fault=true;throw Object.assign(Error('Model cleanup not confirmed · reopen app'),{cleanupUnconfirmed:true});}}
+ async function disposeFailedClient(active:TextWorkerClient){if(client!==active)return;client=null;try{await active.abort();}catch{fault=true;throw Object.assign(Error('Model cleanup not confirmed · reopen app'),{cleanupUnconfirmed:true});}}
  const status=(signal:AbortSignal)=>collectPreparedTextStatuses(owned,signal);
  return {get manifest(){return structuredClone(fixed);},get loaded(){return client?.loaded??null;},get failed(){return fault||!!client?.failed;},worker:{terminate:abort},abort,
   init(){return operation(signal=>status(signal));},
@@ -19,7 +20,7 @@ export function createPreparedTextBackend({manifest,stores,createClient}:{manife
    if(cmd==='verify'){await storeFor(args.model).verify(signal);return true;}
    if(cmd==='discard-incomplete'){if(client?.loaded)throw Error('Unload model first');const discard=storeFor(args.model).discardIncomplete;if(!discard)throw Error('Incomplete model download cleanup is unavailable');const result=await discard(signal);check();return result;}
    if(cmd==='prepare'){const store=storeFor(args.model);if(client?.loaded)throw Error('Unload model first');try{const result=await store.prepare(args.allowNetwork===true,signal,(done,total,phase)=>{check();events?.('progress',phase==='downloading'?'Downloading · '+Math.round(done/total*100)+'% · '+(done/1e6).toFixed(1)+' / '+(total/1e6).toFixed(1)+' MB':'Verifying '+Math.round(done/total*100)+'%');},args.localFiles??[]);check();return result&&typeof result==='object'?result:{downloadedBytes:0,downloadedAssets:0,assetCount:1};}finally{const old=client;if(old)await disposeFailedClient(old);}}
-   if(!['count','generate'].includes(cmd))throw Error('Unknown text operation');
+   if(cmd!=='count'&&cmd!=='generate')throw Error('Unknown text operation');
    if(!client?.loaded)throw Error('Model not loaded');return client.call(cmd,args,events);
   });},
   load(id,events){return operation(async(_signal,check)=>{

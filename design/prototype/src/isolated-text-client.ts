@@ -1,4 +1,5 @@
 import {PlannerOutputError} from './planner-error.ts';
+import type {TextWorkerClient,TextWorkerCommand} from './text-worker-protocol.ts';
 // A dedicated client for hard-stoppable WASM inference. No automatic replay after Stop.
 // A responsive load may legitimately take longer on a large local model, but
 // a single foreground load should not leave users waiting for half an hour.
@@ -10,7 +11,7 @@ export const DEFAULT_TEXT_MODEL_INIT_TIMEOUT_MS=5*60*1000;
 export const DEFAULT_TEXT_MODEL_COUNT_TIMEOUT_MS=60*1000;
 const DEFAULT_LOAD_IDLE_TIMEOUT_MS=5*60*1000;
 export const DEFAULT_TEXT_GENERATION_IDLE_TIMEOUT_MS=5*60*1000;
-export function createIsolatedTextClient(worker:Worker,{disposeHandshake=false,initArgs={},initTimeoutMs=DEFAULT_TEXT_MODEL_INIT_TIMEOUT_MS,loadTimeoutMs=DEFAULT_TEXT_MODEL_LOAD_TIMEOUT_MS,loadIdleTimeoutMs=DEFAULT_LOAD_IDLE_TIMEOUT_MS,countTimeoutMs=DEFAULT_TEXT_MODEL_COUNT_TIMEOUT_MS,generationIdleTimeoutMs=DEFAULT_TEXT_GENERATION_IDLE_TIMEOUT_MS}:{disposeHandshake?:boolean;initArgs?:any;initTimeoutMs?:number;loadTimeoutMs?:number;loadIdleTimeoutMs?:number;countTimeoutMs?:number;generationIdleTimeoutMs?:number}={}){
+export function createIsolatedTextClient(worker:Worker,{disposeHandshake=false,initArgs={},initTimeoutMs=DEFAULT_TEXT_MODEL_INIT_TIMEOUT_MS,loadTimeoutMs=DEFAULT_TEXT_MODEL_LOAD_TIMEOUT_MS,loadIdleTimeoutMs=DEFAULT_LOAD_IDLE_TIMEOUT_MS,countTimeoutMs=DEFAULT_TEXT_MODEL_COUNT_TIMEOUT_MS,generationIdleTimeoutMs=DEFAULT_TEXT_GENERATION_IDLE_TIMEOUT_MS}:{disposeHandshake?:boolean;initArgs?:any;initTimeoutMs?:number;loadTimeoutMs?:number;loadIdleTimeoutMs?:number;countTimeoutMs?:number;generationIdleTimeoutMs?:number}={}):TextWorkerClient{
  if(!Number.isSafeInteger(initTimeoutMs)||initTimeoutMs<1_000||initTimeoutMs>10*60*1000)throw Error('Invalid text model initialization timeout');
  if(!Number.isSafeInteger(loadTimeoutMs)||loadTimeoutMs<1000||loadTimeoutMs>60*60*1000||!Number.isSafeInteger(loadIdleTimeoutMs)||loadIdleTimeoutMs<1000||loadIdleTimeoutMs>loadTimeoutMs)throw Error('Invalid text model load timeout');
  if(!Number.isSafeInteger(countTimeoutMs)||countTimeoutMs<1_000||countTimeoutMs>10*60*1000)throw Error('Invalid text token-count timeout');
@@ -25,7 +26,7 @@ export function createIsolatedTextClient(worker:Worker,{disposeHandshake=false,i
  function fail(error:Error){fault=error;loaded=null;for(const item of pending.values()){clearPending(item);item.reject(error);}pending.clear();}
  worker.onmessage=({data})=>{if(disposing&&data.id===0&&data.type==='disposed'){terminate(data.cleanupFailed!==true);return;}const item=pending.get(data.id);if(!item)return;if(data.type==='done'||data.type==='error'){pending.delete(data.id);clearPending(item);if(data.type==='done')item.resolve(data.value);else{const d=data.diagnostic;let error:Error;if(d&&typeof d.raw==='string'&&d.raw.length<=8192&&typeof d.reason==='string'&&d.reason.length<=100&&typeof d.truncated==='boolean'){const planned=new PlannerOutputError(String(data.value),d.raw,d.reason);planned.diagnostic.truncated=d.truncated;error=planned;}else error=Error(data.value);if(Number.isSafeInteger(data.downloadedBytes)&&data.downloadedBytes>=0)Object.assign(error,{downloadedBytes:data.downloadedBytes});item.reject(error);}}else{if(['progress','answer-preview'].includes(data.type)&&typeof data.value==='string'&&data.value.length>0&&data.value.length<=32768)item.renew?.();item.events?.(data.type,data.value);}};
  worker.onerror=worker.onmessageerror=()=>{fail(Error('Text worker stopped'));terminate(!disposeHandshake);};
- const call=(cmd:string,args:any={},events?:any):Promise<any>=>{
+ const call=(cmd:TextWorkerCommand,args:any={},events?:any):Promise<any>=>{
   if(fault)return Promise.reject(fault);
   return new Promise((resolve,reject)=>{const id=++seq,item:Pending={resolve,reject,events};pending.set(id,item);
    const expire=(message:string,code:string)=>{if(pending.get(id)!==item)return;const error=Object.assign(Error(message),{code});fail(error);void abort().catch(()=>{});};
@@ -35,7 +36,7 @@ export function createIsolatedTextClient(worker:Worker,{disposeHandshake=false,i
    try{worker.postMessage({id,cmd,args});}catch(error){pending.delete(id);clearPending(item);reject(error);}});
  };
  function abort(){if(disposal)return disposal;disposal=new Promise<void>((resolve,reject)=>{finishDisposal=resolve;rejectDisposal=reject;});void disposal.catch(()=>{});if(terminated){terminate(cleanupConfirmed);return disposal;}if(!fault)fail(Error('Stopped'));if(disposeHandshake){disposing=true;disposeTimer=setTimeout(()=>terminate(false),1000);try{worker.postMessage({id:0,cmd:'dispose'});}catch{terminate(false);}}else terminate();return disposal;}
- return {manifest:{},worker:{terminate:abort},get failed(){return !!fault;},get loaded(){return loaded;},init:()=>call('init',initArgs),call,
+ return {worker:{terminate:abort},get failed(){return !!fault;},get loaded(){return loaded;},init:()=>call('init',initArgs),call,
  async load(id:string,events?:any){
   loaded=null;let hardTimer:ReturnType<typeof setTimeout>|undefined,idleTimer:ReturnType<typeof setTimeout>|undefined,rejectTimeout:(error:Error)=>void=()=>{};
   const timeout=new Promise<never>((_resolve,reject)=>{rejectTimeout=reject;});
