@@ -1,4 +1,5 @@
-import {taskRunView,type RunAttemptReceipt,type RunData,type RunDiagnostic} from './task-records';
+import {taskRunView} from './task-records';
+import type {RunAttemptReceipt,RunData,RunDiagnostic} from './task-run-contract';
 
 function readRun(body:string):RunData|undefined{
  try{return taskRunView({ui:{recordType:'execution'},revisions:[{version:1,body}]});}catch{return undefined;}
