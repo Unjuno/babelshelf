@@ -1,4 +1,5 @@
-import {taskDefinition,type Task,type RunData} from './task-records.ts';
+import {taskDefinition,type Task} from './task-records.ts';
+import type {RunData} from './task-run-contract.ts';
 type Scheduled=Task&{id:string;nextAt?:string|null;requiresReview?:boolean};
 type Occurrence=Pick<RunData,'taskId'|'definition'|'dueAt'|'status'|'manualRerun'|'startedAt'>;
 function latestManualExecution(task:Scheduled,runs:Occurrence[]){

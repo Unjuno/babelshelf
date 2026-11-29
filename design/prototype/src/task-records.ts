@@ -3,15 +3,11 @@
 import {createNote,reviseNote,latest,validateRefs,validateGroundingRefs,checkNotes} from '../../../dist/core.js';
 import {nextScheduleOccurrence,localDate,type ScheduleRule} from './schedule-time.ts';
 import {validateScheduledCalculation} from './scheduled-calculation.ts';
-import type {DecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
 import {isSourceFreeConversationRequest} from './dialogue-planner.ts';
 import {schedulePromptBody} from './scheduled-prompt.ts';
+import type {RunAttemptReceipt,RunCompletion,RunData} from './task-run-contract.ts';
 
 export type Task=ScheduleRule&{timezone:string;enabled:boolean;notify:boolean;prompt:string};
-export type RunStatus='running'|'succeeded'|'failed'|'stopped'|'missed'|'interrupted'|'skipped';
-export type RunDiagnostic={stage:'answer-validation'|'model-acquisition'|'generation';reason:string;candidate?:string;model?:{id:string;revision?:string;runtime?:string};inference?:{measuredModelCalls:number;promptTokens?:number;outputTokens?:number;countMs?:number;generationWallMs?:number;runtimeTtftMs?:number;runtimePrefillMs?:number;runtimeDecodeMs?:number;runtimeCachedTokens?:number}};
-export type RunAttemptReceipt={attempt:number;status:RunStatus;startedAt:string;finishedAt?:string;answer?:string;error?:string;diagnostic?:RunDiagnostic;model?:RunData['model'];sources?:any[];calculation?:DecimalReceipt};
-export type RunData={taskId:string;taskRevision:number;definition:string;dueAt:string;attempt:number;owner:string;leaseUntil:string;status:RunStatus;startedAt:string;manualRerun?:true;finishedAt?:string;prompt:string;answer?:string;error?:string;sources?:any[];calculation?:DecimalReceipt;model?:{id:string;revision?:string;runtime:string};diagnostic?:RunDiagnostic;attemptHistory?:RunAttemptReceipt[]};
 export type NoticeData={taskId:string;taskRevision:number;runId:string;runRevision?:number;attempt?:number;title:string;body:string;createdAt:string;read:boolean};
 const fields=['repeat','time','days','date','monthDay','interval','unit','timezone','enabled','notify','prompt'];
 const asDate=(value:string)=>{const date=new Date(value);if(!Number.isFinite(+date))throw Error('Invalid date');return date;};
@@ -124,7 +120,7 @@ function isSchedulePromptEcho(answer:string,prompt:string){
  const output=normalizedScheduleText(answer),savedPrompt=normalizedScheduleText(prompt),modelPrompt=normalizedScheduleText(schedulePromptBody(prompt));
  return output===savedPrompt||output===modelPrompt;
 }
-export function finishTaskRun(records:any[],runId:string,owner:string,result:{status:RunStatus;answer?:string;error?:string;sources?:any[];calculation?:DecimalReceipt;model?:RunData['model'];recovery?:'verbatim-source'|'citation-retry';diagnostic?:RunDiagnostic;inference?:RunDiagnostic['inference']},now=new Date()){
+export function finishTaskRun(records:any[],runId:string,owner:string,result:RunCompletion,now=new Date()){
  const old=records.find(n=>n.id===runId&&n.state==='active');if(!old)throw Error('Execution unavailable');const data=taskRunView(old);
  if(data.owner!==owner||data.status!=='running')throw Error('Execution owner conflict');
  const lease=old.runLease?.owner===owner?old.runLease.until:data.leaseUntil;if(asDate(lease)<now)throw Error('Execution owner expired');
