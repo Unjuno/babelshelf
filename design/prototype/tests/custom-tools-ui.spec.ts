@@ -50,7 +50,7 @@ test('source approval is atomic when the paired instructions change through Memo
  // Construct an inert proposal through the production API; this test does not
  // stand in for model generation. The UI below changes the real paired record.
  const proposal=await page.evaluate(async()=>{
-  const {KnowledgeStore,prepareCorrection}=await import('/src/knowledge-store.ts');const store=new KnowledgeStore();
+  const {KnowledgeStore}=await import('/src/knowledge-store.ts');const {prepareCorrection}=await import('/src/note-corrections.ts');const store=new KnowledgeStore();
   try{const records=await store.all(),target=records.find((note:any)=>note.revisions.at(-1).path==='Tools/user.my-tool/tool.js');return prepareCorrection(target,'Trim input',JSON.stringify({body:'({ input }) => ({ value: input.query.trim() })'}),records);}finally{store.close();}
  });
  await expect(page.getByText('Tools/user.my-tool/SKILL.md',{exact:true})).toBeVisible();
@@ -59,7 +59,7 @@ test('source approval is atomic when the paired instructions change through Memo
  await editor.fill((await editor.inputValue())+'\nUse the latest instructions.\n');
  await page.getByRole('button',{name:'Save',exact:true}).click();await expect(editor).toHaveCount(0);
  const result=await page.evaluate(async proposal=>{
-  const {KnowledgeStore,prepareCorrection}=await import('/src/knowledge-store.ts');const store=new KnowledgeStore();
+  const {KnowledgeStore}=await import('/src/knowledge-store.ts');const {prepareCorrection}=await import('/src/note-corrections.ts');const store=new KnowledgeStore();
   try{
    let error='';try{await store.approveCorrection(proposal);}catch(reason){error=(reason as Error).message;}
    const records=await store.all(),target=records.find((note:any)=>note.id===proposal.expected.id);

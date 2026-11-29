@@ -1,4 +1,5 @@
-import {KnowledgeStore,prepareCorrection} from '../src/knowledge-store';
+import {KnowledgeStore} from '../src/knowledge-store';
+import {prepareCorrection} from '../src/note-corrections';
 import {appendTurn,emptyDialogue} from '../src/conversation';
 import {createNote,makeBackup} from '../../../dist/core.js';
 import {formatPreference,parsePreference} from '../src/preference-records';

@@ -3,7 +3,7 @@ import {createNote,latest,reviseNote} from '../../../dist/core.js';
 import {initialPreferenceNotes,parsePreference,formatPreference} from '../src/preference-records.ts';
 import {settingsPatchResult,settingsPatchRaw} from '../src/settings-corrections.ts';
 import {prepareCorrection,applyCorrection,undoCorrection,proposeCorrection} from '../src/note-corrections.ts';
-import {makeStateBackup,parseStateBackup,stateHash} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
 const fixture=(group='appearance')=>{const seed=initialPreferenceNotes.find(n=>n.id==='settings-'+group);return {...createNote({path:seed.path,body:seed.body}),id:seed.id,ui:{managed:true,protected:false}};};
 const patch=changes=>JSON.stringify({action:'patch',changes});
 

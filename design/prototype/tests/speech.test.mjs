@@ -5,7 +5,7 @@ import {makeTranscript,validateTranscript,transcriptNote,validateTranscriptLinks
 import {prepareOriginal} from '../src/original-assets.ts';
 
 test('video audio transcription retains video identity, explicit audio-only scope and exact backup provenance',async()=>{
- const {originalNote,originalKey}=await import('../src/original-assets.ts'),{makeStateBackup,parseStateBackup,stateHash}=await import('../src/backup-state.ts');
+ const {originalNote,originalKey}=await import('../src/original-assets.ts'),{makeStateBackup,parseStateBackup}=await import('../src/backup-state.ts'),{stateHash}=await import('../src/backup-hash.ts');
  const asset=await prepareOriginal(new File(['video container bytes'],'clip.webm',{type:'video/webm'}),'video-track');
  const t=makeTranscript(asset,5000,{text:'The blue code is Cedar 27.',chunks:[{text:'The blue code is Cedar 27.',timestamp:[1,4]}]});
  assert.equal(t.sourceTrack,'video-audio');assert.equal(asset.kind,'video');const n=transcriptNote('video-transcript',asset,t);
@@ -34,7 +34,7 @@ test('custom Whisper transcript records its exact local model revision and rejec
 });
 
 test('transcript backup preserves raw source and segment identity; tampered original text or model revision refuses',async()=>{
- const {originalNote,originalKey}=await import('../src/original-assets.ts'),{makeStateBackup,parseStateBackup,stateHash}=await import('../src/backup-state.ts');
+ const {originalNote,originalKey}=await import('../src/original-assets.ts'),{makeStateBackup,parseStateBackup}=await import('../src/backup-state.ts'),{stateHash}=await import('../src/backup-hash.ts');
  const asset=await prepareOriginal(new File(['raw audio'],'source.wav',{type:'audio/wav'}),'source1'),t=makeTranscript(asset,2000,{text:'Water four liters.',chunks:[{text:'Water four liters.',timestamp:[0,2]}]}),n=transcriptNote('transcript1',asset,t),runs=[{key:originalKey(asset.id),value:asset}];
  validateTranscriptLinks([n],runs);const pack=await makeStateBackup({notes:[originalNote(asset),n],settings:[],runs});const result=await parseStateBackup(JSON.stringify(pack));assert.equal(result.notes[1].transcription.original.sha256,asset.sha256);
  for(const mutate of [v=>v.payload.notes[1].revisions[0].body='Invented transcript',v=>v.payload.notes[1].transcription.model.revision='main',v=>v.payload.runs=[]]){const bad=structuredClone(pack);mutate(bad);bad.sha256=stateHash(bad.payload);await assert.rejects(parseStateBackup(JSON.stringify(bad)));}

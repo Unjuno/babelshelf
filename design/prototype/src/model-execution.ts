@@ -2,7 +2,6 @@ import {checkTextStorageStatus,safeRuntimeLoadMetrics,type TextRuntime} from './
 import {releaseIdleInference} from './inference-ownership.ts';
 import {runtimeRoleForModelEngine,type ProductRuntimeRole} from './product-runtime-assets.ts';
 import {ModelPreparationRequired} from './execution-result.ts';
-export {ModelPreparationRequired} from './execution-result.ts';
 
 type Resident={readonly loaded:string|boolean;readonly busy:boolean;unload:()=>Promise<unknown>};
 type Text=TextRuntime&Resident;

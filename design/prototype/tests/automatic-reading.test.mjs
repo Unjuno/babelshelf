@@ -148,7 +148,7 @@ test('offline processor verification refuses missing or corrupt local bytes with
 
 import {makeVisionText} from '../src/vision-text.ts';
 import {visionManifest} from '../src/vision-assets.ts';
-import {makeStateBackup,parseStateBackup,stateHash} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
 
 test('prepared selected image understanding enters Send as generated, source-pinned observations and survives backup',async()=>{
  const asset=await raw(),controller=new AbortController(),events=[];let ocrCalls=0;

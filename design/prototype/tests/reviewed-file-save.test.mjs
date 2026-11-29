@@ -69,7 +69,7 @@ test('copy metadata survives a full local backup and refuses a forged original-c
  const {makeAnswerCopyReview,reviewedDialogueCopy}=await import('../src/dialogue-copy.ts');
  const {emptyDialogue,appendTurn}=await import('../src/conversation.ts');
  const {applyKnowledgeChanges}=await import('../src/knowledge-store.ts');
- const {makeStateBackup,parseStateBackup,stateHash}=await import('../src/backup-state.ts');
+ const {makeStateBackup,parseStateBackup}=await import('../src/backup-state.ts'),{stateHash}=await import('../src/backup-hash.ts');
  const state=appendTurn(emptyDialogue(),{id:'first',user:'Question',answer:'Original answer'});
  assert.throws(()=>makeAnswerCopyReview(state,'first','Old rendered answer'),/source changed/i);
  const copy=reviewedDialogueCopy(state,makeAnswerCopyReview(state,'first','Original answer'),'Reviewed edit');

@@ -3,7 +3,6 @@
 // preference, while context capacity and cancellation remain hard boundaries.
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import {MAX_CONFIGURED_AGENT_TOOLS,MAX_AGENT_RESULT_CHARS} from './agent-limits.ts';
-export {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 
 export type AgentToolEffect='read'|'review'|'external';
 export type AgentToolCapability={id:string;effect:AgentToolEffect;network:'none'|'explicit-online';usage?:string;inputSchema?:Readonly<Record<string,unknown>>};

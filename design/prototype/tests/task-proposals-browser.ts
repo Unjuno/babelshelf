@@ -1,7 +1,7 @@
 import {KnowledgeStore} from '../src/knowledge-store';
 import {parseTaskProposal} from '../src/task-proposals';
 import {parseTask} from '../src/task-records';
-import {stateHash} from '../src/backup-state';
+import {stateHash} from '../src/backup-hash';
 const output=document.querySelector('#results')!;
 document.querySelector('#run')!.addEventListener('click',async()=>{
  const db='babelshelf-task-proposal-qa-'+crypto.randomUUID(),a=new KnowledgeStore(db),b=new KnowledgeStore(db),restored=new KnowledgeStore(db+'-restored'),lines:string[]=[];const check=(ok:boolean,label:string)=>{if(!ok)throw Error(label);lines.push('PASS · '+label);output.textContent=lines.join('\n');};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectAgentToolResult,projectAgentActivityInput,projectAgentActivityResult,agentEvidenceFromCalls,agentAnswerEvidenceFromCalls,agentCalculationsFromCalls,agentSearchEvidenceFromHost,agentReadEvidenceFromHost,observeCustomToolHost,bindSourceLabelAnswer,bindRetriedSourceLabels} from '../src/agent-evidence.ts';
-import {AgentToolResultTooLargeError} from '../src/agent-loop.ts';
+import {AgentToolResultTooLargeError} from '../src/agent-tool-errors.ts';
 
 test('tool projections keep exact bounded excerpts and canonical source identity',()=>{
  const file=projectAgentToolResult('memory.search',[{kind:'file',noteId:'file-only',revision:2,path:'Files/scan.pdf',privateField:'drop'}]);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeStateBackup,parseStateBackup,stateHash} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
 import {createNote,latest,reviseNote} from '../../../dist/core.js';
 import {createCustomToolPackageFiles} from '../src/custom-tool-package.ts';
 import {applyCorrection,prepareCorrection,proposeCorrection,undoCorrection} from '../src/note-corrections.ts';

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareOriginal,readOriginal,originalNote,originalKey,MAX_ORIGINAL_BYTES,checkAttachmentBatch,validateOriginalLinks} from '../src/original-assets.ts';
 import {latest,searchNotes,makeBackup,reviseNote,withdrawNote} from '../../../dist/core.js';
-import {makeStateBackup,parseStateBackup,stateHash} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
 import {workingFileEvidence} from '../src/working-file.ts';
 test('unread image is not described as an empty text file',async()=>{
  const asset=await prepareOriginal(new File([new Uint8Array([1,2,3])],'photo.png',{type:'image/png'}),'unread-photo');

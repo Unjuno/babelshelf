@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {prepareOriginal,originalNote,originalKey,originalText} from '../src/original-assets.ts';
 import {makePdfText,pdfTextNote,pdfCitationPage,validatePdfText} from '../src/pdf-text.ts';
-import {makeStateBackup,parseStateBackup,stateHash} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
 import {ocrManifest,ocrModelPins} from '../src/ocr-assets.ts';
 import {readingEvidence} from '../src/input-readings.ts';
 const ocr=()=>({processor:ocrManifest.processor,language:'eng',modelFiles:ocrModelPins('eng'),width:1200,height:1600});

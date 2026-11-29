@@ -4,7 +4,6 @@ import {PendingCorrectionConflictError,makePendingCorrection,validatePendingCorr
 import {PendingNoteReviewConflictError,validatePendingNoteReview,pendingNoteReviewView,PENDING_NOTE_REVIEW_KEY,type PendingNoteReview} from './pending-note-review.ts';
 import {assertDialogueCopySource,validateDialogueCopyRecord,type DialogueCopy} from './dialogue-copy.ts';
 import {assertFolderNamespace} from './storage-namespaces.ts';
-export {assertFolderNamespace} from './storage-namespaces.ts';
 import {findStoredFiles,mergeStoredSearchResults,createStoredSearchCache} from './file-discovery.ts';
 import {createPagedSearchClient} from './search-worker-client.ts';
 import type {MemorySearchResult,MemoryPassageResult} from './memory-search-types.ts';
@@ -43,7 +42,6 @@ import type {SourceRef} from './source-reference-contract.ts';
 import {createConversationSession,switchConversationSession,renameConversationSession,deleteConversationSession,validateConversationSessions,CONVERSATION_SESSIONS_KEY,conversationDialogueKey,isConversationDialogueKey,type ConversationSessions} from './conversation-sessions.ts';
 import type {NoteView} from './knowledge-contract.ts';
 import {withoutWorkingFile} from './working-file.ts';
-export {CorrectionConflictError,prepareCorrection,applyCorrection,undoCorrection,resolveCorrectionTarget,canUndoCorrection,loadCorrectionHistory,runReviewedCorrection} from './note-corrections.ts';
 
 type Canonical=ReturnType<typeof createNote>;
 export function projectNote(n:Canonical):NoteView {

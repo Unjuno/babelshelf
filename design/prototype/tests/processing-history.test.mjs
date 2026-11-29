@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {startActivity,finishActivity,activityStatus} from '../src/harness-activity.ts';
 import {processingKey,processingUpdate,validateProcessing} from '../src/processing-history.ts';
-import {makeStateBackup,parseStateBackup,stateHash} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
 test('media receipt cannot be completed twice, relabeled or replaced by a different operation/input',()=>{
  const a=startActivity('pdf.read',{source:{name:'test.pdf',bytes:4}}),running=processingUpdate(undefined,a),done=finishActivity(a,{output:{pages:3,reviewRequired:true}});assert.equal(activityStatus(running.activity,false),'Incomplete');assert.equal(processingUpdate(running,done).activity.status,'succeeded');assert.throws(()=>processingUpdate(undefined,done),/start/);assert.throws(()=>processingUpdate(processingUpdate(running,done),done),/finished/);assert.throws(()=>processingUpdate(running,{...done,input:{source:'changed'}}),/identity/);assert.throws(()=>processingUpdate(undefined,startActivity('memory.search',{})),/operation/);assert.throws(()=>validateProcessing('wrong-key',running),/receipt/);
 });
