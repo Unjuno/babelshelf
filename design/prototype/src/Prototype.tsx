@@ -487,18 +487,18 @@ export default function Prototype() {
  }
  async function createConversation(){
   if(!conversationSessions||conversationLock.current)return;if(!canSwitchConversations){toast('Clear the current draft and remove unsent attachments before changing conversations');return;}
-  conversationLock.current=true;setConversationBusy(true);try{await settleNoteAndDialogueWrites();const next=await knowledge.createConversation(crypto.randomUUID(),new Date().toISOString(),conversationSessions,dialogue.current);adoptConversation(next,true);toast('New conversation created');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
+  conversationLock.current=true;setConversationBusy(true);try{await settleKnowledgeWrites();const next=await knowledge.createConversation(crypto.randomUUID(),new Date().toISOString(),conversationSessions,dialogue.current);adoptConversation(next,true);toast('New conversation created');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
  }
  async function switchConversation(id:string){
   if(!conversationSessions||conversationLock.current||id===conversationSessions.activeId)return;if(!canSwitchConversations){toast('Clear the current draft and remove unsent attachments before changing conversations');return;}
-  conversationLock.current=true;setConversationBusy(true);try{await settleNoteAndDialogueWrites();const next=await knowledge.switchConversation(id,new Date().toISOString(),conversationSessions,dialogue.current);adoptConversation(next,true);toast('Conversation opened');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
+  conversationLock.current=true;setConversationBusy(true);try{await settleKnowledgeWrites();const next=await knowledge.switchConversation(id,new Date().toISOString(),conversationSessions,dialogue.current);adoptConversation(next,true);toast('Conversation opened');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
  }
  async function renameConversation(id:string,name:string){
   if(!conversationSessions||conversationLock.current)return;conversationLock.current=true;setConversationBusy(true);try{const next=await knowledge.renameConversation(id,name,new Date().toISOString(),conversationSessions);setConversationSessions(next);toast('Conversation renamed');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
  }
  async function removeConversation(id:string,replacementId?:string){
   if(!conversationSessions||conversationLock.current)return;if(id===conversationSessions.activeId&&!canSwitchConversations){toast('Clear the current draft and remove unsent attachments before deleting this conversation');return;}
-  conversationLock.current=true;setConversationBusy(true);try{await settleNoteAndDialogueWrites();const next=await knowledge.deleteConversation(id,replacementId,conversationSessions,dialogue.current,new Date().toISOString());if(id===conversationSessions.activeId)adoptConversation(next,true);else setConversationSessions(next.sessions);toast('Conversation deleted');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
+  conversationLock.current=true;setConversationBusy(true);try{await settleKnowledgeWrites();const next=await knowledge.deleteConversation(id,replacementId,conversationSessions,dialogue.current,new Date().toISOString());if(id===conversationSessions.activeId)adoptConversation(next,true);else setConversationSessions(next.sessions);toast('Conversation deleted');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
  }
  const composerSnapshot=useRef({text:draft,attachments});composerSnapshot.current={text:draft,attachments};
  const theme=appearancePreferences.theme,background=appearancePreferences.background,material=appearancePreferences.glass,activePalette=appearancePreferences.paletteRegistry.find(palette=>palette.id===appearancePreferences.activePaletteId)??null;
@@ -541,12 +541,13 @@ export default function Prototype() {
  const [metadataReady,setMetadataReady]=useState(false),[metadataError,setMetadataError]=useState('');
  const folderWriter=useRef(new MetadataWriter<string[]>((before,next)=>knowledge.compareState('folders',before,next))),trashWriter=useRef(new MetadataWriter<TrashBatch[]>((before,next)=>knowledge.compareState('trash',before,next)));
  async function flushMetadata(){await Promise.all([folderWriter.current.flush(),trashWriter.current.flush()]);}
-  async function settleNoteAndDialogueWrites(){
+  async function settleKnowledgeWrites(options:{metadata?:boolean}={}){
    const fileQueue=fileFocusQueue.current;if(!fileQueue)throw Error('File save queue is unavailable');
    await fileQueue.settled();
    const writer=dialogueWriter.current;if(!writer)throw Error('Conversation save queue is unavailable');
    await writer.settled();
    await flushStorage();
+   if(options.metadata)await flushMetadata();
   }
  useEffect(()=>{if(!storageReady)return;let alive=true;Promise.all([knowledge.getState<string[]>('folders'),knowledge.getState<TrashBatch[]>('trash'),knowledge.all()]).then(([folders,batches,raw])=>{if(!alive)return;folderWriter.current.hydrate(folders,folders??[]);setExtraFolders(folders??[]);const recovered=[...(batches??[])];for(const n of raw.filter((n:any)=>n.state==='withdrawn'))if(!recovered.some(b=>b.notes.some(v=>v.id===n.id)))recovered.push({id:'recovered-'+n.id,label:n.revisions.at(-1).path??n.id,notes:[{id:n.id,path:n.revisions.at(-1).path??n.id,body:n.revisions.at(-1).body,version:n.revisions.length,history:n.revisions.slice(0,-1).map((r:any)=>r.body)}],folders:[]});trashWriter.current.hydrate(batches,recovered);setTrash(recovered);setMetadataReady(true);}).catch(e=>setMetadataError(e.message));return()=>{alive=false;};},[storageReady]);
  useEffect(()=>{if(metadataReady)folderWriter.current.save(extraFolders).catch(e=>toast(e.message));},[metadataReady,extraFolders]);
@@ -571,7 +572,7 @@ export default function Prototype() {
     const status=offlineShellStatus();
     return toast(status==='Preparation failed'||status==='Unavailable'?'App preparation failed · try again':status==='Installed'?'App prepared · update again to reopen':'Preparing app · check Connection');
    }
-   await settleNoteAndDialogueWrites();await flushMetadata();
+   await settleKnowledgeWrites({metadata:true});
    if(appRefreshState.current.blocked||!appRefreshState.current.online)return toast('Update paused · finish current work and select Online');
    if(pageNeedsReload.current){try{sessionStorage.setItem('babelshelf.update-notice.v1','App updated');}catch{}window.location.reload();return;}
    const outcome=await refreshAppVersion(registration,navigator.serviceWorker);
@@ -683,13 +684,13 @@ export default function Prototype() {
  function cancelDeviceTest(){clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);toast('Restart check cancelled');}
 
  async function protectStorage(){if(storageProtectionBusy)return;setStorageProtectionBusy(true);try{const result=await requestStorageProtection();setDeviceStorage(result.state);setStorageProtectionMessage(result.outcome==='unsupported'?'Unsupported':result.outcome==='not-granted'?'Not granted':'Request completed');}finally{setStorageProtectionBusy(false);}}
- async function exportBackup(){if(backupLock.current)return;backupLock.current=true;setBackupBusy(true);try{await settleNoteAndDialogueWrites();await flushMetadata();const [{stateBackupBlob},pack]=await Promise.all([import('./backup-state'),knowledge.backup()]),url=URL.createObjectURL(stateBackupBlob(pack)),link=document.createElement('a');link.href=url;link.download='babelshelf-'+localDate()+'.brainpack';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){toast((e as Error).message);}finally{backupLock.current=false;setBackupBusy(false);}}
+ async function exportBackup(){if(backupLock.current)return;backupLock.current=true;setBackupBusy(true);try{await settleKnowledgeWrites({metadata:true});const [{stateBackupBlob},pack]=await Promise.all([import('./backup-state'),knowledge.backup()]),url=URL.createObjectURL(stateBackupBlob(pack)),link=document.createElement('a');link.href=url;link.download='babelshelf-'+localDate()+'.brainpack';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}catch(e){toast((e as Error).message);}finally{backupLock.current=false;setBackupBusy(false);}}
  function chooseBackupFile(){if(backupBusy||backupLock.current)return;backupLock.current=true;setBackupBusy(true);setBackupPickerStatus('Choose a backup file. Nothing changes until you confirm a restore.');try{restoreFile.current?.click();}finally{backupLock.current=false;setBackupBusy(false);}}
- async function previewRestore(file:File){if(backupLock.current)return;if(sending||bonsai.busy||taskController.active){setBackupPickerStatus('Stop generation first · no data changed');return;}setBackupPickerStatus('Checking backup… nothing changes until you confirm a restore.');backupLock.current=true;setBackupBusy(true);try{if(file.size>200000000)throw Error('Backup too large · 200 MB limit');await settleNoteAndDialogueWrites();await flushMetadata();const text=await file.text(),review=await knowledge.reviewBackup(text);setRestoreText(text);setRestoreReview(review);setReviewingSettings(false);setReviewingNote(null);keyboard.hide();setSheet('restore-backup');setBackupPickerStatus('');}catch(e){const reason=(e as Error).message||'Backup could not be checked';setBackupPickerStatus(reason.includes('nothing changed')?reason:reason+' · nothing changed');}finally{backupLock.current=false;setBackupBusy(false);}}
+ async function previewRestore(file:File){if(backupLock.current)return;if(sending||bonsai.busy||taskController.active){setBackupPickerStatus('Stop generation first · no data changed');return;}setBackupPickerStatus('Checking backup… nothing changes until you confirm a restore.');backupLock.current=true;setBackupBusy(true);try{if(file.size>200000000)throw Error('Backup too large · 200 MB limit');await settleKnowledgeWrites({metadata:true});const text=await file.text(),review=await knowledge.reviewBackup(text);setRestoreText(text);setRestoreReview(review);setReviewingSettings(false);setReviewingNote(null);keyboard.hide();setSheet('restore-backup');setBackupPickerStatus('');}catch(e){const reason=(e as Error).message||'Backup could not be checked';setBackupPickerStatus(reason.includes('nothing changed')?reason:reason+' · nothing changed');}finally{backupLock.current=false;setBackupBusy(false);}}
  useEffect(()=>{const input=restoreFile.current;if(!input)return;const onCancel=()=>{setBackupPickerStatus('No backup selected · nothing changed');backupLock.current=false;setBackupBusy(false);};input.addEventListener('cancel',onCancel);return()=>input.removeEventListener('cancel',onCancel);},[]);
  async function restoreBackup(mode:'strict'|'new-only'='strict'){
   if(backupLock.current||!restoreReview||(mode==='strict'?restoreReview.conflicts.length:!restoreReview.newOnly))return;backupLock.current=true;setSheetError('');setBackupBusy(true);let committed=false;
-  try{await settleNoteAndDialogueWrites();await flushMetadata();const result=await knowledge.restore(restoreText,restoreReview.expected,mode);if(!result.restored){setRestoreReview(await knowledge.reviewBackup(restoreText));return;}committed=true;
+  try{await settleKnowledgeWrites({metadata:true});const result=await knowledge.restore(restoreText,restoreReview.expected,mode);if(!result.restored){setRestoreReview(await knowledge.reviewBackup(restoreText));return;}committed=true;
    const restored=await knowledge.snapshot(),state=(key:string)=>restored.settings.find(s=>s.key==='ui-v1-'+key)?.value;
    const value=state('dialogue');storedDialogue.current=value;dialogue.current=value?validateDialogue(value):emptyDialogue();renderDialogue(dialogue.current);setDialogueError('');setDialogueReady(true);
    folderWriter.current.hydrate(state('folders'),state('folders')??[]);setExtraFolders(state('folders')??[]);const batches:TrashBatch[]=[...(state('trash')??[])];for(const n of restored.notes.filter(n=>n.state==='withdrawn'))if(!batches.some(b=>b.notes.some(v=>v.id===n.id)))batches.push({id:'recovered-'+n.id,label:n.revisions.at(-1).path??n.id,notes:[{id:n.id,path:n.revisions.at(-1).path??n.id,body:n.revisions.at(-1).body,version:n.revisions.length,history:n.revisions.slice(0,-1).map((r:any)=>r.body)}],folders:[]});trashWriter.current.hydrate(state('trash'),batches);setTrash(batches);await refreshStorage();
@@ -698,12 +699,12 @@ export default function Prototype() {
  }
  async function restoreNoteBackup(){
   if(backupLock.current||!restoreReview||!reviewingNote)return;backupLock.current=true;setSheetError('');setBackupBusy(true);let committed=false;
-  try{await settleNoteAndDialogueWrites();await flushMetadata();await knowledge.restoreNote(restoreText,restoreReview.expected,reviewingNote);committed=true;await refreshStorage();setSheet(null);setRestoreText('');setRestoreReview(null);setReviewingNote(null);toast('Restored as new revision');}catch(e){reportSheetError(committed?'Restored · reopen app to refresh':(e as Error).message);}finally{backupLock.current=false;setBackupBusy(false);}
+  try{await settleKnowledgeWrites({metadata:true});await knowledge.restoreNote(restoreText,restoreReview.expected,reviewingNote);committed=true;await refreshStorage();setSheet(null);setRestoreText('');setRestoreReview(null);setReviewingNote(null);toast('Restored as new revision');}catch(e){reportSheetError(committed?'Restored · reopen app to refresh':(e as Error).message);}finally{backupLock.current=false;setBackupBusy(false);}
  }
  async function restoreSettingsBackup(){
   if(backupLock.current||!restoreReview||!reviewingSettings||!restoreReview.settingsRecovery.length)return;
   backupLock.current=true;setSheetError('');setBackupBusy(true);let committed=false;
-  try{await settleNoteAndDialogueWrites();await flushMetadata();const count=await knowledge.restoreSettings(restoreText,restoreReview.expected);committed=true;await refreshStorage();setSheet(null);setRestoreText('');setRestoreReview(null);setReviewingSettings(false);toast('Settings restored · '+count);}
+  try{await settleKnowledgeWrites({metadata:true});const count=await knowledge.restoreSettings(restoreText,restoreReview.expected);committed=true;await refreshStorage();setSheet(null);setRestoreText('');setRestoreReview(null);setReviewingSettings(false);toast('Settings restored · '+count);}
   catch(e){reportSheetError(committed?'Restored · reopen app to refresh':(e as Error).message);}
   finally{backupLock.current=false;setBackupBusy(false);}
  }
@@ -1162,7 +1163,7 @@ export default function Prototype() {
   await finishTurn(capture.turnId,{status:'Review new note'});
  }
 
- async function createFolder(){if(fileSaver.current.busy)return;if(!metadataReady)return toast('Saving');setCreationError('');setFileSaving(true);try{const result=await fileSaver.current.save(async()=>{await flushStorage();await flushMetadata();const path=folderPath(memoryCreationFolder(memoryScope,activeFolder,'folder'),folderName,[...allFolders,...notes.map(n=>n.path)]);const created=await knowledge.createFolder(path,await folderWriter.current.committed());folderWriter.current.hydrate(created.folders,created.folders);return {path:created.path,next:created.folders};},async()=>{});if(!result)return;setExtraFolders(result.note.next);setActiveFolder(result.note.path);setMemoryScope('folder');setFolderName('');keyboard.hide();setSheet(null,true);}catch(e){setCreationError((e as Error).message);}finally{setFileSaving(false);}}
+ async function createFolder(){if(fileSaver.current.busy)return;if(!metadataReady)return toast('Saving');setCreationError('');setFileSaving(true);try{const result=await fileSaver.current.save(async()=>{await settleKnowledgeWrites({metadata:true});const path=folderPath(memoryCreationFolder(memoryScope,activeFolder,'folder'),folderName,[...allFolders,...notes.map(n=>n.path)]);const created=await knowledge.createFolder(path,await folderWriter.current.committed());folderWriter.current.hydrate(created.folders,created.folders);return {path:created.path,next:created.folders};},async()=>{});if(!result)return;setExtraFolders(result.note.next);setActiveFolder(result.note.path);setMemoryScope('folder');setFolderName('');keyboard.hide();setSheet(null,true);}catch(e){setCreationError((e as Error).message);}finally{setFileSaving(false);}}
  async function openToolTest(id:string){keyboard.hide();try{await flushStorage();const [{toolTestSources},{inspectCustomToolPackage}]=await Promise.all([import('./custom-tool-test'),import('./custom-tool-package')]);const sources=toolTestSources(await knowledge.views(),id),pkg=await inspectCustomToolPackage(sources);setToolTest({pkg,sources});setSheet('tool-test');}catch(error){toast((error as Error).message||'Tool files unavailable');}}
  function clearToolPackageDraft(){setToolPackageId('user.my-tool');setToolPackageTitle('My tool');setToolPackageInstructions(customToolStarterInstructions);setToolPackageInputSchema(customToolStarterInputSchema);setToolPackageCode(customToolStarterCode);setToolPackageCapabilities([]);setToolPackageSuggestedCapabilities([]);setToolPackageIdea('');}
  function startToolPackage(){setToolImportReview(null);setCreationError('');keyboard.hide();setSheet('tool-package');}
@@ -1178,7 +1179,7 @@ export default function Prototype() {
  }
  function stopToolPackageDraft(){if(toolPackageDrafting)bonsai.stop();}
  async function persistToolPackageFiles(files:{path:string;body:string}[],id:string){return fileSaver.current.save(async()=>{
-  await flushStorage();await flushMetadata();const before=await refreshSnapshot(),folder=`Tools/${id}`,key=folder.toLowerCase();
+  await settleKnowledgeWrites({metadata:true});const before=await refreshSnapshot(),folder=`Tools/${id}`,key=folder.toLowerCase();
   if(before.some(note=>note.path.toLowerCase()===key||note.path.toLowerCase().startsWith(key+'/'))||allFolders.some(path=>path.toLowerCase()===key||path.toLowerCase().startsWith(key+'/')))throw Error('Tool folder already exists · choose another ID');
   const created:Note[]=files.map(file=>({id:crypto.randomUUID(),path:file.path,body:file.body,version:1,history:[],kind:'original',sources:[]}));
   setNotes(current=>addToolToActiveProfile([...current,...created],id));await flushStorage();return created[0];
@@ -1227,7 +1228,7 @@ export default function Prototype() {
  function itemActions(target:ItemTarget){const note=target.kind==='file'?notes.find(n=>n.id===target.value):undefined;keyboard.hide();home.current?.focus({preventScroll:true});setItemTarget({...target,revision:note?.version});setSheet('item-actions');}
  async function saveRecovery(action:Parameters<typeof knowledge.recoverMemory>[0]){
   if(recoveryLock.current||folderRenameLock.current)return false;recoveryLock.current=true;setSheetError('');setRecoverySaving(true);let committed=false;
-  try{await flushStorage();await flushMetadata();const expectedFolders=await folderWriter.current.committed(),expectedTrash=await trashWriter.current.committed();
+  try{await settleKnowledgeWrites({metadata:true});const expectedFolders=await folderWriter.current.committed(),expectedTrash=await trashWriter.current.committed();
    const result=await knowledge.recoverMemory(action,expectedFolders,expectedTrash);committed=true;
    const displayed=[...result.trash,...trash.filter(b=>b.id.startsWith('recovered-')&&!(action.kind==='restore'&&b.id===action.batch.id)&&!result.trash.some(real=>real.notes.some(n=>b.notes.some(old=>old.id===n.id))))];
    folderWriter.current.hydrate(result.folders,result.folders);trashWriter.current.hydrate(result.trash,displayed);setExtraFolders(result.folders);setTrash(displayed);await refreshStorage();return true;
@@ -1242,7 +1243,7 @@ export default function Prototype() {
  async function purgeTrash(batches:TrashBatch[],options:{removeConversationLinks:boolean;removeActivityLinks:boolean}={removeConversationLinks:false,removeActivityLinks:false}):Promise<false|{purged:number;retained:number;retainedReferences:PurgeRetentionReference[];dialogueLinksRemoved?:number;activityEntriesRemoved?:number}> {
   if(recoveryLock.current||storagePending||!metadataReady){reportSheetError(!metadataReady?'Trash is still loading · try again shortly':'Storage is busy · wait for the current save, then try again');return false;}
   recoveryLock.current=true;setRecoverySaving(true);setSheetError('');let committed=false;
-  try{await settleNoteAndDialogueWrites();await flushMetadata();const expected=await trashWriter.current.committed();
+  try{await settleKnowledgeWrites({metadata:true});const expected=await trashWriter.current.committed();
      const result=await knowledge.purgeMemory(batches,expected,{removeConversationLinks:options.removeConversationLinks,removeActivityLinks:options.removeActivityLinks});committed=true;if(result.dialogue){storedDialogue.current=result.dialogue;dialogue.current=result.dialogue;pendingWorkingFile.current=undefined;renderDialogue(result.dialogue);}const selected=new Set(batches.map(batch=>batch.id)),retained=new Set(result.retainedBatchIds);
      const displayed=[...result.trash,...trash.filter(batch=>batch.id.startsWith('recovered-')&&(!selected.has(batch.id)||retained.has(batch.id))&&!result.trash.some(saved=>saved.notes.some(note=>batch.notes.some(old=>old.id===note.id))))];
      trashWriter.current.hydrate(result.trash,displayed);setTrash(displayed);await refreshStorage();return {purged:result.purgedBatchIds.length,retained:result.retainedBatchIds.length,retainedReferences:result.retainedReferences,...(result.dialogueLinksRemoved?{dialogueLinksRemoved:result.dialogueLinksRemoved}:{}),...(result.activityEntriesRemoved?{activityEntriesRemoved:result.activityEntriesRemoved}:{})};
@@ -1257,7 +1258,7 @@ export default function Prototype() {
  async function renameFolder(){
   if(folderRenameLock.current||recoveryLock.current||!itemTarget||itemTarget.kind!=='folder')return;folderRenameLock.current=true;setSheetError('');setFolderRenaming(true);
   const from=itemTarget.value,name=rename,expectedNotes=notes;let committed=false;
-  try{await flushStorage();await flushMetadata();const expectedFolders=await folderWriter.current.committed();
+  try{await settleKnowledgeWrites({metadata:true});const expectedFolders=await folderWriter.current.committed();
    const result=await knowledge.renameFolder(from,name,expectedNotes,expectedFolders);committed=true;
    folderWriter.current.hydrate(result.folders,result.folders);setExtraFolders(result.folders);await refreshStorage();
    setActiveFolder(path=>path===from||path.startsWith(from+'/')?result.to+path.slice(from.length):path);setSheet(null);keyboard.hide();toast('Renamed');
