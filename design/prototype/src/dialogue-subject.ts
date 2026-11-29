@@ -1,6 +1,6 @@
 // Resolve only a competing USER original versus the latest ASSISTANT answer.
 // Same-speaker chronology remains planner-owned; this is never write authority.
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import type {ReadOriginal} from './text-transform';
 import {PlannerOutputError} from './planner-error.ts';
 // @ts-expect-error Shared baseline parser is JavaScript.

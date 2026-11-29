@@ -1,4 +1,4 @@
-import type {TextRuntime} from './text-inference.ts';
+import type {TextRuntime} from './text-inference-contract.ts';
 import {isTextWorkerCommand,type TextWorkerRequest} from './text-worker-protocol.ts';
 type Runtime=TextRuntime&{unload:()=>Promise<void>};
 // Host receives only an app-owned prepared runtime. It has no acquisition or write command.

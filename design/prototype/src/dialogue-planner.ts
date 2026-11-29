@@ -16,7 +16,7 @@ import type {ReplyStyle} from './reply-style-contract.ts';
 import {AgentContextCapacityError,type AgentToolCapability} from './agent-loop.ts';
 import {historyPayload,historyMessages} from './conversation.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 // @ts-expect-error Shared baseline is JavaScript.
 import {parseJSON,searchNotes} from '../../../dist/core.js';

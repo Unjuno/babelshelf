@@ -1,5 +1,5 @@
 import {createStructuredSchema} from './structured-grammar.ts';
-import type {GenerationFormat,NativeToolDefinition} from './text-inference.ts';
+import type {GenerationFormat,NativeToolDefinition} from './text-inference-contract.ts';
 import {HARNESS_ACTIONS,plannerRoutingInstruction,validAgentResultAction,type PlannerScope} from './harness-actions.ts';
 // @ts-expect-error Shared browser transport is a plain JavaScript module.
 import {nativeActionBinding} from '../../../dist/native-response.js';

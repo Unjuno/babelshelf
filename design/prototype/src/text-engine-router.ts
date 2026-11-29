@@ -1,4 +1,4 @@
-import type {EngineGenerationFormat} from './text-inference.ts';
+import type {EngineGenerationFormat} from './text-inference-contract.ts';
 import type {TextBackend} from './text-backend-contract.ts';
 import {nativeOutputRequest} from './native-output-format.ts';
 import {PlannerOutputError} from './planner-error.ts';

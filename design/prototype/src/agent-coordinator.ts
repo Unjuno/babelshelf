@@ -3,7 +3,7 @@ import type {CustomToolSourceRecord} from './custom-tool-types.ts';
 import {agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,agentToolInfoFromCalls,agentEvidenceFromCalls,beginCustomEvidence,projectAgentActivityInput,projectAgentActivityResult,projectAgentToolResult} from './agent-evidence.ts';
 import {planDialogueAgent} from './dialogue-agent.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import type {DialoguePlan} from './dialogue-planner.ts';
 import {listMemoryEntries,resolveToolNotes} from './tools/tool-host.ts';
 import {SYSTEM_FOLDERS} from './memory-paths.ts';

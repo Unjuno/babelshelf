@@ -1,5 +1,5 @@
 import type {SourceRef} from './source-reference-contract.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 // @ts-expect-error Shared canonical knowledge operations are JavaScript.
 import {validateGroundingRefs} from '../../../dist/core.js';
 import {validateDecimalReceipt,type DecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';

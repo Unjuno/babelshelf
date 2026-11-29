@@ -1,4 +1,4 @@
-import type {GenerationResult,TextRuntime} from './text-inference.ts';
+import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 
 export function addMeasurement(total:number|undefined,value:unknown,integer=false){

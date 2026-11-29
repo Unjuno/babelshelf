@@ -31,7 +31,7 @@ import {activityLabel,createTurnActivityTracer,persistTurnActivity,MAX_ACTIVITY_
 import {inspectDialogueText} from './text-transform.ts';
 import {resolveDialogueTarget,dialogueTargetInput} from './conversation.ts';
 import type {Dialogue,DialogueTurn,DialogueContext} from './dialogue-contract.ts';
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import {plannerContextFits} from './dialogue-planner.ts';
 import {prepareTurnContext} from './turn-context-preparation.ts';
 import {PENDING_CORRECTION_STATE} from './pending-correction.ts';
@@ -49,7 +49,7 @@ import {decisionMayRouteRequest,requestsImplicitSearchReadAnswer} from './saved-
 
 import type {SubmissionRun} from './submission-controller.ts';
 import type {KnowledgeStore} from './knowledge-store.ts';
-import type {TextRuntime} from './text-inference.ts';
+import type {TextRuntime} from './text-inference-contract.ts';
 import type {HarnessPreferences,HarnessProfile} from './harness-preference-contract.ts';
 import type {ModelPreferences} from './model-preference-contract.ts';
 import type {ConnectionPreferences} from './connection-preference-contract.ts';

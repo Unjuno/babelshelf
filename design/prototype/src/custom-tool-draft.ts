@@ -1,4 +1,4 @@
-import type {TextEngine} from './text-inference.ts';
+import type {TextEngine} from './text-inference-contract.ts';
 import {isCustomToolCapability,type CustomToolSourceRecord,type CustomToolCapability} from './custom-tool-types.ts';
 import {proposalOutputTokens} from './proposal-budget.ts';
 
