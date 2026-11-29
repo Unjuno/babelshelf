@@ -64,6 +64,7 @@ import {getSpeechManifest,speechModelProvenance} from './speech-models';
 // @ts-expect-error Shared baseline key policy is JavaScript.
 import {isSubmitKey} from '../../../dist/input-events.js';
 import {createReviewedFileSaver} from './reviewed-file-save';
+import {saveCapturedNote,type CapturedNoteRequest} from './captured-note-workflow';
 import {currentScheduleExecution,scheduleStatus,scheduleRunAction} from './task-status';
 import {executionAtRevision} from './execution-selection.ts';
 import {createDialogueWriter} from './dialogue-writer';
@@ -151,7 +152,7 @@ import { settings } from './app-settings';
 import {modelSetsFor,createUserModelSet,matchingModelSet,applyModelSet,modelSetAssetBytes,modelSetGroup,type ModelSetId} from './model-sets';
 import {ModelSetSheets,type ModelSetSheetsView} from './ModelSetSheets';
 import { deletionContents, canRestore, trashLocation } from './memory-trash';
-import { memoryFilePath as filePath, uniqueMemoryFilePath, memoryFolderPath as folderPath, suggestedNoteName, SYSTEM_FOLDERS, isSystemFolder, MAX_FOLDER_DEPTH } from './memory-paths';
+import { memoryFilePath as filePath, memoryFolderPath as folderPath, suggestedNoteName, SYSTEM_FOLDERS, isSystemFolder, MAX_FOLDER_DEPTH } from './memory-paths';
 import { memoryBreadcrumbs, memoryFolderEntries, memoryNoteMatchesLocation, memoryNoteMatchesScope, memoryCreationFolder, type MemoryScope } from './memory-navigation';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {DeferredViewBoundary} from './DeferredViewBoundary';
@@ -1193,31 +1194,25 @@ export default function Prototype() {
    if(fileSaver.current.busy)return;try{await flushPendingNoteDraft();const expected=pendingNoteReviewRawRef.current??pendingNoteReviewRaw;if(expected===undefined)return;await knowledge.discardNoteReview(expected);let turn:string|undefined;try{turn=validatePendingNoteReview(expected).turnId;}catch{}adoptSavedNoteReview(undefined);pendingCaptureTurn.current=null;if(sheet==='file')setSheet(null,true);if(turn)try{await finishTurn(turn,{status:'Draft discarded'});}catch{toast('Draft discarded · conversation status unavailable');}}
    catch(error){setPendingNoteReviewError((error as Error).message);toast((error as Error).message||'Could not discard note draft');try{await refreshSavedNoteReview();}catch{}}
   }
- async function saveCapture(capture:{turnId:string;source:DialogueCopyReview|null;body:string;sources:NonNullable<DialogueTurn['refs']>;kind:'original'|'generated'}){
+ async function saveCapture(capture:CapturedNoteRequest){
   if(fileSaver.current.busy)throw Error('Saving');if(!storageReady)throw Error('Memory is not ready');
-  if(!capture.source&&capture.kind==='original'){
-   let attemptedPath='';setFileSaving(true);
-   try{
-    const result=await fileSaver.current.save(async()=>{
-     const stored=await knowledge.all(),occupied=[...notes.map(note=>note.path),...allFolders];
-     for(const record of stored){if(record.path)occupied.push(record.path);for(const revision of record.revisions??[])if(revision.path)occupied.push(revision.path);}
-     const path=uniqueMemoryFilePath('Inbox',suggestedNoteName(capture.body),occupied);attemptedPath=path;
-     const note=createNewNoteView({id:crypto.randomUUID(),path,body:capture.body,kind:capture.kind,sources:capture.sources});
-     setNotes(current=>[...current,note]);await flushStorage();return note;
-    },async note=>finishTurn(capture.turnId,{status:'Saved · '+note.path,refs:note.body.length?[newNoteSourceRef(note)]:[]}));
-    if(!result)throw Error('Saving');if(result.acknowledgementError!==undefined)setFileSaveWarningId(result.note.id);toast('Saved · '+result.note.path);
-   }catch(error){
-    let message=(error as Error).message;
-    if(message==='Markdown path conflict'&&attemptedPath){try{const records=await knowledge.all();if(records.some(note=>note.state==='withdrawn'&&note.revisions.at(-1)?.path?.toLowerCase()===attemptedPath.toLowerCase()))message='Name used by a deleted file · restore it from Trash before reusing this path';}catch{}}
-    throw Error(message);
-   }finally{setFileSaving(false);}
-   return;
+  const outcome=await saveCapturedNote(capture,{
+    dialogue:dialogue.current,
+    availablePaths:async()=>{
+     const stored=await knowledge.all(),occupied=[...notes.map(note=>note.path),...allFolders],withdrawn:string[]=[];
+     for(const record of stored){if(record.path)occupied.push(record.path);if(record.state==='withdrawn'&&record.revisions.at(-1)?.path)withdrawn.push(record.revisions.at(-1)!.path!);for(const revision of record.revisions??[])if(revision.path)occupied.push(revision.path);}
+     return {occupied,withdrawn};
+    },
+    commitOriginal:async(create,acknowledge)=>{setFileSaving(true);try{return await fileSaver.current.save(async()=>{const note=await create();setNotes(current=>[...current,note]);await flushStorage();return note;},acknowledge);}finally{setFileSaving(false);}},
+    stageReview:value=>knowledge.stageNoteReview(value),
+    finishTurn,
+  });
+  if(outcome.kind==='saved'){
+   if(outcome.acknowledgementError!==undefined)setFileSaveWarningId(outcome.note.id);
+   toast('Saved · '+outcome.note.path);return;
   }
-   const review=capture.source??(capture.kind==='generated'?makeAnswerCopyReview(dialogue.current,capture.turnId,capture.body):null);
-   const copy=review?reviewedDialogueCopy(dialogue.current,review,capture.body):{body:capture.body,kind:capture.kind,sources:structuredClone(capture.sources)};
-   const name=suggestedNoteName(capture.body),pending=makePendingNoteReview({id:crypto.randomUUID(),path:`Inbox/${name}.md`,...copy},capture.turnId),saved=await knowledge.stageNoteReview(pending);adoptSavedNoteReview(saved);
-   pendingCaptureTurn.current=saved.turnId;setDialogueCopyReview(review);setFileKind(copy.kind);setFileSources(structuredClone(copy.sources));setFileBody(copy.body);setFileName(name);setActiveFolder(saved.note.path.split('/').slice(0,-1).join('/'));setMemoryScope('folder');setCreationError('');setCreationConflict(null);setSheet('file');
-  await finishTurn(capture.turnId,{status:'Review new note'});
+  const saved=outcome.review,note=saved.note;
+  adoptSavedNoteReview(saved);pendingCaptureTurn.current=saved.turnId;setDialogueCopyReview(outcome.source);setFileKind(note.kind);setFileSources(structuredClone(note.sources));setFileBody(note.body);setFileName(note.path.split('/').at(-1)!.replace(/\.md$/i,''));setActiveFolder(note.path.split('/').slice(0,-1).join('/'));setMemoryScope('folder');setCreationError('');setCreationConflict(null);setSheet('file');
  }
 
  async function createFolder(){if(fileSaver.current.busy)return;if(!metadataReady)return toast('Saving');setCreationError('');setFileSaving(true);try{const result=await fileSaver.current.save(async()=>{await settleKnowledgeWrites({metadata:true});const path=folderPath(memoryCreationFolder(memoryScope,activeFolder,'folder'),folderName,[...allFolders,...notes.map(n=>n.path)]);const created=await knowledge.createFolder(path,await folderWriter.current.committed());folderWriter.current.hydrate(created.folders,created.folders);return {path:created.path,next:created.folders};},async()=>{});if(!result)return;setExtraFolders(result.note.next);setActiveFolder(result.note.path);setMemoryScope('folder');setFolderName('');keyboard.hide();setSheet(null,true);}catch(e){setCreationError((e as Error).message);}finally{setFileSaving(false);}}
