@@ -1,4 +1,5 @@
-import {validateActivity,type Activity} from './harness-activity.ts';
+import {validateActivity} from './harness-activity.ts';
+import type {ActivityRecord} from './activity-contract.ts';
 import {conversationDialogueEntries} from './conversation-sessions.ts';
 
 // New records coexist with inline legacy turn.activity; no migration deletes or
@@ -11,7 +12,7 @@ export const turnActivityPageKey=(turnId:string,page:number)=>{if(!Number.isSafe
 export const turnActivityIndexKey=(turnId:string,id:string)=>`${prefix}item:${part(turnId)}:${part(id)}`;
 export const turnActivityPagePrefix=(turnId:string)=>`${prefix}page:${part(turnId)}:`;
 export type TurnActivityMeta={schema:1;type:'turn-activity-meta';turnId:string;count:number};
-export type TurnActivityPage={schema:1;type:'turn-activity-page';turnId:string;page:number;items:Activity[]};
+export type TurnActivityPage={schema:1;type:'turn-activity-page';turnId:string;page:number;items:ActivityRecord[]};
 export type TurnActivityIndex={schema:1;type:'turn-activity-index';turnId:string;id:string;page:number};
 const exact=(v:object,keys:string[])=>Object.keys(v).sort().join('|')===keys.sort().join('|');
 export function validateTurnActivityMeta(key:string,value:any):asserts value is TurnActivityMeta{
@@ -40,7 +41,7 @@ export function validateTurnActivityBackup(settings:{key:string;value:any}[],run
  let total=0;
  for(const [turnId,meta] of metas){
   const turn=turns.get(turnId);if(!turn)throw Error('Activity turn unavailable');
-  const list=(pages.get(turnId)??[]).sort((a,b)=>a.page-b.page),ids=new Set<string>((turn.activity??[]).map((a:Activity)=>a.id));let count=0;
+  const list=(pages.get(turnId)??[]).sort((a,b)=>a.page-b.page),ids=new Set<string>((turn.activity??[]).map((a:ActivityRecord)=>a.id));let count=0;
   for(let i=0;i<list.length;i++){const page=list[i];if(page.page!==i||i<list.length-1&&page.items.length!==TURN_ACTIVITY_PAGE_SIZE)throw Error('Incomplete activity pages');
    for(const activity of page.items){if(ids.has(activity.id))throw Error('Duplicate activity identity');ids.add(activity.id);const idx=indexes.get(turnActivityIndexKey(turnId,activity.id));if(!idx||idx.page!==i)throw Error('Activity index unavailable');count++;}
   }
