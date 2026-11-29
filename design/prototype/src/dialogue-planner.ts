@@ -6,7 +6,7 @@ import {HARNESS_ACTIONS,plannerRoutingInstruction,validHarnessAction,validHarnes
 import {harnessGuidanceMessage} from './harness-guidance.ts';
 import {ModelRuntimeError,PlannerOutputError} from './planner-error.ts';
 import {TurnInferenceBudgetError} from './turn-inference-budget.ts';
-import {safeRuntimeMetrics,type RuntimeGenerationMetrics} from './text-inference.ts';
+import {safeRuntimeMetrics,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
 import {DEFERRED_TOOL_READ_SKILL_ID,DEFERRED_TOOL_SEARCH_CAPABILITY,DEFERRED_TOOL_SEARCH_ID,deferredToolReferences} from './deferred-tool-search.ts';
 import {nativeFinalPlanTools} from './native-output-format.ts';
 import {agentEvidenceFromCalls,agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,agentToolInfoFromCalls,bindMixedSourceLabelAnswer,InternalImplementationLeakError,InternalSourceLabelLeakError,sourceComparisonInstruction,type SourceLabelAnswer,type LabelledSource,type LabelledWebSource} from './agent-evidence.ts';

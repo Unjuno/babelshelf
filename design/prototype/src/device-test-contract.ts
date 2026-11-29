@@ -1,4 +1,4 @@
-import type {RuntimeLoadMetrics,RuntimeGenerationMetrics} from './text-inference.ts';
+import type {RuntimeLoadMetrics,RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
 
 export type DeviceModelTestMode='quick'|'performance'|'full-cycle';
 export type DeviceTestMode='app'|'offline-readiness'|'storage-health'|'runtime-support'|'model-readiness'|DeviceModelTestMode;

@@ -1,5 +1,5 @@
 import {WEBGPU_DIAGNOSTIC_LIMIT_NAMES} from './device-test-contract.ts';
-import {safeRuntimeLoadMetrics} from './text-inference.ts';
+import {safeRuntimeLoadMetrics} from './runtime-metrics-contract.ts';
 
 export type CopyResult='copied'|'select';
 
