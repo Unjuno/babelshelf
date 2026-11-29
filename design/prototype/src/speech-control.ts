@@ -13,6 +13,3 @@ export class MicrophoneGate {
   finally{if(epoch===this.epoch)this.pending=false;}
  }
 }
-export async function saveReviewedTranscript<T>(lock:()=>boolean,unlock:()=>void,commit:()=>Promise<T>,refresh:()=>Promise<void>):Promise<{note:T;refreshError?:string}|undefined>{
- if(!lock())return;try{const note=await commit();try{await refresh();return {note};}catch(e){return {note,refreshError:(e as Error).message};}}finally{unlock();}
-}
