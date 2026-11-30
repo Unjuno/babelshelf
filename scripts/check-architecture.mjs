@@ -71,6 +71,7 @@ const contractTypeOwners=new Map([
  ['PurgeMemoryResult','memory-trash-contract.ts'],
  ['TrashPurgeSummary','memory-trash-contract.ts'],
  ['SourceRef','source-reference-contract.ts'],
+ ['NoteView','knowledge-contract.ts'],
  ['VoiceInput','voice-input-contract.ts'],
  ['TextToolReceipt','text-transform-contract.ts'],
  ['AudioRange','transcript-citation.ts'],
@@ -115,6 +116,7 @@ const contractTypeOwners=new Map([
  ['TextBackend','text-backend-contract.ts'],
  ['TextWorkerCommand','text-worker-protocol.ts'],
  ['TextWorkerRequest','text-worker-protocol.ts'],
+ ['TextWorkerClient','text-worker-protocol.ts'],
  ['GenerationFormat','text-inference-contract.ts'],
  ['NativeToolDefinition','text-inference-contract.ts'],
  ['NativeToolPlanFormat','text-inference-contract.ts'],
@@ -146,6 +148,13 @@ const contractTypeOwners=new Map([
  ['InferenceMeasurements','inference-measurements-contract.ts'],
  ['CapturedNoteRequest','captured-note-workflow.ts']
 ]);
+for(const contract of protectedContracts){
+ const file=path.join(sourceRoot,contract),source=sourceByFile.get(file);
+ if(!source)throw Error(`Protected contract module is missing: ${contract}`);
+ for(const match of source.matchAll(/\bexport\s+(?:declare\s+)?(?:type|interface)\s+([A-Za-z_$][\w$]*)/g)){
+  if(!contractTypeOwners.has(match[1]))throw Error(`Exported leaf contract declarations must have a canonical owner entry: ${contract} (${match[1]})`);
+ }
+}
 const retiredContractTypeNames=new Set(['ToolSourceRecord']);
 for(const file of files){const source=sourceByFile.get(file);for(const name of retiredContractTypeNames)if(new RegExp(`\\b(?:export\\s+)?type\\s+${name}(?:<[^>]+>)?\\s*=`).test(source))throw Error(`${name} is retired; use its canonical shared contract`);}
 const ownedUtilityReexports=new Map([['agent-loop.ts',new Set(['AgentToolResultTooLargeError'])],['backup-state.ts',new Set(['stateHash'])],['custom-tool-package.ts',new Set(['validateCustomToolPackageSources'])],['knowledge-store.ts',new Set(['assertFolderNamespace','CorrectionConflictError','prepareCorrection','applyCorrection','undoCorrection','resolveCorrectionTarget','canUndoCorrection','loadCorrectionHistory','runReviewedCorrection'])],['model-execution.ts',new Set(['ModelPreparationRequired'])],['device-diagnostics.ts',new Set(['readOfflineRestartMarker','writeOfflineRestartMarker','clearOfflineRestartMarker','claimOfflineRestartAttempt','readSavedDeviceTestReport','writeSavedDeviceTestReport','clearSavedDeviceTestReport'])],['text-inference.ts',new Set(['safeRuntimeMetrics','safeRuntimeLoadMetrics','GenerationFormat','NativeToolDefinition','NativeToolPlanFormat','EngineGenerationFormat','GenerationResult','TextEngine','TextRuntime'])],['grounded-answer.ts',new Set(['AnswerInference'])]]);
