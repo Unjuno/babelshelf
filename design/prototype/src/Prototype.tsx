@@ -33,10 +33,10 @@ import {searchResultRows,searchDisplayStatus} from './search-display';
 import {SemanticSearchSettings} from './SemanticSearchSettings';
 import {LocalFileActions} from './LocalFileActions';
 import {configureSemanticSearchRuntime,getSemanticSearchRuntime} from './semantic-search-session';
+import {useMemorySemanticSearch} from './use-memory-semantic-search';
 import {orderMemorySearchNotes} from './memory-search-order';
 import {shouldShowMemoryEmptyState} from './memory-listing-state';
 import type {FileResult} from './file-result-contract';
-import type {MemoryPassageResult} from './memory-search-types.ts';
 // @ts-expect-error Shared search folding is JavaScript.
 import {normalizeSearchText} from '../../../dist/core.js';
 import {readDeviceStorage,requestStorageProtection,storageBytes,type DeviceStorage} from './device-storage';
@@ -153,7 +153,7 @@ import {modelSetsFor,createUserModelSet,matchingModelSet,applyModelSet,modelSetA
 import {ModelSetSheets,type ModelSetSheetsView} from './ModelSetSheets';
 import { deletionContents, canRestore, trashLocation } from './memory-trash';
 import { memoryFilePath as filePath, memoryFolderPath as folderPath, suggestedNoteName, SYSTEM_FOLDERS, isSystemFolder, MAX_FOLDER_DEPTH } from './memory-paths';
-import { memoryBreadcrumbs, memoryFolderEntries, memoryNoteMatchesLocation, memoryNoteMatchesScope, memoryCreationFolder, type MemoryScope } from './memory-navigation';
+import { memoryBreadcrumbs, memoryFolderEntries, memoryNoteMatchesScope, memoryCreationFolder, type MemoryScope } from './memory-navigation';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {DeferredViewBoundary} from './DeferredViewBoundary';
 import {applyLocalFont,localFontStore} from './local-fonts';
@@ -772,7 +772,7 @@ export default function Prototype() {
  async function openOriginal(ref:OriginalRef){await showAttachment({id:ref.id,asset:ref,name:'Original',kind:'file',size:0,url:'',status:'Reading'});}
  function attachmentCard(item:Attachment,removable=false){return <div className="media-card" key={item.id}><button type="button" className="media-open" onClick={()=>showAttachment(item)}>{item.kind==='image'&&item.url?<img src={item.url} alt=""/>:item.kind==='video'&&item.url?<span className="attachment-video"><video className="attachment-video-thumb" src={item.url} muted playsInline preload="metadata"/><Play size={18}/></span>:<span className="media-kind">{item.kind==='audio'?<><Microphone size={18}/>Listen</>:item.kind==='text'?'Text':item.kind==='image'?'Image':item.kind==='video'?'Video':'File'}</span>}<span className="media-info"><strong>{item.name}</strong><small>{Math.max(1,Math.ceil(item.size/1024))} KB · {inputReadProgress?.id===item.id?inputReadProgress.label:item.status}</small></span></button>{removable&&<button type="button" className="icon-button" aria-label={'Remove '+item.name} disabled={sending} onClick={()=>{if(sendLock.current)return;setAttachments(a=>a.filter(x=>x.id!==item.id));URL.revokeObjectURL(item.url);assetURLs.current.delete(item.url);}}><X size={18}/></button>}</div>;}
  const [memoryScope,setMemoryScope]=useState<MemoryScope>('home');
- const [semanticMemoryHits,setSemanticMemoryHits]=useState<MemoryPassageResult[]>([]),[semanticMemorySearchState,setSemanticMemorySearchState]=useState<'idle'|'not-ready'|'searching'|'ready'|'error'>('idle');
+ const {hits:semanticMemoryHits,state:semanticMemorySearchState}=useMemorySemanticSearch({enabled:page==='memory',query,modelId:modelPreferences.searchModel,scope:memoryScope,folder:activeFolder,notes});
  function browseMemory(scope:MemoryScope,path=''){requestEditorExit(()=>{keyboard.hide();setMemoryScope(scope);setActiveFolder(path);setOpened(null);setEditing(false);setQuery('');});}
  const files=useRef<HTMLInputElement>(null), mediaFiles=useRef<HTMLInputElement>(null), cameraFiles=useRef<HTMLInputElement>(null), toolPackageImport=useRef<HTMLInputElement>(null);
  const home=useRef<HTMLButtonElement>(null);
@@ -1317,15 +1317,6 @@ export default function Prototype() {
  }
  const memoryQuery:string=normalizeSearchText(query);
  const visible=notes.filter(n=>normalizeSearchText(n.path+' '+n.body).includes(memoryQuery));
- useEffect(()=>{
-  setSemanticMemoryHits([]);
-  const search=page==='memory'&&memoryQuery.trim()&&modelPreferences.searchModel?{query:query.trim(),model:modelPreferences.searchModel}:null;
-  if(!search){setSemanticMemoryHits([]);setSemanticMemorySearchState('idle');return;}
-  const controller=new AbortController();let active=true;const timer=setTimeout(()=>{
-   void (async()=>{setSemanticMemorySearchState('searching');try{const runtime=await getSemanticSearchRuntime(search.model);controller.signal.throwIfAborted();if(!runtime.loaded){if(active){setSemanticMemoryHits([]);setSemanticMemorySearchState('not-ready');}return;}const hits=await runtime.search(search.query,12,controller.signal,undefined,source=>memoryNoteMatchesLocation(memoryScope,activeFolder,source.path??''),true);if(active)setSemanticMemoryHits(hits.filter(hit=>notes.some(note=>note.id===hit.noteId&&note.version===hit.revision&&memoryNoteMatchesLocation(memoryScope,activeFolder,note.path))));if(active)setSemanticMemorySearchState('ready');}catch(error){if(active&&!controller.signal.aborted){setSemanticMemoryHits([]);setSemanticMemorySearchState('error');}}})();
-  },240);
-  return()=>{active=false;clearTimeout(timer);controller.abort();};
- },[page,query,memoryQuery,memoryScope,activeFolder,modelPreferences.searchModel,notes]);
  const semanticRows=semanticMemoryHits.filter(hit=>!visible.some(note=>note.id===hit.noteId));
  const allFolders=[...new Set([...SYSTEM_FOLDERS,...extraFolders,...notes.map(n=>n.path.split('/').slice(0,-1).join('/'))].flatMap(path=>path?path.split('/').map((_,i,a)=>a.slice(0,i+1).join('/')):[]))].sort((a,b)=>{const ai=SYSTEM_FOLDERS.indexOf(a),bi=SYSTEM_FOLDERS.indexOf(b);return (ai<0?5:ai)-(bi<0?5:bi)||a.localeCompare(b);});
  const crumbs=memoryBreadcrumbs(memoryScope,activeFolder);
