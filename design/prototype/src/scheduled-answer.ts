@@ -10,7 +10,7 @@ import {formatCalculation} from './calculation-action.ts';
 import {validateScheduledCalculation} from './scheduled-calculation.ts';
 import {validateDecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
 import {isSourceFreeConversationRequest} from './dialogue-planner.ts';
-import {schedulePromptBody} from './scheduled-prompt.ts';
+import {isSchedulePromptEcho,schedulePromptBody} from './scheduled-prompt.ts';
 // @ts-expect-error Shared literal request parser is JavaScript.
 import {localRequest} from '../../../dist/requests.js';
 
@@ -20,11 +20,6 @@ type Request={prompt:string;model:string;signal:AbortSignal;replyStyle:ReplyStyl
 export class ScheduleAnswerError extends Error{
  readonly diagnostic:RunDiagnostic;
  constructor(message:string,diagnostic:RunDiagnostic){super(message);this.name='ScheduleAnswerError';this.diagnostic=diagnostic;}
-}
-function repeatsSchedulePrompt(answer:string,prompt:string){
- const comparable=(value:string)=>value.normalize('NFKC').replace(/^#{1,6}\s*Prompt\s*\n/iu,'').replace(/^Prompt\s*:\s*/iu,'').replace(/\s+/gu,' ').trim().replace(/[.!?。！？]+$/gu,'').toLowerCase();
- const output=comparable(answer);
- return output===comparable(prompt)||output===comparable(schedulePromptBody(prompt));
 }
 function rejectRecoveredScheduleAnswer<T extends {answer:string;recovery?:string;recoveryReason?:string;model?:RunDiagnostic['model']}>(result:T,inference?:InferenceMeasurements):T{
  if(result.recovery==='verbatim-source')throw new ScheduleAnswerError('Could not verify a schedule answer · edit the prompt and retry',{stage:'answer-validation',reason:result.recoveryReason??'verbatim-source-recovery',candidate:result.answer.slice(0,4000),model:result.model,...(inference?{inference}:{})});
@@ -75,7 +70,7 @@ async function scheduledConversation(engine:TextRuntime,input:{question:string;m
    const budget=Math.min(manifest.maxOutputTokens??256,manifest.contextTokens-count.prompt_tokens);if(budget<1)throw Error('Response exceeded model context limit');
    const result=await measured.generate(messages,budget,'prose');check();if(result.stopped)throw Error('Stopped');candidate=result.text.slice(0,4000);
    const parsed=scheduledProse(result.text,question);
-   if(parsed.answer&&!repeatsSchedulePrompt(parsed.answer,question))return {answer:parsed.answer,sources:[],model:modelInfo,inference};
+    if(parsed.answer&&!isSchedulePromptEcho(parsed.answer,question))return {answer:parsed.answer,sources:[],model:modelInfo,inference};
    const reason=parsed.reason||'prompt-echo';
    if(attempt===1)throw new ScheduleAnswerError('Could not verify a schedule answer · edit the prompt and retry',{stage:'answer-validation',reason:reason==='prompt-echo'?'prompt-echo-after-repair':reason,candidate:parsed.candidate||candidate,model:modelInfo,inference:{...inference}});
   }

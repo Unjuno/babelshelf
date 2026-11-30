@@ -4,7 +4,7 @@ import {createNote,reviseNote,latest,validateRefs,validateGroundingRefs,checkNot
 import {nextScheduleOccurrence,localDate,type ScheduleRule} from './schedule-time.ts';
 import {validateScheduledCalculation} from './scheduled-calculation.ts';
 import {isSourceFreeConversationRequest} from './dialogue-planner.ts';
-import {schedulePromptBody} from './scheduled-prompt.ts';
+import {isSchedulePromptEcho,schedulePromptBody} from './scheduled-prompt.ts';
 import type {RunAttemptReceipt,RunCompletion,RunData} from './task-run-contract.ts';
 
 export type Task=ScheduleRule&{timezone:string;enabled:boolean;notify:boolean;prompt:string};
@@ -114,11 +114,6 @@ export function heartbeatRun(records:any[],runId:string,owner:string,now=new Dat
  const old=records.find(n=>n.id===runId&&n.state==='active');if(!old)throw Error('Execution unavailable');const data=taskRunView(old),until=old.runLease?.owner===owner?old.runLease.until:data.leaseUntil;if(data.owner!==owner||data.status!=='running'||asDate(until)<now)throw Error('Execution owner expired');
  // The lease is transport metadata, not a content revision or a source change.
  return {...old,runLease:{owner,until:new Date(+now+90000).toISOString()}};
-}
-function normalizedScheduleText(value:string){return value.normalize('NFKC').replace(/^#{1,6}\s*Prompt\s*\n/iu,'').replace(/^Prompt\s*:\s*/iu,'').replace(/\s+/gu,' ').trim().replace(/[.!?。！？]+$/gu,'').toLowerCase();}
-function isSchedulePromptEcho(answer:string,prompt:string){
- const output=normalizedScheduleText(answer),savedPrompt=normalizedScheduleText(prompt),modelPrompt=normalizedScheduleText(schedulePromptBody(prompt));
- return output===savedPrompt||output===modelPrompt;
 }
 export function finishTaskRun(records:any[],runId:string,owner:string,result:RunCompletion,now=new Date()){
  const old=records.find(n=>n.id===runId&&n.state==='active');if(!old)throw Error('Execution unavailable');const data=taskRunView(old);
