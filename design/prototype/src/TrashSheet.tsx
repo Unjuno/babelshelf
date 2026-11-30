@@ -1,12 +1,12 @@
 import {useState} from 'react';
 import {canRestore,trashLocation} from './memory-trash';
-import type {RecoveryBatch,PurgeRetentionReference} from './knowledge-store';
+import type {RecoveryBatch,PurgeMemoryOptions,TrashPurgeSummary} from './memory-trash-contract.ts';
 import type {NoteView} from './knowledge-contract';
 
-export function TrashSheet({trash,notes,folders,busy,onRestore,onPurge,onClose}:{trash:RecoveryBatch[];notes:NoteView[];folders:string[];busy:boolean;onRestore:(batch:RecoveryBatch)=>void;onPurge:(batches:RecoveryBatch[],options:{removeConversationLinks:boolean;removeActivityLinks:boolean})=>Promise<false|{purged:number;retained:number;retainedReferences:PurgeRetentionReference[];dialogueLinksRemoved?:number;activityEntriesRemoved?:number}>;onClose:()=>void}){
+export function TrashSheet({trash,notes,folders,busy,onRestore,onPurge,onClose}:{trash:RecoveryBatch[];notes:NoteView[];folders:string[];busy:boolean;onRestore:(batch:RecoveryBatch)=>void;onPurge:(batches:RecoveryBatch[],options:PurgeMemoryOptions)=>Promise<false|TrashPurgeSummary>;onClose:()=>void}){
  const [review,setReview]=useState<RecoveryBatch[]|null>(null);
  const [removeConversationLinks,setRemoveConversationLinks]=useState(false);
- const [purgeResult,setPurgeResult]=useState<{purged:number;retained:number;retainedReferences:PurgeRetentionReference[];dialogueLinksRemoved?:number;activityEntriesRemoved?:number}|null>(null);
+ const [purgeResult,setPurgeResult]=useState<TrashPurgeSummary|null>(null);
  const [purgeError,setPurgeError]=useState('');
  const retainedByTrash=purgeResult?.retainedReferences.some(reference=>reference.referencedBy.includes('Another Trash entry'))??false;
  const retainedByConversation=purgeResult?.retainedReferences.some(reference=>reference.referencedBy.includes('Current conversation'))??false;
