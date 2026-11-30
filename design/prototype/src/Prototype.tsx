@@ -82,7 +82,7 @@ import {AssetOperationGate,decisionAssetInput,textAssetInput,speechAssetInput,oc
 import {processingName,recordProcessingOperation,type ProcessingTool} from './processing-history';
 import {appendDiagnosticLog,clearDiagnosticLogs,readDiagnosticLogs,type DiagnosticLog} from './diagnostic-logs';
 import {runDeviceDiagnostics,formatDeviceDiagnosticReport,isStandalonePwa,completeOfflineRestartReport,completeInterruptedOfflineRestartReport} from './device-diagnostics';
-import {readOfflineRestartMarker,writeOfflineRestartMarker,clearOfflineRestartMarker,claimOfflineRestartAttempt,readSavedDeviceTestReport,writeSavedDeviceTestReport,clearSavedDeviceTestReport} from './device-diagnostic-storage';
+import {readOfflineRestartMarker,writeOfflineRestartMarker,clearOfflineRestartMarker,claimOfflineRestartAttempt,readSavedDeviceTestReport,isCurrentDeviceTestReport,writeSavedDeviceTestReport,clearSavedDeviceTestReport} from './device-diagnostic-storage';
 import type {DeviceTestMode,DeviceModelTestMode,OfflineRestartMarker,DeviceDiagnosticReport} from './device-test-contract';
 import {formatDiagnosticHandoff} from './diagnostic-report-copy';
 import {resolveToolNotes,listMemoryEntries} from './tools/tool-host';
@@ -269,6 +269,7 @@ export default function Prototype() {
  const [diagnosticBuild,setDiagnosticBuild]=useState('Not checked'),[runtimeAssetsReady,setRuntimeAssetsReady]=useState<Partial<Record<ProductRuntimeRole,boolean>>>({});
  useEffect(()=>{const worker=navigator.serviceWorker,invalidate=()=>setRuntimeAssetsReady({});worker?.addEventListener('controllerchange',invalidate);return()=>worker?.removeEventListener('controllerchange',invalidate);},[]);
  const [deviceTestRunning,setDeviceTestRunning]=useState(false),[deviceModelTesting,setDeviceModelTesting]=useState(false),[deviceTestReport,setDeviceTestReport]=useState(()=>readSavedDeviceTestReport(localStorage)),[offlineRestartMarker,setOfflineRestartMarker]=useState<OfflineRestartMarker|null>(null),offlineResumeAutoRun=useRef(false),deviceModelTestAbort=useRef<AbortController|null>(null);
+ const deviceTestReportText=useMemo(()=>deviceTestReport?formatDeviceDiagnosticReport(deviceTestReport):'',[deviceTestReport]);
  const deviceSuiteLock=useRef(false);const [deviceTestMode,setDeviceTestMode]=useState<DeviceTestMode>(()=>typeof navigator!=='undefined'&&isStandalonePwa(typeof matchMedia==='function'&&matchMedia('(display-mode: standalone)').matches,(navigator as Navigator&{standalone?:boolean}).standalone)?'quick':'app');
  const [deviceTestStage,setDeviceTestStage]=useState('');
  const [deviceTestContextTokens,setDeviceTestContextTokens]=useState<number>();
@@ -596,14 +597,14 @@ export default function Prototype() {
   return runDeviceDiagnostics({isSecureContext,platform:navigator.platform,userAgent:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,deviceMemoryGiB:(navigator as Navigator&{deviceMemory?:number}).deviceMemory,standalone:isStandalonePwa(matchMedia('(display-mode: standalone)').matches,iosStandalone),online:navigator.onLine,serviceWorker:navigator.serviceWorker,appBuild:build,bundle:script?.src.split('/').at(-1)??'Unknown',cacheStorage:typeof caches==='undefined'?null:caches,storage:localStorage,indexedDB:typeof indexedDB==='undefined'?null:indexedDB,applicationSmoke:()=>runDeviceMemorySmokeTest(),gpu:gpu??null,crossOriginIsolated:globalThis.crossOriginIsolated===true,sharedArrayBuffer:typeof SharedArrayBuffer!=='undefined',selectedModel:model||undefined,selectedModelRevision:selectedModelInfo?.revision??(model?'custom':'unknown'),selectedModelEngine:selectedModelInfo?.engine,selectedModelBackend:selectedModelInfo?.backend,selectedModelContextTokens:selectedContextTokens,selectedModelQuantization:textExecutionQuantization(model,modelPreferences.customModels),runtimeRevision:selectedModelInfo?.runtimeRevision??(model?'unknown':bonsai.manifest.runtime.revision),modelFilesPresent:!!bonsai.assets[model]?.filesPresent,modelLoaded:!!model&&bonsai.loaded===model,connectionMode:downloads?'online':'offline'});
  }
  async function runDeviceTest(completeOfflineRestart=false){
-   if(deviceTestRunning)return;deviceTestStartedAt.current=Date.now();setDeviceTestElapsedMs(0);setDeviceTestRunning(true);setDeviceTestReport('');
+   if(deviceTestRunning)return;deviceTestStartedAt.current=Date.now();setDeviceTestElapsedMs(0);setDeviceTestRunning(true);setDeviceTestReport(null);
   try{let report=await collectDeviceReport();const marker=completeOfflineRestart?readOfflineRestartMarker(localStorage):null;
    if(marker)report=completeOfflineRestartReport(report,marker);
    if(marker?.modelTestRequested){
     if(model&&model===marker.modelTestModel&&bonsai.assets[model]?.filesPresent){const modelReport=await runDeviceModelTest(report,marker.modelTestMode??'quick');if(modelReport){clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);return;}const identity=textExecutionIdentity(model,modelPreferences.customModels),largeContext=requiresLargeContextLoadConfirmation(model,modelPreferences.customModels.some(item=>item.id===model),modelPreferences.lfm3ContextTokens);report.modelGeneration={status:'not-run',model,modelRevision:identity?.revision??'custom',runtimeRevision:identity?.runtimeRevision??'unknown',failureType:decision.loaded?'another-model-loaded':largeContext?'large-context-confirmation-required':'model-test-not-run'};report.scope.push(decision.loaded?'The selected model test was not run because the Decision model is already loaded; no other model was unloaded.':largeContext?'The model test was not resumed because a large context now requires explicit confirmation in Developer. No model was loaded.':'The requested model test could not start; no model was loaded or changed.');}
     else {const requested=marker.modelTestModel??model??'unknown',identity=textExecutionIdentity(requested,modelPreferences.customModels);report.modelGeneration={status:'not-run',model:requested,modelRevision:identity?.revision??'custom',runtimeRevision:identity?.runtimeRevision??'unknown',failureType:!model?'no-model-selected':model!==requested?'selected-model-changed':'model-files-not-ready'};report.scope.push('A model test was explicitly requested before restart but the exact selected model was unavailable; no model was loaded.');}
    }
-   const text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);if(marker){clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);}
+   const saved=writeSavedDeviceTestReport(localStorage,report);setDeviceTestReport(saved);if(marker){clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);}
   }catch(error){toast((error as Error).message||'Device test failed');}finally{setDeviceTestRunning(false);}
  }
   async function runDeviceModelTest(baseReport?:DeviceDiagnosticReport,testMode:DeviceModelTestMode='quick',runStartedAt=performance.now()):Promise<DeviceDiagnosticReport|null>{
@@ -624,23 +625,23 @@ export default function Prototype() {
      count:(messages,format)=>bonsai.count(messages,format),generate:(messages,maxTokens,format,onFirstText)=>bonsai.generate(messages,maxTokens,format,onFirstText),
     },
     collectReport:collectDeviceReport,
-    saveReport:async report=>{const text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);},
+    saveReport:async report=>{const saved=writeSavedDeviceTestReport(localStorage,report);setDeviceTestReport(saved);},
     setStage:setDeviceTestStage,setAssetAction,setContextTokens:setDeviceTestContextTokens,setDiagnosticBuild,
     toast,onStart:(controller,stage)=>{activeTestController=controller;if(deviceTestStartedAt.current===null){deviceTestStartedAt.current=Date.now();setDeviceTestElapsedMs(0);}deviceModelTestAbort.current=controller;setDeviceModelTesting(true);setDeviceTestStage(stage);},
     onFinish:()=>{if(deviceModelTestAbort.current===activeTestController)deviceModelTestAbort.current=null;setDeviceModelTesting(false);setDeviceTestStage('');setDeviceTestContextTokens(undefined);},
    });
   } function stopDeviceModelTest(){deviceModelTestAbort.current?.abort();bonsai.stop();}
- async function copyDeviceTestReport(){if(!deviceTestReport)return;let reportText=deviceTestReport;if(deviceTestRunning||deviceModelTesting){try{const report=JSON.parse(deviceTestReport);const stage=deviceTestStage.replace(/[\r\n\u0000-\u001f]/g,' ').slice(0,120)||'Model test running';report.scope.push(`Snapshot copied while the test was still running. Current stage: ${stage}. Elapsed time is for the whole test so far, not the model-load duration: ${Math.max(0,Math.floor(deviceTestElapsedMs/1000))} seconds.`);report.manualSteps=['This is an in-progress snapshot; it does not claim model loading or generation completed.','Stop the test to save its final stage and elapsed measurements.'];reportText=formatDeviceDiagnosticReport(report);}catch{/* Keep the previously saved baseline if snapshot annotation fails. */}}const handoff=formatDiagnosticHandoff(reportText),result=await copyDiagnosticReport(handoff,navigator.clipboard,document);if(result==='copied'){toast(deviceTestRunning||deviceModelTesting?'Current diagnostic copied':'Codex handoff copied');return;}toast(revealAndSelectDiagnosticReport(document,window,handoff)?'Handoff selected · Copy':'Could not select report');}
+ async function copyDeviceTestReport(){if(!deviceTestReport)return;let reportText=formatDeviceDiagnosticReport(deviceTestReport);if(deviceTestRunning||deviceModelTesting){try{const stage=deviceTestStage.replace(/[\r\n\u0000-\u001f]/g,' ').slice(0,120)||'Model test running';reportText=formatDeviceDiagnosticReport({...deviceTestReport,scope:[...(deviceTestReport.scope??[]),`Snapshot copied while the test was still running. Current stage: ${stage}. Elapsed time is for the whole test so far, not the model-load duration: ${Math.max(0,Math.floor(deviceTestElapsedMs/1000))} seconds.`],manualSteps:['This is an in-progress snapshot; it does not claim model loading or generation completed.','Stop the test to save its final stage and elapsed measurements.']});}catch{/* Keep the previously saved baseline if snapshot annotation fails. */}}const handoff=formatDiagnosticHandoff(reportText),result=await copyDiagnosticReport(handoff,navigator.clipboard,document);if(result==='copied'){toast(deviceTestRunning||deviceModelTesting?'Current diagnostic copied':'Codex handoff copied');return;}toast(revealAndSelectDiagnosticReport(document,window,handoff)?'Handoff selected · Copy':'Could not select report');}
  function finishInterruptedDeviceTest(marker:OfflineRestartMarker){
-  try{const saved=readSavedDeviceTestReport(localStorage);if(!saved)throw Error('Baseline report unavailable');const report=completeInterruptedOfflineRestartReport(JSON.parse(saved),marker),text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);toast('Device test interrupted · not repeated');}
+  try{const saved=readSavedDeviceTestReport(localStorage);if(!saved||!isCurrentDeviceTestReport(saved))throw Error('Baseline report unavailable');const completed=completeInterruptedOfflineRestartReport(saved,marker),report=writeSavedDeviceTestReport(localStorage,completed);setDeviceTestReport(report);clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);toast('Device test interrupted · not repeated');}
   catch{try{clearOfflineRestartMarker(localStorage);}catch{}setOfflineRestartMarker(null);toast('Device test interrupted · start a new check when ready');}
  }
  async function runAllDeviceTests(){
   if(deviceSuiteLock.current||deviceTestRunning||deviceModelTesting)return;
-  deviceSuiteLock.current=true;setDeviceTestReport('');setDeviceTestRunning(true);setDeviceTestStage('Checking device…');const runStartedAt=performance.now();
+  deviceSuiteLock.current=true;setDeviceTestReport(null);setDeviceTestRunning(true);setDeviceTestStage('Checking device…');const runStartedAt=performance.now();
   try{
    const result=await startDeviceTestSuite({collect:collectDeviceReport,
-    save:async report=>{const text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);},
+    save:async report=>{const saved=writeSavedDeviceTestReport(localStorage,report);setDeviceTestReport(saved);},
     arm:async marker=>{writeOfflineRestartMarker(localStorage,marker);offlineRestartStartedInPage.current=true;setOfflineRestartMarker(marker);},
     testModel:(report,mode)=>decision.loaded?Promise.resolve(null):runDeviceModelTest(report,mode,runStartedAt),
    },deviceTestMode);
@@ -1390,9 +1391,9 @@ export default function Prototype() {
  onStopModelTest={stopAssets}
  offlineRestartMarker={offlineRestartMarker}
  onCancelDeviceTest={cancelDeviceTest}
- deviceTestReport={deviceTestReport}
+ deviceTestReport={deviceTestReport} deviceTestReportText={deviceTestReportText}
  onCopyDeviceTestReport={()=>void copyDeviceTestReport()}
- onClearDeviceTestReport={()=>{clearSavedDeviceTestReport(localStorage);setDeviceTestReport('');}}
+ onClearDeviceTestReport={()=>{clearSavedDeviceTestReport(localStorage);setDeviceTestReport(null);}}
  diagnosticLogging={connectionPreferences.diagnosticLogs}
  onDiagnosticLoggingChange={enabled=>void setDiagnosticLogging(enabled)}
  onRefresh={()=>{refreshDiagnosticLogs();void refreshDiagnosticBuild();}}
@@ -1427,9 +1428,9 @@ export default function Prototype() {
  onStopModelTest={stopDeviceModelTest}
  offlineRestartMarker={offlineRestartMarker}
  onCancelDeviceTest={cancelDeviceTest}
- deviceTestReport={deviceTestReport}
+ deviceTestReport={deviceTestReport} deviceTestReportText={deviceTestReportText}
  onCopyDeviceTestReport={()=>void copyDeviceTestReport()}
- onClearDeviceTestReport={()=>{clearSavedDeviceTestReport(localStorage);setDeviceTestReport('');}}
+ onClearDeviceTestReport={()=>{clearSavedDeviceTestReport(localStorage);setDeviceTestReport(null);}}
  diagnosticLogging={connectionPreferences.diagnosticLogs}
  onDiagnosticLoggingChange={enabled=>void setDiagnosticLogging(enabled)}
  onRefresh={()=>{refreshDiagnosticLogs();void refreshDiagnosticBuild();}}

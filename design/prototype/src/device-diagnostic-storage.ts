@@ -1,5 +1,5 @@
 import {safeRuntimeMetrics,safeRuntimeLoadMetrics,type RuntimeLoadMetrics,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
-import {WEBGPU_DIAGNOSTIC_LIMIT_NAMES,type DiagnosticCheck,type DeviceModelTestMode,type DeviceTestMode,type HardwareDiagnostic,type ModelGenerationDiagnostic,type OfflineRestartMarker,type SelectedModelDiagnostic,type WasmThreadDiagnostic,type WebGpuDiagnostic} from './device-test-contract.ts';
+import {WEBGPU_DIAGNOSTIC_LIMIT_NAMES,type DiagnosticCheck,type DeviceDiagnosticReport,type DeviceModelTestMode,type DeviceTestMode,type HardwareDiagnostic,type ModelGenerationDiagnostic,type OfflineRestartMarker,type SavedDeviceDiagnosticReport,type SelectedModelDiagnostic,type WasmThreadDiagnostic,type WebGpuDiagnostic} from './device-test-contract.ts';
 const offlineRestartKey='babelshelf.device-test.offline-restart.v1';
 const savedReportKey='babelshelf.device-test.report.v1';
 const offlineRestartTtlMs=24*60*60*1000;
@@ -54,14 +54,41 @@ function validSelectedModelDiagnostic(value:unknown):value is SelectedModelDiagn
  return typeof item.id==='string'&&item.id.length>0&&item.id.length<=120&&typeof item.revision==='string'&&item.revision.length>0&&item.revision.length<=120&&(item.engine===undefined||typeof item.engine==='string'&&/^[a-z0-9][a-z0-9._-]{0,79}$/.test(item.engine))&&(item.backend===undefined||item.backend==='webgpu'||item.backend==='cpu-wasm')&&typeof item.runtimeRevision==='string'&&item.runtimeRevision.length>0&&item.runtimeRevision.length<=120&&(item.contextTokens===undefined||Number.isSafeInteger(item.contextTokens)&&Number(item.contextTokens)>=1&&Number(item.contextTokens)<=262144)&&(item.quantization===undefined||typeof item.quantization==='string'&&item.quantization.length<=100)&&typeof item.filesPresent==='boolean'&&typeof item.loaded==='boolean';
 }
 
-function validSavedDeviceTestReport(value:unknown){
+function validDiagnosticChecks(value:unknown):value is DiagnosticCheck[]{
+ return Array.isArray(value)&&value.length<=30&&value.every(item=>!!item&&typeof item==='object'&&!Array.isArray(item)&&typeof item.id==='string'&&item.id.length<=120&&['pass','fail','warning','not-run'].includes(item.status)&&typeof item.detail==='string'&&item.detail.length<=4000);
+}
+function validOfflineRestartSummary(value:unknown):value is NonNullable<SavedDeviceDiagnosticReport['offlineRestart']>{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const item=value as Record<string,unknown>,baseline=item.baseline as Record<string,unknown>|undefined;
+ return typeof item.startedAt==='string'&&typeof item.previousBuild==='string'&&item.returnObserved===true&&!!baseline&&typeof baseline==='object'&&!Array.isArray(baseline)&&typeof baseline.checkedAt==='string'&&typeof baseline.appBuild==='string'&&typeof baseline.standalone==='boolean'&&typeof baseline.onlineSignal==='boolean'&&validDiagnosticChecks(baseline.checks)&&(baseline.modelGeneration===undefined||validModelGeneration(baseline.modelGeneration));
+}
+function validSavedDeviceTestReport(value:unknown):value is SavedDeviceDiagnosticReport{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const item=value as Record<string,unknown>;
- return item.schema===1&&typeof item.createdAt==='string'&&Array.isArray(item.checks)&&item.checks.length<=30&&(!('deviceTestMode' in item)||typeof item.deviceTestMode==='string'&&['app','offline-readiness','storage-health','runtime-support','model-readiness','quick','performance','full-cycle'].includes(item.deviceTestMode))&&(!('webgpu' in item)||validWebGpuDiagnostic(item.webgpu))&&(!('wasmThreads' in item)||validWasmThreadsDiagnostic(item.wasmThreads))&&(!('hardware' in item)||validHardwareDiagnostic(item.hardware))&&(!('selectedModel' in item)||validSelectedModelDiagnostic(item.selectedModel))&&(!('modelGeneration' in item)||validModelGeneration(item.modelGeneration));
+ const strings=['appBuild','bundle','platform','userAgent'];
+  return item.schema===1&&typeof item.createdAt==='string'&&Array.isArray(item.checks)&&item.checks.length<=30&&strings.every(key=>!(key in item)||typeof item[key]==='string'&&(item[key] as string).length<=2000)&&(!('standalone' in item)||typeof item.standalone==='boolean')&&(!('connectionMode' in item)||item.connectionMode==='offline'||item.connectionMode==='online')&&(!('onlineSignal' in item)||typeof item.onlineSignal==='boolean')&&(!('manualSteps' in item)||Array.isArray(item.manualSteps)&&item.manualSteps.length<=40&&item.manualSteps.every(step=>typeof step==='string'&&step.length<=2000))&&(!('scope' in item)||Array.isArray(item.scope)&&item.scope.length<=40&&item.scope.every(entry=>typeof entry==='string'&&entry.length<=2000))&&(!('deviceTestMode' in item)||typeof item.deviceTestMode==='string'&&['app','offline-readiness','storage-health','runtime-support','model-readiness','quick','performance','full-cycle'].includes(item.deviceTestMode))&&(!('webgpu' in item)||validWebGpuDiagnostic(item.webgpu))&&(!('wasmThreads' in item)||validWasmThreadsDiagnostic(item.wasmThreads))&&(!('hardware' in item)||validHardwareDiagnostic(item.hardware))&&(!('selectedModel' in item)||validSelectedModelDiagnostic(item.selectedModel))&&(!('offlineRestart' in item)||validOfflineRestartSummary(item.offlineRestart))&&(!('modelGeneration' in item)||validModelGeneration(item.modelGeneration));
 }
 
-export function readSavedDeviceTestReport(storage:Pick<Storage,'getItem'>):string{
- try{const report=storage.getItem(savedReportKey)??'';if(report.length>40000)return'';return validSavedDeviceTestReport(JSON.parse(report))?report:'';}catch{return'';}
+/** Decode the stable schema-1 storage format, including fields absent in older records. */
+export function parseSavedDeviceTestReport(report:string):SavedDeviceDiagnosticReport|null{
+ if(report.length>40000)return null;
+ try{const value=JSON.parse(report);return validSavedDeviceTestReport(value)?value:null;}catch{return null;}
 }
-export function writeSavedDeviceTestReport(storage:Pick<Storage,'setItem'>,report:string){if(report.length>40000)throw Error('Device test report is too large');if(!validSavedDeviceTestReport(JSON.parse(report)))throw Error('Invalid device test report');storage.setItem(savedReportKey,report);}
+
+/** Restart completion needs the complete current producer shape, not a legacy partial record. */
+export function isCurrentDeviceTestReport(value:SavedDeviceDiagnosticReport):value is DeviceDiagnosticReport{
+ return typeof value.appBuild==='string'&&typeof value.bundle==='string'&&typeof value.platform==='string'&&typeof value.userAgent==='string'&&typeof value.standalone==='boolean'&&(value.connectionMode==='online'||value.connectionMode==='offline')&&typeof value.onlineSignal==='boolean'&&validDiagnosticChecks(value.checks)&&validWebGpuDiagnostic(value.webgpu)&&validWasmThreadsDiagnostic(value.wasmThreads)&&Array.isArray(value.manualSteps)&&value.manualSteps.length<=40&&value.manualSteps.every(step=>typeof step==='string'&&step.length<=2000)&&Array.isArray(value.scope)&&value.scope.length<=40&&value.scope.every(entry=>typeof entry==='string'&&entry.length<=2000);
+}
+
+export function readSavedDeviceTestReport(storage:Pick<Storage,'getItem'>):SavedDeviceDiagnosticReport|null{
+ try{const report=storage.getItem(savedReportKey);return report===null?null:parseSavedDeviceTestReport(report);}catch{return null;}
+}
+export function writeSavedDeviceTestReport(storage:Pick<Storage,'setItem'>,report:unknown):SavedDeviceDiagnosticReport{
+ if(!validSavedDeviceTestReport(report))throw Error('Invalid device test report');
+ const serialized=JSON.stringify(report,null,2);
+ if(serialized.length>40000)throw Error('Device test report is too large');
+ const saved=parseSavedDeviceTestReport(serialized);
+ if(!saved)throw Error('Invalid device test report');
+ storage.setItem(savedReportKey,serialized);return saved;
+}
 export function clearSavedDeviceTestReport(storage:Pick<Storage,'removeItem'>){storage.removeItem(savedReportKey);}

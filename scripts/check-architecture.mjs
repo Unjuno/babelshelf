@@ -137,6 +137,7 @@ const contractTypeOwners=new Map([
  ['HardwareDiagnostic','device-test-contract.ts'],
  ['OfflineRestartMarker','device-test-contract.ts'],
  ['DeviceDiagnosticReport','device-test-contract.ts'],
+ ['SavedDeviceDiagnosticReport','device-test-contract.ts'],
  ['RuntimeLoadMetrics','runtime-metrics-contract.ts'],
  ['RuntimeGenerationMetrics','runtime-metrics-contract.ts'],
  ['RunStatus','task-run-contract.ts'],
