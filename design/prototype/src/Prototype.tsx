@@ -44,7 +44,8 @@ import {readDeviceStorage,requestStorageProtection,storageBytes,type DeviceStora
 import {videoCapabilityStatus,processorAssetControls} from './local-capabilities';
 import {requireVisionWebGPU} from './vision-webgpu';
 import {selectedTextFileGuidance,selectedDecisionFileGuidance,mediaReadingStatus} from './model-file-guidance';
-import {canAddModel,modelCatalogStatus,textModelChoiceHint} from './model-catalog-status'; import {checkTextDevice,describeTextDeviceCheck,type TextDeviceCheck} from './text-device-check';
+import {canAddModel,modelCatalogStatus,textModelChoiceHint} from './model-catalog-status'; import {describeTextDeviceCheck} from './text-device-check';
+import {useTextDeviceCheck} from './use-text-device-check.ts';
 import {speechReady as preparedSpeech} from './speech-assets';
 import {ocrReady as preparedOcr} from './ocr-assets';
 import {initialPreparationPlan,preparationEstimateMayBeTooLarge,preparationRoles,runInitialPreparation,assertPreparationSettings,textPreparationStatus,type InitialPreparation,type PreparationRole} from './initial-preparation';
@@ -218,7 +219,8 @@ export default function Prototype() {
  const [recording,setRecording]=useState(false),[transcript,setTranscript]=useState<{id:string;asset:OriginalAsset;value:Transcript;fresh:boolean;url:string}|null>(null),[transcriptSaving,setTranscriptSaving]=useState(false);
  const keyboard=useKeyboard(), {bottomInset,availableHeight,keyboardHeight}=useKeyboardInsets();
  const [initialView]=useState(readViewLocation);const [page,setPage]=useState<Page>(initialView.page);const [draft,setDraft,draftError]=useComposerDraft();
- const [deviceStorage,setDeviceStorage]=useState<DeviceStorage|null>(null),[textDeviceCheck,setTextDeviceCheck]=useState<TextDeviceCheck|null>(null),[textDeviceChecking,setTextDeviceChecking]=useState(false),[textDeviceError,setTextDeviceError]=useState(''),textDeviceEpoch=useRef(0),[storageProtectionBusy,setStorageProtectionBusy]=useState(false),[storageProtectionMessage,setStorageProtectionMessage]=useState('');
+ const [deviceStorage,setDeviceStorage]=useState<DeviceStorage|null>(null),[storageProtectionBusy,setStorageProtectionBusy]=useState(false),[storageProtectionMessage,setStorageProtectionMessage]=useState('');
+ const textDeviceDiagnostic=useTextDeviceCheck(),{result:textDeviceCheck,checking:textDeviceChecking,error:textDeviceError}=textDeviceDiagnostic;
  const [messages,setMessages]=useState<DialogueDisplayGroup[]>([]),[visibleMessageCount,setVisibleMessageCount]=useState(RECENT_CHAT_TURNS),[opened,setOpenedState]=useState<string|null>(null);
  const lastRenderedTurnCount=useRef(0);
  const historyEpoch=useRef(0);function setOpened(id:string|null){previewSelection.current.cancel();historyEpoch.current++;setOpenedState(id);}
@@ -330,7 +332,7 @@ export default function Prototype() {
  useEffect(()=>{if(!storageReady)return;void initializeOfflineShell(navigator.serviceWorker,downloads);},[storageReady,downloads]);
  useEffect(()=>{if(!storageReady||downloads)return;const container=navigator.serviceWorker,enforce=()=>{void enforceOfflineNetwork(container?.controller);};enforce();container?.addEventListener('controllerchange',enforce);return()=>container?.removeEventListener('controllerchange',enforce);},[storageReady,downloads]);
  useEffect(()=>setTextTestStatus(''),[model]);
- useEffect(()=>{textDeviceEpoch.current++;setTextDeviceCheck(null);setTextDeviceError('');setTextDeviceChecking(false);},[model]);  const selectedCustomDecision=modelPreferences.customDecisionModels.find(m=>m.id===decisionModel);
+ useEffect(()=>{textDeviceDiagnostic.invalidate();},[model]);  const selectedCustomDecision=modelPreferences.customDecisionModels.find(m=>m.id===decisionModel);
  const decision=useDecision(decisionModel,modelPreferences.customDecisionModels);
  const modelExecution=createModelExecutionManager({text:bonsai,decision,ensureRuntime:ensureProductRuntime});
  const modelRuntimeProgress=bonsai.busy?bonsai.progress:'';
@@ -362,8 +364,8 @@ export default function Prototype() {
  const mediaStatus=mediaReadingStatus({pdfReady:runtimeAssetsReady.pdf,ocrSelected:!!ocrModel,ocrReady:ocr.ready,visionSelected:!!visionModel,visionReady:visionAvailable,speechStatus:videoCapabilityStatus(speechModel,speech.ready,modelPreferences.customSpeechModels)});
  const selectedCustomVision=modelPreferences.customVisionModels.find(m=>m.id===visionModel);
  const decisionAssets=processorAssetControls('decision.classify',decisionModel,decision.ready,processorBusy,downloads,modelPreferences.customDecisionModels),speechAssets=processorAssetControls('audio.transcribe',speechModel,speech.ready,processorBusy,downloads,modelPreferences.customDecisionModels,modelPreferences.customSpeechModels),ocrAssets=processorAssetControls('image.ocr',ocrModel,ocr.ready,processorBusy,downloads),visionAssets=processorAssetControls('image.describe',visionModel,vision.ready,processorBusy,downloads,[],[],modelPreferences.customVisionModels);
- function openModelSets(){keyboard.hide();textDeviceEpoch.current++;setTextDeviceCheck(null);setTextDeviceError('');setTextDeviceChecking(false);modelSetWorkflow.open();setSheet('model-sets');}
- function reviewModelSet(id:ModelSetId){if(!modelSetWorkflow.review(id))return;textDeviceEpoch.current++;setTextDeviceCheck(null);setTextDeviceError('');setTextDeviceChecking(false);setSheet('model-set-review');}
+  function openModelSets(){keyboard.hide();textDeviceDiagnostic.invalidate();modelSetWorkflow.open();setSheet('model-sets');}
+  function reviewModelSet(id:ModelSetId){if(!modelSetWorkflow.review(id))return;textDeviceDiagnostic.invalidate();setSheet('model-set-review');}
  function updateModelRole(role:ModelRole,value:string,add=false){
   setNotes(a=>updatePreference('models',a,m=>{const selection=role==='text'?'textModel':role==='decision'?'decisionModel':role==='ocr'?'ocrModel':role==='vision'?'visionModel':'transcriptionModel';const library=role==='text'?'textLibrary':role==='decision'?'decisionLibrary':role==='ocr'?'ocrLibrary':role==='vision'?'visionLibrary':'transcriptionLibrary';return {...m,[selection]:value,...(add?{[library]:[...new Set([...m[library],value])]}:{})};}));
  }
@@ -814,7 +816,7 @@ export default function Prototype() {
   }catch(e){if(tool==='vision.prepare')setVisionPreparationError(runtimeStatus((e as Error).message));toast((e as Error).message);}
  }
   function stopAssets(){const customOperation=!!customAbort.current,runtimeOperation=!!runtimeAssetAbort.current;hfAbort.current?.abort();customAbort.current?.abort();runtimeAssetAbort.current?.abort();runtimeAssetAbort.current=null;assetCancelled.current=true;if(runtimeOperation)return;if(assetAction?.startsWith('decision.')){if(!customOperation)decision.stop();}else if(assetAction==='ocr.prepare')ocr.stop();else if(assetAction==='vision.prepare')vision.stop();else if(assetAction==='speech.prepare')speech.stop();else bonsai.stop();}
- async function checkTextCandidate(candidate:string){if(!candidate||textDeviceChecking)return;const epoch=++textDeviceEpoch.current;setTextDeviceChecking(true);setTextDeviceCheck(null);setTextDeviceError('');toast('Checking device…');try{const result=await checkTextDevice(candidate,modelPreferences.customModels,!!bonsai.assets[candidate]?.filesPresent);if(textDeviceEpoch.current===epoch){setTextDeviceCheck(result);toast(describeTextDeviceCheck(result));}}catch(e){if(textDeviceEpoch.current===epoch){setTextDeviceError((e as Error).message);toast((e as Error).message);}}finally{if(textDeviceEpoch.current===epoch)setTextDeviceChecking(false);}}
+ async function checkTextCandidate(candidate:string){await textDeviceDiagnostic.check(candidate,modelPreferences.customModels,!!bonsai.assets[candidate]?.filesPresent,toast);}
  function checkSelectedTextDevice(){return checkTextCandidate(model);}
  const initialPrepRole=useRef<PreparationRole|undefined>(undefined);
  async function openInitialPreparation(role?:PreparationRole){
