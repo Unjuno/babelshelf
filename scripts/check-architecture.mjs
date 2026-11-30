@@ -160,7 +160,7 @@ for(const file of files){
 }
 for(const [name,owner] of contractTypeOwners){
  const declarations=[];
- for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?type\\s+${name}(?:<[^>]+>)?\\s*=`, 'g')))declarations.push({file,offset:match.index});}
+ for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?(?:type\\s+${name}(?:<[^>]+>)?\\s*=|interface\\s+${name}(?:<[^>]+>)?\\s*\\{)`, 'g')))declarations.push({file,offset:match.index});}
  if(declarations.length!==1||declarations[0].file!==path.join(sourceRoot,owner))throw Error(`${name} must have one declaration in ${owner}`);
 }
 for(const file of files){
