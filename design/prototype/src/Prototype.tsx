@@ -173,7 +173,6 @@ import { BottomSheet, KeyboardInput, KeyboardTextarea, MobileScroll, useKeyboard
 type Schedule = TaskView;
 type Attachment = ComposerAttachment;
 type Message = {turnId:string;text:string;attachments:Attachment[];results?:SourceRef[];files?:FileResult[];status?:string;answer?:string;refs?:SourceRef[];toolCalls?:TextToolReceipt[];activity?:ActivityRecord[];earlierAttempts?:Pick<DialogueTurn,'id'|'status'|'activity'>[]};
-type NoticeEvent = {id:string;title:string;body:string;scheduleId:string;createdAt:string;read:boolean};
 type ItemTarget = {kind:'file'|'folder';value:string;label:string;revision?:number};
 type Note = NoteView;
 
