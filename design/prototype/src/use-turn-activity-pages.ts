@@ -1,9 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
-import type {ActivityRecord} from './activity-contract.ts';
+import type {ActivityRecord,TurnActivityPageResult} from './activity-contract.ts';
 
 type ActivityPages={turnId:string;pages:ActivityRecord[][];nextPage:number|null};
-type PageResult={items:ActivityRecord[];nextPage:number|null};
-type ReadPage=(turnId:string,pageNumber:number)=>Promise<PageResult>;
+type ReadPage=(turnId:string,pageNumber:number)=>Promise<TurnActivityPageResult>;
 export type TurnActivityPageState='idle'|'loading'|'error';
 
 /** Owns the selected turn's paged activity reads and stale-request fencing. */

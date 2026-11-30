@@ -14,7 +14,7 @@ import {buildInputReadings,validateInputReadings,inputReadingKind,type ReviewedT
 import {ocrTextNote,type OcrText} from './ocr-text.ts';
 import {visionTextNote,type VisionText} from './vision-text.ts';
 import {processingKey,processingUpdate,validateProcessing,type ProcessingRecord} from './processing-history.ts';
-import type {ActivityRecord} from './activity-contract.ts';
+import type {ActivityRecord,TurnActivityPageResult} from './activity-contract.ts';
 import {updateActivity,validateActivity} from './harness-activity.ts';
 import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,validateTurnActivityBackup,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
 import {pdfTextNote,type PdfText} from './pdf-text.ts';
@@ -680,9 +680,9 @@ export class KnowledgeStore {
   });
  }
  /** Read one bounded activity page and its current continuation. */
- async turnActivityPage(turnId:string,pageNumber:number):Promise<{items:ActivityRecord[];nextPage:number|null}>{
+ async turnActivityPage(turnId:string,pageNumber:number):Promise<TurnActivityPageResult>{
   const metaKey=turnActivityMetaKey(turnId),pageKey=turnActivityPageKey(turnId,pageNumber),tx=await this.startTransaction('runs','readonly');
-  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),page=runs.get(pageKey);let pending=2,error:unknown,result:{items:ActivityRecord[];nextPage:number|null}={items:[],nextPage:null};
+  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),page=runs.get(pageKey);let pending=2,error:unknown,result:TurnActivityPageResult={items:[],nextPage:null};
    const read=()=>{if(--pending)return;try{
     const value=meta.result as TurnActivityMeta|undefined,record=page.result as TurnActivityPage|undefined;
     if(!value){

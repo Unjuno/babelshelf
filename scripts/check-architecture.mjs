@@ -81,6 +81,7 @@ const contractTypeOwners=new Map([
  ['Dialogue','dialogue-contract.ts'],
  ['DialogueContext','dialogue-contract.ts'],
  ['ActivityRecord','activity-contract.ts'],
+ ['TurnActivityPageResult','activity-contract.ts'],
  ['Json','activity-contract.ts'],
  ['WorkingFile','working-file-contract.ts'],
  ['FileResult','file-result-contract.ts'],
