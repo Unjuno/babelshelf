@@ -128,7 +128,7 @@ import {ScheduleEditorSheet} from './ScheduleEditorSheet';
 import {ScheduleRunDetails} from './ScheduleRunDetails';
 import {SettingsHomeScreen} from './SettingsHomeScreen';
 import {FeedbackPanel} from './FeedbackPanel';
-import {type PurgeRetentionReference} from './knowledge-store';
+import type {RecoveryAction,RecoveryBatch,PurgeMemoryOptions,TrashPurgeSummary} from './memory-trash-contract.ts';
 import type {NoteView} from './knowledge-contract';
 import {createNewNoteView,newNoteSourceRef} from './note-creation';
 import {prepareOriginal,TEXT_ATTACHMENT_ACCEPT,originalMime,originalKind,originalText,readOriginal,originalRef,checkAttachmentBatch,type OriginalAsset} from './original-assets';
@@ -174,7 +174,6 @@ type Citation = {noteId:string;revision:number;start:number;end:number;quote:str
 type Message = {turnId:string;text:string;attachments:Attachment[];results?:Citation[];files?:FileResult[];status?:string;answer?:string;refs?:Citation[];toolCalls?:TextToolReceipt[];activity?:ActivityRecord[];earlierAttempts?:Pick<DialogueTurn,'id'|'status'|'activity'>[]};
 type NoticeEvent = {id:string;title:string;body:string;scheduleId:string;createdAt:string;read:boolean};
 type ItemTarget = {kind:'file'|'folder';value:string;label:string;revision?:number};
-type TrashBatch = {id:string;label:string;notes:Note[];folders:string[]};
 type Note = NoteView;
 
 const HuggingFacePicker=lazy(()=>import('./HuggingFacePicker').then(module=>({default:module.HuggingFacePicker})));
@@ -473,7 +472,7 @@ export default function Prototype() {
   const [toolPackageId,setToolPackageId]=useState('user.my-tool'),[toolPackageTitle,setToolPackageTitle]=useState('My tool'),[toolPackageInstructions,setToolPackageInstructions]=useState(customToolStarterInstructions),[toolPackageInputSchema,setToolPackageInputSchema]=useState(customToolStarterInputSchema),[toolPackageCode,setToolPackageCode]=useState(customToolStarterCode),[toolPackageCapabilities,setToolPackageCapabilities]=useState<CustomToolCapability[]>([]),[toolPackageSuggestedCapabilities,setToolPackageSuggestedCapabilities]=useState<CustomToolCapability[]>([]),[toolPackageIdea,setToolPackageIdea]=useState(''),[toolPackageDrafting,setToolPackageDrafting]=useState(false);
  const markdownExportLock=useRef(false),[markdownExporting,setMarkdownExporting]=useState(false);
  const folderRenameLock=useRef(false),[folderRenaming,setFolderRenaming]=useState(false),recoveryLock=useRef(false),[recoverySaving,setRecoverySaving]=useState(false);
- const [itemTarget,setItemTarget]=useState<ItemTarget|null>(null),[trash,setTrash]=useState<TrashBatch[]>([]),[rename,setRename]=useState('');
+ const [itemTarget,setItemTarget]=useState<ItemTarget|null>(null),[trash,setTrash]=useState<RecoveryBatch[]>([]),[rename,setRename]=useState('');
  const unavailableInputPath=inputFile?trash.flatMap(batch=>batch.notes).find(note=>note.id===inputFile.noteId)?.path:undefined;
  const [scheduleExpected,setScheduleExpected]=useState<number|undefined>(),[selectedTask,setSelectedTask]=useState<string|null>(null),[selectedExecution,setSelectedExecution]=useState<string|null>(null),[selectedExecutionRevision,setSelectedExecutionRevision]=useState<number|undefined>();
   const taskController=useTasks(notes,storageReady,()=>fileSaver.current.busy||assetGate.current.busy||correctionReview.current||correctionLock.current||taskReview.current||scheduleSaveLock.current||pdfLock.current||bonsai.busy||decision.busy||storagePending||sendLock.current||sending||backupBusy||sheet==='restore-backup'||sheet==='restore-defaults',refreshSnapshot,(prompt,signal)=>executeScheduledAnswer({store:knowledge,models:modelExecution,calculate:async(expression,check)=>{const result=await runCalculationAction(expression,builtinToolRegistry,{search:async()=>{throw Error('Unavailable');},resolve:async()=>{throw Error('Unavailable');},check},async(_tool,_input,work)=>work());return result[0];}},{prompt,model,signal,replyStyle:harnessPreferences.replyStyle,userGuidance:harnessPreferences.userGuidance}),()=>bonsai.stop());
@@ -544,7 +543,7 @@ export default function Prototype() {
  }
 
  const [metadataReady,setMetadataReady]=useState(false),[metadataError,setMetadataError]=useState('');
- const folderWriter=useRef(new MetadataWriter<string[]>((before,next)=>knowledge.compareState('folders',before,next))),trashWriter=useRef(new MetadataWriter<TrashBatch[]>((before,next)=>knowledge.compareState('trash',before,next)));
+ const folderWriter=useRef(new MetadataWriter<string[]>((before,next)=>knowledge.compareState('folders',before,next))),trashWriter=useRef(new MetadataWriter<RecoveryBatch[]>((before,next)=>knowledge.compareState('trash',before,next)));
  async function flushMetadata(){await Promise.all([folderWriter.current.flush(),trashWriter.current.flush()]);}
   async function settleKnowledgeWrites(options:{metadata?:boolean}={}){
    const fileQueue=fileFocusQueue.current;if(!fileQueue)throw Error('File save queue is unavailable');
@@ -554,7 +553,7 @@ export default function Prototype() {
    await flushStorage();
    if(options.metadata)await flushMetadata();
   }
- useEffect(()=>{if(!storageReady)return;let alive=true;Promise.all([knowledge.getState<string[]>('folders'),knowledge.getState<TrashBatch[]>('trash'),knowledge.all()]).then(([folders,batches,raw])=>{if(!alive)return;folderWriter.current.hydrate(folders,folders??[]);setExtraFolders(folders??[]);const recovered=[...(batches??[])];for(const n of raw.filter((n:any)=>n.state==='withdrawn'))if(!recovered.some(b=>b.notes.some(v=>v.id===n.id)))recovered.push({id:'recovered-'+n.id,label:n.revisions.at(-1).path??n.id,notes:[{id:n.id,path:n.revisions.at(-1).path??n.id,body:n.revisions.at(-1).body,version:n.revisions.length,history:n.revisions.slice(0,-1).map((r:any)=>r.body)}],folders:[]});trashWriter.current.hydrate(batches,recovered);setTrash(recovered);setMetadataReady(true);}).catch(e=>setMetadataError(e.message));return()=>{alive=false;};},[storageReady]);
+ useEffect(()=>{if(!storageReady)return;let alive=true;Promise.all([knowledge.getState<string[]>('folders'),knowledge.getState<RecoveryBatch[]>('trash'),knowledge.all()]).then(([folders,batches,raw])=>{if(!alive)return;folderWriter.current.hydrate(folders,folders??[]);setExtraFolders(folders??[]);const recovered=[...(batches??[])];for(const n of raw.filter((n:any)=>n.state==='withdrawn'))if(!recovered.some(b=>b.notes.some(v=>v.id===n.id)))recovered.push({id:'recovered-'+n.id,label:n.revisions.at(-1).path??n.id,notes:[{id:n.id,path:n.revisions.at(-1).path??n.id,body:n.revisions.at(-1).body,version:n.revisions.length,history:n.revisions.slice(0,-1).map((r:any)=>r.body)}],folders:[]});trashWriter.current.hydrate(batches,recovered);setTrash(recovered);setMetadataReady(true);}).catch(e=>setMetadataError(e.message));return()=>{alive=false;};},[storageReady]);
  useEffect(()=>{if(metadataReady)folderWriter.current.save(extraFolders).catch(e=>toast(e.message));},[metadataReady,extraFolders]);
  useEffect(()=>{if(metadataReady)trashWriter.current.save(trash).catch(e=>toast(e.message));},[metadataReady,trash]);
  const toolPackageDirty=toolPackageId!=='user.my-tool'||toolPackageTitle!=='My tool'||toolPackageInstructions!==customToolStarterInstructions||toolPackageInputSchema!==customToolStarterInputSchema||toolPackageCode!==customToolStarterCode||toolPackageCapabilities.length>0||toolPackageSuggestedCapabilities.length>0||toolPackageIdea!=='';
@@ -698,7 +697,7 @@ export default function Prototype() {
   try{await settleKnowledgeWrites({metadata:true});const result=await knowledge.restore(restoreText,restoreReview.expected,mode);if(!result.restored){setRestoreReview(await knowledge.reviewBackup(restoreText));return;}committed=true;
    const restored=await knowledge.snapshot(),state=(key:string)=>restored.settings.find(s=>s.key==='ui-v1-'+key)?.value;
    const value=state('dialogue');storedDialogue.current=value;dialogue.current=value?validateDialogue(value):emptyDialogue();renderDialogue(dialogue.current);setDialogueError('');setDialogueReady(true);
-   folderWriter.current.hydrate(state('folders'),state('folders')??[]);setExtraFolders(state('folders')??[]);const batches:TrashBatch[]=[...(state('trash')??[])];for(const n of restored.notes.filter(n=>n.state==='withdrawn'))if(!batches.some(b=>b.notes.some(v=>v.id===n.id)))batches.push({id:'recovered-'+n.id,label:n.revisions.at(-1).path??n.id,notes:[{id:n.id,path:n.revisions.at(-1).path??n.id,body:n.revisions.at(-1).body,version:n.revisions.length,history:n.revisions.slice(0,-1).map((r:any)=>r.body)}],folders:[]});trashWriter.current.hydrate(state('trash'),batches);setTrash(batches);await refreshStorage();
+   folderWriter.current.hydrate(state('folders'),state('folders')??[]);setExtraFolders(state('folders')??[]);const batches:RecoveryBatch[]=[...(state('trash')??[])];for(const n of restored.notes.filter(n=>n.state==='withdrawn'))if(!batches.some(b=>b.notes.some(v=>v.id===n.id)))batches.push({id:'recovered-'+n.id,label:n.revisions.at(-1).path??n.id,notes:[{id:n.id,path:n.revisions.at(-1).path??n.id,body:n.revisions.at(-1).body,version:n.revisions.length,history:n.revisions.slice(0,-1).map((r:any)=>r.body)}],folders:[]});trashWriter.current.hydrate(state('trash'),batches);setTrash(batches);await refreshStorage();
    const added=result.added.notes+result.added.settings+result.added.runs;setSheet(null);setRestoreText('');setRestoreReview(null);toast((added?'Restored · '+added+' records':'No new records')+(mode==='new-only'?' · Existing kept':''));
   }catch(e){reportSheetError(committed?'Restored · reopen app to refresh':(e as Error).message);}finally{backupLock.current=false;setBackupBusy(false);}
  }
@@ -1278,7 +1277,7 @@ export default function Prototype() {
   }catch(e){toast((e as Error).message);}finally{markdownExportLock.current=false;setMarkdownExporting(false);}
  }
  function itemActions(target:ItemTarget){const note=target.kind==='file'?notes.find(n=>n.id===target.value):undefined;keyboard.hide();home.current?.focus({preventScroll:true});setItemTarget({...target,revision:note?.version});setSheet('item-actions');}
- async function saveRecovery(action:Parameters<typeof knowledge.recoverMemory>[0]){
+ async function saveRecovery(action:RecoveryAction){
   if(recoveryLock.current||folderRenameLock.current)return false;recoveryLock.current=true;setSheetError('');setRecoverySaving(true);let committed=false;
   try{await settleKnowledgeWrites({metadata:true});const expectedFolders=await folderWriter.current.committed(),expectedTrash=await trashWriter.current.committed();
    const result=await knowledge.recoverMemory(action,expectedFolders,expectedTrash);committed=true;
@@ -1292,18 +1291,18 @@ export default function Prototype() {
   setOpened(null);setSheet(null);toast('Deleted',id);
  }
  async function deleteItem(){if(itemTarget)await deleteMemoryTarget(itemTarget);}
- async function purgeTrash(batches:TrashBatch[],options:{removeConversationLinks:boolean;removeActivityLinks:boolean}={removeConversationLinks:false,removeActivityLinks:false}):Promise<false|{purged:number;retained:number;retainedReferences:PurgeRetentionReference[];dialogueLinksRemoved?:number;activityEntriesRemoved?:number}> {
+ async function purgeTrash(batches:RecoveryBatch[],options:PurgeMemoryOptions={}):Promise<false|TrashPurgeSummary> {
   if(recoveryLock.current||storagePending||!metadataReady){reportSheetError(!metadataReady?'Trash is still loading · try again shortly':'Storage is busy · wait for the current save, then try again');return false;}
   recoveryLock.current=true;setRecoverySaving(true);setSheetError('');let committed=false;
   try{await settleKnowledgeWrites({metadata:true});const expected=await trashWriter.current.committed();
      const result=await knowledge.purgeMemory(batches,expected,{removeConversationLinks:options.removeConversationLinks,removeActivityLinks:options.removeActivityLinks});committed=true;if(result.dialogue){storedDialogue.current=result.dialogue;dialogue.current=result.dialogue;pendingWorkingFile.current=undefined;renderDialogue(result.dialogue);}const selected=new Set(batches.map(batch=>batch.id)),retained=new Set(result.retainedBatchIds);
      const displayed=[...result.trash,...trash.filter(batch=>batch.id.startsWith('recovered-')&&(!selected.has(batch.id)||retained.has(batch.id))&&!result.trash.some(saved=>saved.notes.some(note=>batch.notes.some(old=>old.id===note.id))))];
-     trashWriter.current.hydrate(result.trash,displayed);setTrash(displayed);await refreshStorage();return {purged:result.purgedBatchIds.length,retained:result.retainedBatchIds.length,retainedReferences:result.retainedReferences,...(result.dialogueLinksRemoved?{dialogueLinksRemoved:result.dialogueLinksRemoved}:{}),...(result.activityEntriesRemoved?{activityEntriesRemoved:result.activityEntriesRemoved}:{})};
+      trashWriter.current.hydrate(result.trash,displayed);setTrash(displayed);await refreshStorage();return {purged:result.purgedBatchIds.length,retained:result.retainedBatchIds.length,retainedReferences:result.retainedReferences,...(result.dialogueLinksRemoved?{dialogueLinksRemoved:result.dialogueLinksRemoved}:{}),...(result.activityEntriesRemoved?{activityEntriesRemoved:result.activityEntriesRemoved}:{})};
     }catch(error){reportSheetError(committed?'Deleted permanently · reopen the app to view':(error as Error).message||'Could not delete items');return false;}
   finally{recoveryLock.current=false;setRecoverySaving(false);}
  }
- async function restoreItem(batch:TrashBatch){keyboard.hide();home.current?.focus({preventScroll:true});if(await saveRecovery({kind:'restore',batch})){toastQueue.removeUndo(batch.id);toast('Restored');}}
- async function restoreCreationConflict(batch:TrashBatch){
+ async function restoreItem(batch:RecoveryBatch){keyboard.hide();home.current?.focus({preventScroll:true});if(await saveRecovery({kind:'restore',batch})){toastQueue.removeUndo(batch.id);toast('Restored');}}
+ async function restoreCreationConflict(batch:RecoveryBatch){
   if(batch.notes.length!==1||batch.folders.length||!canRestore(batch,notes,allFolders))return;
   if(await saveRecovery({kind:'restore',batch})){setCreationConflict(null);setCreationError('Restored · choose another name for this new file');}
  }

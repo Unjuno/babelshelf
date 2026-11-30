@@ -19,6 +19,7 @@ import {updateActivity,validateActivity} from './harness-activity.ts';
 import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,validateTurnActivityBackup,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
 import {pdfTextNote,type PdfText} from './pdf-text.ts';
 import {deletionContents,canRestore} from './memory-trash.ts';
+import type {RecoveryAction,RecoveryBatch,PurgeMemoryOptions,PurgeMemoryResult,PurgeRetentionReference} from './memory-trash-contract.ts';
 import {validateVoiceInputs} from './voice-input.ts';
 // The existing PWA database is the only knowledge store. UI objects are projections.
 // @ts-expect-error Shared baseline is plain JavaScript.
@@ -110,9 +111,6 @@ export function planFolderRename(records:Canonical[],storedFolders:string[],from
  const updated=applyKnowledgeChanges(records,selected,nextViews);
  return {records:updated,folders:nextFolders.filter(p=>!isSystemFolder(p)).sort(),from,to};
 }
-export type RecoveryBatch={id:string;label:string;notes:NoteView[];folders:string[]};
-export type PurgeRetentionReference={batchId:string;referencedBy:string[]};
-export type PurgeMemoryResult={trash:RecoveryBatch[];purgedBatchIds:string[];retainedBatchIds:string[];retainedReferences:PurgeRetentionReference[];dialogue?:Dialogue;dialogueLinksRemoved?:number;activityEntriesRemoved?:number};
 export class TrashPurgeError extends Error {
  readonly code:'changed'|'protected'|'referenced';
  constructor(code:'changed'|'protected'|'referenced',message:string){super(message);this.name='TrashPurgeError';this.code=code;}
@@ -164,7 +162,6 @@ function withoutDeletedConversationLinks(value:Dialogue,targets:Set<string>):{di
  const {currentFile:_oldCurrentFile,...withoutPointer}=value;
  return {dialogue:{...withoutPointer,revision:value.revision+1,turns,...(currentFile?{currentFile}:{})},removed};
 }
-export type RecoveryAction={kind:'delete';target:{kind:'file'|'folder';value:string};expectedNotes:NoteView[];id:string;label:string}|{kind:'restore';batch:RecoveryBatch};
 export function planMemoryRecovery(records:Canonical[],storedFolders:string[],storedTrash:RecoveryBatch[],action:RecoveryAction){
  const views=records.filter(n=>n.state==='active').map(projectNote),folders=[...new Set([...SYSTEM_FOLDERS,...storedFolders,...views.map(n=>n.path.split('/').slice(0,-1).join('/'))].flatMap(path=>path?path.split('/').map((_,i,a)=>a.slice(0,i+1).join('/')):[]))];
  if(action.kind==='delete'){
@@ -464,7 +461,7 @@ export class KnowledgeStore {
  }
  /** Permanently remove only the reviewed withdrawn batches. All dependency
   * checks and writes share one transaction; a started transaction is never replayed. */
- async purgeMemory(batches:RecoveryBatch[],expectedTrash:RecoveryBatch[]|undefined,options:{removeConversationLinks?:boolean;removeActivityLinks?:boolean}={}){
+ async purgeMemory(batches:RecoveryBatch[],expectedTrash:RecoveryBatch[]|undefined,options:PurgeMemoryOptions={}){
   ({batches,expectedTrash,options}=structuredClone({batches,expectedTrash,options}));
   const {validateState}=await import('./backup-state.ts');
   const tx=await this.startTransaction(['notes','settings','runs'],'readwrite');
