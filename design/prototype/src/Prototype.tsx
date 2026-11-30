@@ -13,7 +13,7 @@ import {useComposerDraft} from './composer-draft';
 import {useTurnActivityPages} from './use-turn-activity-pages';
 import {PendingCorrectionConflictError,validatePendingCorrection,pendingCorrectionProblem,PENDING_CORRECTION_STATE,type PendingCorrection} from './pending-correction';
 import {makePendingNoteReview,validatePendingNoteReview,PENDING_NOTE_REVIEW_STATE,type PendingNoteReview,type PendingNoteDraft} from './pending-note-review';
-import {deviceModelTestProfile,deviceWarmModelTestProfile,validateDeviceModelTest,deviceModelTestFailureType,prepareFullCycleAssets,type DeviceModelTestFailureStage} from './device-model-test';
+import {executeDeviceModelTest} from './device-model-test-runner.ts';
 import {startDeviceTestSuite} from './device-test-suite';
 import {executeScheduledAnswer} from './scheduled-answer';
 import {createModelExecutionManager} from './model-execution';
@@ -94,7 +94,7 @@ import {HarnessProfileReview,profileToolsLabel} from './HarnessProfileReview';
 import {BuiltinToolSettings} from './BuiltinToolSettings';
 import {setBuiltinToolEnabled} from './builtin-tool-preferences';
 import {copyDiagnosticReport,revealAndSelectDiagnosticReport} from './diagnostic-report-copy';
-import {prepareProductRuntimeAssets,verifyProductRuntimeAssets,productRuntimeAssetInput,productRuntimeProgressLabel,runtimeRoleForModelEngine,runtimeRoleForPreparation,prepareTextAssets,shouldAcquireRuntimeAfterVerification,canReusePreparedRuntime,type ProductRuntimeRole,type ProductRuntimeProgress,type ProductRuntimeResult} from './product-runtime-assets';
+import {prepareProductRuntimeAssets,verifyProductRuntimeAssets,productRuntimeAssetInput,productRuntimeProgressLabel,runtimeRoleForModelEngine,runtimeRoleForPreparation,prepareTextAssets,canReusePreparedRuntime,type ProductRuntimeRole,type ProductRuntimeProgress,type ProductRuntimeResult} from './product-runtime-assets';
 import {PdfPreview} from './PdfPreview';
 import {isPdf,pdfCitationPage,type PdfText} from './pdf-text';
 import {activityLabel,activityStatus} from './harness-activity';
@@ -607,63 +607,30 @@ export default function Prototype() {
    const text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);if(marker){clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);}
   }catch(error){toast((error as Error).message||'Device test failed');}finally{setDeviceTestRunning(false);}
  }
- async function runDeviceModelTest(baseReport?:DeviceDiagnosticReport,testMode:DeviceModelTestMode='quick',runStartedAt=performance.now()):Promise<DeviceDiagnosticReport|null>{
-  if(deviceModelTesting||!model)return null;
-  if(decision.loaded){toast('Unload the Decision model before testing the selected Text model');return null;}
-  const fullCycle=testMode==='full-cycle',filesPresentAtStart=!!bonsai.assets[model]?.filesPresent,configuredModelContextTokens=(bonsai.manifest.models as any[]).find(item=>item.id===model)?.contextTokens;
-  if(!filesPresentAtStart&&!fullCycle){toast('Prepare the selected model before testing it');return null;}
-  if(bonsai.busy||sending||!!assetAction||decision.busy||speech.busy||ocr.busy||vision.busy){toast('Wait for current work to finish');return null;}
-  if(deviceTestStartedAt.current===null){deviceTestStartedAt.current=Date.now();setDeviceTestElapsedMs(0);}const testController=new AbortController();deviceModelTestAbort.current=testController;setDeviceModelTesting(true);setDeviceTestStage(fullCycle?'Checking model files…':'Loading selected model…');
-  const profile=deviceModelTestProfile(testMode),warmProfile=fullCycle?deviceWarmModelTestProfile():null,loadedAtStart=bonsai.loaded===model;
-  let loadMetrics:import('./runtime-metrics-contract.ts').RuntimeLoadMetrics|undefined,inputTokens:number|undefined,loadedByTest=false,loadDurationMs=0,durationMs=0,outputTokens:number|undefined,answerCharacters=0,runtimeMetrics:import('./runtime-metrics-contract.ts').RuntimeGenerationMetrics|undefined;
-  let assetState:'reused'|'prepared'|'not-run'='not-run',preparationDurationMs=0,downloadedBytes:number|undefined,expectedModelBytes:number|undefined,runtimePreparationDurationMs=0,runtimeBytesRead:number|undefined,runtimeDownloadedBytes:number|undefined,modelStartToFirstTextMs:number|undefined,warmDurationMs:number|undefined,warmOutputTokens:number|undefined,warmTokensPerSecond:number|undefined,warmRuntimeMetrics:import('./runtime-metrics-contract.ts').RuntimeGenerationMetrics|undefined,testContextTokens:number|undefined;
-  let failure:unknown=null,failureStage:DeviceModelTestFailureStage='runtime-setup',stage:DeviceModelTestFailureStage='runtime-setup';
-  try{await assetGate.current.run(async()=>{try{
-   if(fullCycle){
-    const descriptor=(bonsai.manifest.models as any[]).find(item=>item.id===model),declared=descriptor?.file?.bytes??descriptor?.files?.reduce?.((sum:number,file:any)=>sum+(Number.isSafeInteger(file?.bytes)?file.bytes:0),0);
-    if(Number.isSafeInteger(declared)&&declared>0)expectedModelBytes=declared;
-    if(loadedAtStart){setDeviceTestStage('Unloading current model…');await bonsai.unload();}
-    await prepareFullCycleAssets(async()=>{
-     stage='model-preparation';const preparationStart=performance.now();
-     try{
-      if(!filesPresentAtStart){
-       if(modelPreferences.customModels.some(item=>item.id===model))throw Error('Import the custom model files before running the full test');
-       if(!downloads)throw Object.assign(Error('Downloads are Off'),{code:'downloads-off'});
-       if(!navigator.onLine)throw Object.assign(Error('Browser reports Offline'),{code:'offline-signal'});
-       setDeviceTestStage('Downloading and verifying model…');const result=await bonsai.prepare(model,true);
-       const value=result&&typeof result==='object'?result as Record<string,any>:{};const prep=value.preparation&&typeof value.preparation==='object'?value.preparation:value;
-       if(Number.isSafeInteger(prep.downloadedBytes)&&prep.downloadedBytes>=0)downloadedBytes=prep.downloadedBytes;
-       assetState='prepared';
-      }else{
-       setDeviceTestStage('Verifying prepared model…');await bonsai.verify(model);assetState='reused';downloadedBytes=0;
-      }
-     }finally{preparationDurationMs=Math.round(performance.now()-preparationStart);}
-     const updated=await bonsai.refreshStatus();if(!updated?.[model]?.filesPresent)throw Object.assign(Error('Model files are not ready after preparation'),{code:'model-files-not-ready'});
-     return true;
-    },async()=>{
-     const role=selectedTextRuntimeRole(model);if(!role)return true;
-     stage='runtime-setup';const runtimeStart=performance.now();const progress=(value:ProductRuntimeProgress)=>{runtimeBytesRead=value.bytes;setDeviceTestStage(productRuntimeProgressLabel(value));};
-     setDeviceTestStage('Checking runtime…');try{runtimeBytesRead=undefined;try{await ensureProductRuntime(role,false,progress,result=>{runtimeBytesRead=result.bytes;runtimeDownloadedBytes=result.downloadedBytes;},testController.signal);}catch(error){if(!shouldAcquireRuntimeAfterVerification(error,downloads,navigator.onLine))throw error;runtimeBytesRead=undefined;setDeviceTestStage('Preparing runtime…');await ensureProductRuntime(role,true,progress,result=>{runtimeBytesRead=result.bytes;runtimeDownloadedBytes=result.downloadedBytes;},testController.signal);}}finally{runtimePreparationDurationMs=Math.round(performance.now()-runtimeStart);}
-     return true;
-    });
-   }
-   if(bonsai.loaded!==model){stage='runtime-setup';if(!fullCycle){const role=selectedTextRuntimeRole(model);if(role)await ensureProductRuntime(role,false);}stage='model-load';setDeviceTestStage('Loading model…');setAssetAction('model.load');const loadStarted=performance.now();try{const isLfm3=textExecutionRoute(model,modelPreferences.customModels)?.engine==='wllama-lfm3',compactLfm3Context=isLfm3&&Number.isSafeInteger(configuredModelContextTokens)?Math.min(8192,configuredModelContextTokens):undefined;testContextTokens=compactLfm3Context??configuredModelContextTokens;setDeviceTestContextTokens(testContextTokens);loadMetrics=(await bonsai.load(model,compactLfm3Context?{testContextTokens:compactLfm3Context}:undefined))??undefined;loadedByTest=true;}finally{loadDurationMs=Math.round(performance.now()-loadStarted);}}else{testContextTokens=(bonsai.manifest.models as any[]).find(item=>item.id===model)?.contextTokens;setDeviceTestContextTokens(testContextTokens);loadMetrics=(await bonsai.load(model))??undefined;}
-   stage='count';setDeviceTestStage('Preparing test input…');setAssetAction('model.load');inputTokens=(await bonsai.count(profile.messages,profile.format)).prompt_tokens;
-   stage='generation';setDeviceTestStage('Generating first answer…');const generationStarted=performance.now();const generated=await bonsai.generate(profile.messages,profile.maxTokens,profile.format,()=>{if(modelStartToFirstTextMs===undefined)modelStartToFirstTextMs=Math.round(performance.now()-runStartedAt);});durationMs=Math.round(performance.now()-generationStarted);outputTokens=generated.outputTokens;runtimeMetrics=generated.metrics;stage='output-validation';answerCharacters=validateDeviceModelTest(testMode==='full-cycle'?'performance':testMode,generated);
-   if(warmProfile){stage='warm-generation';setDeviceTestStage('Running warm sample…');const warmStarted=performance.now(),warm=await bonsai.generate(warmProfile.messages,warmProfile.maxTokens,warmProfile.format);warmDurationMs=Math.round(performance.now()-warmStarted);warmOutputTokens=warm.outputTokens;warmRuntimeMetrics=warm.metrics;validateDeviceModelTest('performance',warm);warmTokensPerSecond=warmDurationMs>0?Math.round((warm.outputTokens??0)*100000/warmDurationMs)/100:0;}
-  }catch(error){failure=error;failureStage=stage;if(fullCycle&&error&&typeof error==='object'&&Number.isSafeInteger((error as {downloadedBytes?:unknown}).downloadedBytes)){const received=(error as {downloadedBytes:number}).downloadedBytes;if(stage==='runtime-setup')runtimeDownloadedBytes=received;else if(stage==='model-preparation')downloadedBytes=received;}}finally{if(loadedByTest){try{setDeviceTestStage('Closing test model…');setAssetAction('model.load');await bonsai.unload();}catch(error){if(!failure){failure=error;failureStage='unload';}}}setAssetAction(null);}});
-  }catch(error){if(!failure){failure=error;failureStage=stage;}}
-  try{const report=baseReport??await collectDeviceReport(),modelIdentity=textExecutionIdentity(model,modelPreferences.customModels),failureType=failure?deviceModelTestFailureType(failure,failureStage):undefined,stopped=failureType==='stopped';
-   const reportedContext=Number.isSafeInteger(testContextTokens)?testContextTokens:undefined;
-   report.modelGeneration={status:failure?(stopped?'stopped':'fail'):'pass',testMode,quantization:textExecutionQuantization(model,modelPreferences.customModels),workload:profile.workload,maxOutputTokens:profile.maxTokens,loadState:loadedByTest?'loaded-for-test':loadedAtStart?'already-loaded':'not-loaded',...(reportedContext!==undefined?{testContextTokens:reportedContext}:{}),...(textExecutionRoute(model,modelPreferences.customModels)?.engine==='wllama-lfm3'&&Number.isSafeInteger(configuredModelContextTokens)?{configuredContextTokens:configuredModelContextTokens}:{}),...(fullCycle?{assetState,...(expectedModelBytes!==undefined?{expectedModelBytes}:{}),...(downloadedBytes!==undefined?{downloadedBytes}:{}),...(preparationDurationMs?{preparationDurationMs}:{}),...(runtimePreparationDurationMs?{runtimePreparationDurationMs}:{}),...(runtimeBytesRead!==undefined?{runtimeBytesRead}:{}),...(runtimeDownloadedBytes!==undefined?{runtimeDownloadedBytes}:{}),...(modelStartToFirstTextMs!==undefined?{modelStartToFirstTextMs}:{}),...(warmDurationMs!==undefined?{warmDurationMs}:{}),...(warmOutputTokens!==undefined?{warmOutputTokens}:{}),...(warmTokensPerSecond!==undefined?{warmTokensPerSecond}:{}),...(warmRuntimeMetrics?{warmRuntimeMetrics}:{})}:{}),...(failure?{failureStage}:{}),...(inputTokens!==undefined?{inputTokens}:{}),model,modelRevision:modelIdentity?.revision??'custom',runtimeRevision:modelIdentity?.runtimeRevision??'unknown',...(loadDurationMs?{loadDurationMs}:{}),...(loadMetrics?{loadMetrics}:{}),...(durationMs?{durationMs}:{}),...(outputTokens!==undefined?{outputTokens,tokensPerSecond:durationMs>0?Math.round(outputTokens*100000/durationMs)/100:0}:{}),...(answerCharacters?{answerCharacters}:{}),...(runtimeMetrics?{runtimeMetrics}:{}),...(failureType?{failureType}:{})};
-   const modelCheck=report.checks.find(check=>check.id==='selected-model');if(modelCheck){modelCheck.status=failure?(stopped?'warning':'fail'):'pass';modelCheck.detail=failure?(stopped?`${model}: test stopped`:`${model}: test failed · ${report.modelGeneration.failureType}`):`${model}: local ${testMode==='full-cycle'?'full-cycle':testMode==='performance'?'timing':'structured'} test completed`;}
-   report.scope.push(testMode==='full-cycle'?'Full-cycle sample covers model asset verification/preparation, runtime readiness, model load, first visible text, one bounded generation and one warm generation. Exact downloaded bytes are reported only when the selected adapter exposes them; expected model bytes are manifest metadata. Output text is discarded. One run is not a sustained, thermal or answer-quality test.':`One ${testMode==='performance'?'bounded prose timing sample (up to 128 output tokens)':'short structured generation'} was run locally; output text was discarded and not saved. Prepared models are loaded from local assets only, and a model loaded by this test is unloaded afterward. Timings are a single sample, not a sustained benchmark.`);
-   if(textExecutionRoute(model,modelPreferences.customModels)?.engine==='wllama-lfm3')report.scope.push('When a device test loads an unloaded LFM3 model, it uses the lower of 8K and the selected model context to bound startup time; saved settings are unchanged. A model already loaded before the test is measured at its resident context. Both configured and effective test contexts are recorded.');
-   setDiagnosticBuild(report.appBuild);const text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);toast(failure?(stopped?'Model test stopped':'Local generation test failed'):'Device and model test complete');return report;
-  }catch(error){toast((error as Error).message||'Could not create model test report');return null;}
-  finally{if(deviceModelTestAbort.current===testController)deviceModelTestAbort.current=null;setDeviceModelTesting(false);setDeviceTestStage('');setDeviceTestContextTokens(undefined);}
- }
- function stopDeviceModelTest(){deviceModelTestAbort.current?.abort();bonsai.stop();}
+  async function runDeviceModelTest(baseReport?:DeviceDiagnosticReport,testMode:DeviceModelTestMode='quick',runStartedAt=performance.now()):Promise<DeviceDiagnosticReport|null>{
+   if(deviceModelTesting||!model)return null;
+   const descriptor=(bonsai.manifest.models as any[]).find(item=>item.id===model)??{},identity=textExecutionIdentity(model,modelPreferences.customModels),route=textExecutionRoute(model,modelPreferences.customModels);
+   const bytes=descriptor.file?.bytes??descriptor.files?.reduce((sum:number,file:any)=>sum+(Number.isSafeInteger(file?.bytes)?file.bytes:0),0);
+   let activeTestController:AbortController|null=null;
+   return executeDeviceModelTest({
+    model,mode:testMode,runStartedAt,customModel:modelPreferences.customModels.some(item=>item.id===model),filesPresentAtStart:!!bonsai.assets[model]?.filesPresent,loadedAtStart:bonsai.loaded===model,
+    decisionLoaded:!!decision.loaded,busy:bonsai.busy||sending||!!assetAction||decision.busy||speech.busy||ocr.busy||vision.busy,downloads,online:navigator.onLine,
+    role:selectedTextRuntimeRole(model),descriptor:{contextTokens:descriptor.contextTokens,...(Number.isSafeInteger(bytes)&&bytes>0?{bytes}:{})},
+    identity:{revision:identity?.revision??'custom',runtimeRevision:identity?.runtimeRevision??'unknown',engine:route?.engine,quantization:textExecutionQuantization(model,modelPreferences.customModels)},baseReport,
+    runtime:{
+     runExclusive:run=>assetGate.current.run(run),prepare:(id,force)=>bonsai.prepare(id,force),verify:id=>bonsai.verify(id),
+     refreshStatus:async id=>!!(await bonsai.refreshStatus())?.[id]?.filesPresent,
+     ensureProductRuntime:(role,force,progress,result,signal)=>ensureProductRuntime(role,force,progress,result,signal),
+     load:(id,contextTokens)=>bonsai.load(id,contextTokens?{testContextTokens:contextTokens}:undefined),unload:()=>bonsai.unload(),
+     count:(messages,format)=>bonsai.count(messages,format),generate:(messages,maxTokens,format,onFirstText)=>bonsai.generate(messages,maxTokens,format,onFirstText),
+    },
+    collectReport:collectDeviceReport,
+    saveReport:async report=>{const text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);},
+    setStage:setDeviceTestStage,setAssetAction,setContextTokens:setDeviceTestContextTokens,setDiagnosticBuild,
+    toast,onStart:(controller,stage)=>{activeTestController=controller;if(deviceTestStartedAt.current===null){deviceTestStartedAt.current=Date.now();setDeviceTestElapsedMs(0);}deviceModelTestAbort.current=controller;setDeviceModelTesting(true);setDeviceTestStage(stage);},
+    onFinish:()=>{if(deviceModelTestAbort.current===activeTestController)deviceModelTestAbort.current=null;setDeviceModelTesting(false);setDeviceTestStage('');setDeviceTestContextTokens(undefined);},
+   });
+  } function stopDeviceModelTest(){deviceModelTestAbort.current?.abort();bonsai.stop();}
  async function copyDeviceTestReport(){if(!deviceTestReport)return;let reportText=deviceTestReport;if(deviceTestRunning||deviceModelTesting){try{const report=JSON.parse(deviceTestReport);const stage=deviceTestStage.replace(/[\r\n\u0000-\u001f]/g,' ').slice(0,120)||'Model test running';report.scope.push(`Snapshot copied while the test was still running. Current stage: ${stage}. Elapsed time is for the whole test so far, not the model-load duration: ${Math.max(0,Math.floor(deviceTestElapsedMs/1000))} seconds.`);report.manualSteps=['This is an in-progress snapshot; it does not claim model loading or generation completed.','Stop the test to save its final stage and elapsed measurements.'];reportText=formatDeviceDiagnosticReport(report);}catch{/* Keep the previously saved baseline if snapshot annotation fails. */}}const handoff=formatDiagnosticHandoff(reportText),result=await copyDiagnosticReport(handoff,navigator.clipboard,document);if(result==='copied'){toast(deviceTestRunning||deviceModelTesting?'Current diagnostic copied':'Codex handoff copied');return;}toast(revealAndSelectDiagnosticReport(document,window,handoff)?'Handoff selected · Copy':'Could not select report');}
  function finishInterruptedDeviceTest(marker:OfflineRestartMarker){
   try{const saved=readSavedDeviceTestReport(localStorage);if(!saved)throw Error('Baseline report unavailable');const report=completeInterruptedOfflineRestartReport(JSON.parse(saved),marker),text=formatDeviceDiagnosticReport(report);writeSavedDeviceTestReport(localStorage,text);setDeviceTestReport(text);clearOfflineRestartMarker(localStorage);setOfflineRestartMarker(null);toast('Device test interrupted · not repeated');}
