@@ -476,6 +476,33 @@ test('an interrupted one-run return is reported once without automatically repea
  expect(await page.evaluate(()=>localStorage.getItem('babelshelf.device-test.offline-restart.v1'))).toBeNull();
 });
 
+test('a legacy saved report cannot complete an interrupted restart and remains available',async({page})=>{
+ const legacy={schema:1,createdAt:'2026-10-21T00:00:00.000Z',checks:[{legacy:true}]};
+ await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
+ await openApp(page);
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings'}).click();
+ await openSettingsItem(page,'Developer');
+ await page.getByRole('button',{name:'Run tests'}).click();
+ await expect(page.getByText('Checks saved · model test after restart',{exact:true})).toBeVisible({timeout:30_000});
+ await page.evaluate(legacy=>{
+  const key='babelshelf.device-test.offline-restart.v1',marker=JSON.parse(localStorage.getItem(key)??'null');
+  localStorage.setItem('babelshelf.device-test.report.v1',JSON.stringify(legacy));
+  localStorage.setItem(key,JSON.stringify({...marker,returnAttempted:true}));
+ },legacy);
+ await page.reload();
+ await expect(page.getByRole('status').filter({hasText:'Device test interrupted · start a new check when ready'})).toBeVisible({timeout:30_000});
+ expect(await page.evaluate(()=>localStorage.getItem('babelshelf.device-test.offline-restart.v1'))).toBeNull();
+ expect(await page.evaluate(()=>localStorage.getItem('babelshelf.device-test.report.v1'))).toBe(JSON.stringify(legacy),'the legacy report is retained as historical data');
+ await page.reload();
+ await expect(page.getByRole('button',{name:'Input',exact:true})).toBeVisible({timeout:30_000});
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings'}).click();
+ await openSettingsItem(page,'Developer');
+ await expect(page.locator('.diagnostic-report')).toContainText('"legacy": true');
+ expect(await page.evaluate(()=>localStorage.getItem('babelshelf.device-test.offline-restart.v1'))).toBe(null,'a legacy baseline cannot trigger a repeated completion attempt');
+});
+
 test('one Run binds the selected model before the installed-app restart without another checkbox',async({page})=>{
  await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
  await openApp(page);await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings'}).click();await openSettingsItem(page,'Developer');
