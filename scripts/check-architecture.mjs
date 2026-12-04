@@ -3,34 +3,22 @@ import path from 'node:path';
 
 const sourceRoot=path.resolve('design/prototype/src');
 const testRoot=path.resolve('design/prototype/tests');
-const extensions=['.ts','.tsx','.js','.jsx'];
+const extensions=['.ts','.tsx','.js','.jsx','.mjs'];
 const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
 const files=[];
-async function collect(directory){
+const testFiles=[];
+async function collect(directory,destination){
  for(const entry of await fs.readdir(directory,{withFileTypes:true})){
   const file=path.join(directory,entry.name);
-  if(entry.isDirectory())await collect(file);
-  else if(extensions.some(extension=>file.endsWith(extension)))files.push(file);
+  if(entry.isDirectory())await collect(file,destination);
+  else if(extensions.some(extension=>file.endsWith(extension)))destination.push(file);
  }
 }
-await collect(sourceRoot);
-async function assertTaskTypesUseCanonicalContract(directory){
- for(const entry of await fs.readdir(directory,{withFileTypes:true})){
-  const file=path.join(directory,entry.name);
-  if(entry.isDirectory()){await assertTaskTypesUseCanonicalContract(file);continue;}
-  if(!/\.(?:ts|tsx|js|jsx)$/.test(file))continue;
-  const source=await fs.readFile(file,'utf8');
-  for(const match of source.matchAll(/\bimport\s+(?:type\s+)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)){
-   const moduleName=path.basename(match[2]);
-   if(!['task-records','schedule-time'].some(owner=>moduleName===owner||moduleName===`${owner}.ts`))continue;
-   const misplaced=match[1].split(',').map(specifier=>specifier.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0].trim()).find(name=>['Task','ScheduleRule','NoticeData'].includes(name));
-   if(misplaced)throw Error(`${misplaced} test imports must use task-record-contract.ts: ${path.relative(testRoot,file)}`);
-  }
- }
-}
-await assertTaskTypesUseCanonicalContract(testRoot);
+await collect(sourceRoot,files);
+await collect(testRoot,testFiles);
 const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]])),staticGraph=new Map(files.map(file=>[file,[]]));
 const sourceByFile=new Map(await Promise.all(files.map(async file=>[file,await fs.readFile(file,'utf8')])));
+const testSourceByFile=new Map(await Promise.all(testFiles.map(async file=>[file,await fs.readFile(file,'utf8')])));
 function resolveRelative(from,specifier){
  const base=path.resolve(path.dirname(from),specifier);
  return [base,...extensions.map(extension=>base+extension),...['index.ts','index.tsx'].map(file=>path.join(base,file))].find(candidate=>fileSet.has(candidate));
@@ -192,19 +180,28 @@ for(const [name,owner] of contractTypeOwners){
  for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\b(?:export\\s+)?(?:type\\s+${name}(?:<[^>]+>)?\\s*=|interface\\s+${name}(?:<[^>]+>)?\\s*\\{)`, 'g')))declarations.push({file,offset:match.index});}
  if(declarations.length!==1||declarations[0].file!==path.join(sourceRoot,owner))throw Error(`${name} must have one declaration in ${owner}`);
 }
-for(const file of files){
- const source=sourceByFile.get(file);
+const contractConsumers=[...files,...testFiles];
+for(const file of contractConsumers){
+ const source=sourceByFile.get(file)??testSourceByFile.get(file);
  for(const match of source.matchAll(/\b(?:import|export)\s+(?:type\s+)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)){
   const imported=match[1].split(',').map(value=>value.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0]);
   const misplaced=imported.filter(name=>contractTypeOwners.has(name)&&resolveRelative(file,match[2])!==path.join(sourceRoot,contractTypeOwners.get(name)));
   if(misplaced.length)throw Error(`Contract types must be imported directly from their owner: ${path.relative(sourceRoot,file)} (${misplaced.join(', ')})`);
    if(imported.includes('saveReviewedMedia')&&resolveRelative(file,match[2])!==path.join(sourceRoot,'reviewed-media-save.ts'))throw Error(`saveReviewedMedia must be imported directly from reviewed-media-save.ts: ${path.relative(sourceRoot,file)}`);
  }
+ for(const match of source.matchAll(/\bimport\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]/g)){
+  const namespace=match[1],specifier=match[2],importedFrom=resolveRelative(file,specifier);
+  const misplaced=[...contractTypeOwners].find(([name,owner])=>importedFrom!==path.join(sourceRoot,owner)&&new RegExp(`\\b${namespace}\\.${name}\\b`).test(source));
+  if(misplaced)throw Error(`Contract types must be imported directly from their owner: ${path.relative(sourceRoot,file)} (${misplaced[0]})`);
+ }
  for(const match of source.matchAll(/\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)\s*\.([A-Z][\w$]*)/g)){
   const owner=contractTypeOwners.get(match[2]);
   if(owner&&resolveRelative(file,match[1])!==path.join(sourceRoot,owner))throw Error(`Contract types must be referenced directly from their owner: ${path.relative(sourceRoot,file)} (${match[2]})`);
  }
  if(path.basename(file)!=='preference-records.ts'&&/\bPreferences\[['"](?:models|harness|appearance|connection)['"]\]/.test(source))throw Error(`Preference consumers must use their leaf contract instead of reaching through Preferences: ${path.relative(sourceRoot,file)}`);
+}
+for(const file of files){
+ const source=sourceByFile.get(file);
  if(['preference-records.ts','active-tool-registry.ts','builtin-tool-preferences.ts','harness-profile-review.ts'].includes(path.basename(file))&&graph.get(file)?.includes(path.join(sourceRoot,'agent-loop.ts')))throw Error(`Configuration and preference modules must not depend on the agent-loop execution module: ${path.relative(sourceRoot,file)}`);
 }
  for(const file of files)if(/\bexport\s+(?:async\s+)?function\s+saveReviewedTranscript\s*\(/.test(sourceByFile.get(file)))throw Error(`Obsolete Transcript save workflow remains in ${path.relative(sourceRoot,file)}`);
@@ -247,4 +244,4 @@ if(reachable.has(backup))throw Error('KnowledgeStore static dependency graph mus
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
-console.log(`Architecture contracts / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${edgeCount-importTypeEdges-dynamicImportEdges} static imports · ${importTypeEdges} inline type-import edges · ${dynamicImportEdges} literal dynamic imports · 0 cycles`);
+console.log(`Architecture contracts / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${testFiles.length} test sources checked for contract ownership · ${edgeCount-importTypeEdges-dynamicImportEdges} static imports · ${importTypeEdges} inline type-import edges · ${dynamicImportEdges} literal dynamic imports · 0 cycles`);
