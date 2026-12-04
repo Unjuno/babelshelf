@@ -18,7 +18,14 @@ export function selectedDecisionFileGuidance(custom:boolean,selected=true):strin
   : 'Selected built-in D1 only · six pinned files including ONNX weights, config, tokenizer and license. This does not add a model.';
 }
 
-export function mediaReadingStatus(input:{pdfReady?:boolean;ocrSelected:boolean;ocrReady:boolean;visionSelected:boolean;visionReady:boolean;speechStatus:string}){
+export type MediaReadingStatus={
+ pdf:readonly [string,string];
+ image:readonly [string,string];
+ audio:readonly [string];
+ video:readonly [string,string,string];
+};
+
+export function mediaReadingStatus(input:{pdfReady?:boolean;ocrSelected:boolean;ocrReady:boolean;visionSelected:boolean;visionReady:boolean;speechStatus:string}):MediaReadingStatus{
  const state=(selected:boolean,ready:boolean)=>!selected?'model not selected':ready?'files verified':'not prepared';
  const speech=input.speechStatus==='Ready'?'files verified':input.speechStatus==='Speech model required'?'model not selected':input.speechStatus==='Speech model not prepared'?'not prepared':input.speechStatus;
  return {
