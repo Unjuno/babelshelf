@@ -14,8 +14,21 @@ async function collect(directory){
  }
 }
 await collect(sourceRoot);
-const taskCorrectionFixture=await fs.readFile(path.join(testRoot,'task-corrections-browser.ts'),'utf8');
-if(/\btype\s+Task\b[^}]*\}\s*from\s*['"][^'"]*task-records['"]/.test(taskCorrectionFixture))throw Error('Task test fixtures must import the canonical task-record-contract.ts owner, not task-records.ts');
+async function assertTaskTypesUseCanonicalContract(directory){
+ for(const entry of await fs.readdir(directory,{withFileTypes:true})){
+  const file=path.join(directory,entry.name);
+  if(entry.isDirectory()){await assertTaskTypesUseCanonicalContract(file);continue;}
+  if(!/\.(?:ts|tsx|js|jsx)$/.test(file))continue;
+  const source=await fs.readFile(file,'utf8');
+  for(const match of source.matchAll(/\bimport\s+(?:type\s+)?\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)){
+   const moduleName=path.basename(match[2]);
+   if(!['task-records','schedule-time'].some(owner=>moduleName===owner||moduleName===`${owner}.ts`))continue;
+   const misplaced=match[1].split(',').map(specifier=>specifier.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0].trim()).find(name=>['Task','ScheduleRule','NoticeData'].includes(name));
+   if(misplaced)throw Error(`${misplaced} test imports must use task-record-contract.ts: ${path.relative(testRoot,file)}`);
+  }
+ }
+}
+await assertTaskTypesUseCanonicalContract(testRoot);
 const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]])),staticGraph=new Map(files.map(file=>[file,[]]));
 const sourceByFile=new Map(await Promise.all(files.map(async file=>[file,await fs.readFile(file,'utf8')])));
 function resolveRelative(from,specifier){
