@@ -4,7 +4,7 @@ import path from 'node:path';
 const sourceRoot=path.resolve('design/prototype/src');
 const testRoot=path.resolve('design/prototype/tests');
 const extensions=['.ts','.tsx','.js','.jsx','.mjs'];
-const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
+const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','preparation-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
 const files=[];
 const testFiles=[];
 async function collect(directory,destination){
@@ -123,6 +123,7 @@ const contractTypeOwners=new Map([
  ['RustXngSearchErrorCode','rustxng-search-contract.ts'],
  ['DecisionBackend','decision-backend-contract.ts'],
  ['ModelRole','model-role-contract.ts'],
+ ['PreparationRole','preparation-role-contract.ts'],
  ['TextBackend','text-backend-contract.ts'],
  ['TextWorkerCommand','text-worker-protocol.ts'],
  ['TextWorkerRequest','text-worker-protocol.ts'],
