@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const sourceRoot=path.resolve('design/prototype/src');
+const testRoot=path.resolve('design/prototype/tests');
 const extensions=['.ts','.tsx','.js','.jsx'];
 const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
 const files=[];
@@ -13,6 +14,8 @@ async function collect(directory){
  }
 }
 await collect(sourceRoot);
+const taskCorrectionFixture=await fs.readFile(path.join(testRoot,'task-corrections-browser.ts'),'utf8');
+if(/\btype\s+Task\b[^}]*\}\s*from\s*['"][^'"]*task-records['"]/.test(taskCorrectionFixture))throw Error('Task test fixtures must import the canonical task-record-contract.ts owner, not task-records.ts');
 const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]])),staticGraph=new Map(files.map(file=>[file,[]]));
 const sourceByFile=new Map(await Promise.all(files.map(async file=>[file,await fs.readFile(file,'utf8')])));
 function resolveRelative(from,specifier){

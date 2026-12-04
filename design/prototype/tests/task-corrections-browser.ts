@@ -1,6 +1,7 @@
 import {KnowledgeStore} from '../src/knowledge-store';
 import {prepareCorrection} from '../src/note-corrections';
-import {parseTask,type Task} from '../src/task-records';
+import {parseTask} from '../src/task-records';
+import type {Task} from '../src/task-record-contract';
 import {stateHash} from '../src/backup-hash';
 const output=document.querySelector('#results')!;
 document.querySelector('#run')!.addEventListener('click',async()=>{
