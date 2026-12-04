@@ -4,3 +4,6 @@ export type StatePayload={schema:1|2;createdAt:string;notes:any[];settings?:Entr
 export type RestoreConflict={store:'notes'|'settings'|'runs';key:string;label:string};
 export type StateRestorePlan={conflicts:RestoreConflict[];added:{notes:number;settings:number;runs:number};writes:StateSnapshot|null};
 export type RestoreMode='strict'|'new-only';
+export type BackupNoteRecovery={noteId:string;path:string;before:string;after:string;beforeVersion:number;sourceVersion:number};
+export type BackupSettingsRecovery={group:string;noteId:string;before:string;after:string;beforeVersion:number;sourceVersion:number};
+export type BackupRestoreReview={schema:StatePayload['schema'];expected:string;conflicts:RestoreConflict[];added:StateRestorePlan['added'];newOnly:boolean;newOnlyError:string;settingsRecovery:BackupSettingsRecovery[];noteRecovery:BackupNoteRecovery[];total:{notes:number;settings:number;runs:number;originals:number}};

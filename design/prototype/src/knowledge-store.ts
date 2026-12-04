@@ -35,7 +35,7 @@ import type {Task} from './task-record-contract.ts';
 import type {RunCompletion} from './task-run-contract.ts';
 import {applyCorrection,undoCorrection,correctionProposalHash,type CorrectionProposal,type CorrectionReceipt} from './note-corrections.ts';
 import {stateHash} from './backup-hash.ts';
-import type {StateSnapshot,RestoreMode} from './backup-contract.ts';
+import type {StateSnapshot,RestoreMode,BackupRestoreReview} from './backup-contract.ts';
 import {originalNote,originalKey,readOriginal,validateOriginalLinks,checkAttachmentBatch,type OriginalAsset} from './original-assets.ts';
 import type {OriginalRef} from './original-ref-contract.ts';
 import {transcriptNote,type Transcript} from './speech-transcript.ts';
@@ -713,11 +713,11 @@ export class KnowledgeStore {
  async snapshot():Promise<StateSnapshot>{return this.transaction(['notes','settings','runs'],'readonly',(tx,done)=>readSnapshot(tx,done));}
  async backup(){const {makeStateBackup}=await import('./backup-state.ts');return makeStateBackup(await this.snapshot());}
  async checkBackup(text:string){const {parseStateBackup}=await import('./backup-state.ts');return parseStateBackup(text);}
- async reviewBackup(text:string){const {planStateRestore}=await import('./backup-state.ts'),payload=await this.checkBackup(text),current=await this.snapshot(),plan=planStateRestore(current,payload);let newOnly=false,newOnlyError='';
+ async reviewBackup(text:string):Promise<BackupRestoreReview>{const {planStateRestore}=await import('./backup-state.ts'),payload=await this.checkBackup(text),current=await this.snapshot(),plan=planStateRestore(current,payload);let newOnly=false,newOnlyError='';
   if(payload.schema===2&&plan.conflicts.length&&Object.values(plan.added).some(n=>n>0)){try{newOnly=!!planStateRestore(current,payload,'new-only').writes;}catch{newOnlyError='New records conflict with current data';}}
   let settingsRecovery:{group:string;noteId:string;before:string;after:string;beforeVersion:number;sourceVersion:number}[]=[];
   try{settingsRecovery=planSettingsRestore(current,payload).changes.map(({source,...change})=>({...change,sourceVersion:latest(source).version}));}catch{/* Unsupported settings never enable the separate recovery action. */}
-  return {schema:payload.schema,expected:stateHash(current),conflicts:plan.conflicts,added:plan.added,newOnly,newOnlyError,settingsRecovery,noteRecovery:noteRestoreCandidates(current,payload).map(({source,...change})=>change),total:{notes:payload.notes.length,settings:payload.settings?.length??0,runs:payload.runs?.length??0,originals:payload.runs?.filter(r=>r.value?.type==='original-asset').length??0}};}
+  return {schema:payload.schema,expected:stateHash(current),conflicts:plan.conflicts,added:plan.added,newOnly,newOnlyError,settingsRecovery,noteRecovery:noteRestoreCandidates(current,payload).map(({noteId,path,before,after,beforeVersion,sourceVersion})=>({noteId,path,before,after,beforeVersion,sourceVersion})),total:{notes:payload.notes.length,settings:payload.settings?.length??0,runs:payload.runs?.length??0,originals:payload.runs?.filter(r=>r.value?.type==='original-asset').length??0}};}
  async noteRecoveryHistory(noteId:string){
   const tx=await this.startTransaction(['notes','runs'],'readonly');return new Promise<{id:string;appliedAt:string;source:any}[]>((resolve,reject)=>{
    const notes=tx.objectStore('notes').getAll(),q=tx.objectStore('runs').getAll(IDBKeyRange.bound('ui-v1-note-restore-','ui-v1-note-restore-\uffff'));let rows:{id:string;appliedAt:string;source:any}[]=[],error:unknown;
