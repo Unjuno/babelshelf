@@ -1,14 +1,13 @@
 // Typed application records stored as ordinary versioned Markdown notes.
 // @ts-expect-error Shared baseline core is JavaScript.
 import {createNote,reviseNote,latest,validateRefs,validateGroundingRefs,checkNotes} from '../../../dist/core.js';
-import {nextScheduleOccurrence,localDate,type ScheduleRule} from './schedule-time.ts';
+import {nextScheduleOccurrence,localDate} from './schedule-time.ts';
+import type {NoticeData,ScheduleRule,Task} from './task-record-contract.ts';
 import {validateScheduledCalculation} from './scheduled-calculation.ts';
 import {isSourceFreeConversationRequest} from './dialogue-planner.ts';
 import {isSchedulePromptEcho,schedulePromptBody} from './scheduled-prompt.ts';
 import type {RunAttemptReceipt,RunCompletion,RunData} from './task-run-contract.ts';
 
-export type Task=ScheduleRule&{timezone:string;enabled:boolean;notify:boolean;prompt:string};
-export type NoticeData={taskId:string;taskRevision:number;runId:string;runRevision?:number;attempt?:number;title:string;body:string;createdAt:string;read:boolean};
 const fields=['repeat','time','days','date','monthDay','interval','unit','timezone','enabled','notify','prompt'];
 const asDate=(value:string)=>{const date=new Date(value);if(!Number.isFinite(+date))throw Error('Invalid date');return date;};
 function exactKeys(value:any,keys:string[]){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join('|')!==[...keys].sort().join('|'))throw Error('Unknown or missing task fields');}

@@ -1,4 +1,4 @@
-export type ScheduleRule={repeat:string;time:string;days:number[];date:string;monthDay:number;interval:number;unit:string};
+import type {ScheduleRule} from './task-record-contract.ts';
 export const repeatOptions=[{value:'once',label:'Once'},{value:'daily',label:'Every day'},{value:'weekly',label:'Every week'},{value:'monthly',label:'Every month'},{value:'custom',label:'Custom'}];
 export function localDate(date=new Date()){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;}
 export function nextDefaultScheduleDate(now=new Date()){

@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {knowledge} from './useKnowledge';
 import type {NoteView} from './knowledge-contract';
-import {parseTask,taskRunView,noticeView,taskDefinition,type Task,type NoticeData} from './task-records';
+import {parseTask,taskRunView,noticeView,taskDefinition} from './task-records';
+import type {NoticeData,Task} from './task-record-contract.ts';
 import type {RunData,RunDiagnostic,ScheduledRunOutput} from './task-run-contract';
 import {createTaskCancellation} from './task-cancellation';
 export type TaskView=Task&{id:string;title:string;version:number;path:string;nextAt?:string|null;requiresReview?:boolean};

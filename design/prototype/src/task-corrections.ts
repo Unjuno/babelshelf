@@ -1,4 +1,5 @@
-import {parseTask,formatTask,type Task} from './task-records.ts';
+import {parseTask,formatTask} from './task-records.ts';
+import type {Task} from './task-record-contract.ts';
 import type {TextEngine} from './text-inference-contract.ts';
 import {proposalOutputTokens} from './proposal-budget.ts';
 // @ts-expect-error Shared baseline modules are JavaScript.
