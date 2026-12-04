@@ -13,7 +13,7 @@ import {ocrFiles} from './ocr-assets.ts';
 import {visionManifest} from './vision-assets.ts';
 import {semanticEmbeddingManifestFor,semanticEmbeddingAssetBytesFor} from './semantic-embedding-manifest.ts';
 import type {ConnectionPreferences} from './connection-preference-contract.ts';
-export type PreparationRole='text'|'speech'|'ocr'|'decision'|'vision'|'search';
+import type {PreparationRole} from './preparation-role-contract.ts';
 type Role=PreparationRole;
 /** Browser quota estimates are advisory; they are not a hard install gate. */
 export function preparationEstimateMayBeTooLarge(requiredBytes:number,availableBytes:number|null|undefined){
