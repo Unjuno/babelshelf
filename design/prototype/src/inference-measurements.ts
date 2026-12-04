@@ -14,7 +14,8 @@ export function recordGenerationMeasurements(usage:InferenceMeasurements,result:
   if(total!==undefined)usage[key]=total;
  }
 }
-/** Capture bounded inference measurements without retaining generated content. */
+/** Capture bounded inference measurements without retaining generated content.
+ * Observers receive a cumulative snapshot after each generation call. */
 export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>(runtime:T,usage:InferenceMeasurements,onInference?:(metrics:Readonly<InferenceMeasurements>)=>void):T{
  const notify=()=>{try{onInference?.({...usage});}catch{/* Measurement observers must never change inference results. */}};
  return new Proxy(runtime,{get(target,property){

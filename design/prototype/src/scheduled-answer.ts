@@ -3,7 +3,7 @@ import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 import type {TextRuntime} from './text-inference-contract.ts';
 import type {RunDiagnostic} from './task-run-contract.ts';
 import type {ReplyStyle} from './reply-style-contract.ts';
-import {addMeasurement,observeInference} from './inference-measurements.ts';
+import {observeInference} from './inference-measurements.ts';
 import {hasInternalImplementationLeak} from './agent-evidence.ts';
 import {explicitCalculationInput} from './explicit-calculation.ts';
 import {formatCalculation} from './calculation-action.ts';
@@ -24,14 +24,6 @@ export class ScheduleAnswerError extends Error{
 function rejectRecoveredScheduleAnswer<T extends {answer:string;recovery?:string;recoveryReason?:string;model?:RunDiagnostic['model']}>(result:T,inference?:InferenceMeasurements):T{
  if(result.recovery==='verbatim-source')throw new ScheduleAnswerError('Could not verify a schedule answer · edit the prompt and retry',{stage:'answer-validation',reason:result.recoveryReason??'verbatim-source-recovery',candidate:result.answer.slice(0,4000),model:result.model,...(inference?{inference}:{})});
  return result;
-}
-function mergeInference(total:InferenceMeasurements|undefined,next:Readonly<InferenceMeasurements>):InferenceMeasurements{
- if(!total)return {...next};
- total.measuredModelCalls=addMeasurement(total.measuredModelCalls,next.measuredModelCalls,true)??total.measuredModelCalls;
- for(const key of ['promptTokens','outputTokens','countMs','generationWallMs','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeCachedTokens'] as const){
-  const value=addMeasurement(total[key],next[key],key==='promptTokens'||key==='outputTokens'||key==='runtimeCachedTokens');if(value!==undefined)total[key]=value;
- }
- return total;
 }
 function scheduledProse(text:string,question:string){
  const raw=text.slice(0,4000);
@@ -93,7 +85,7 @@ export async function executeScheduledAnswer(dependencies:Dependencies,input:Req
  let inference:InferenceMeasurements|undefined,candidate='';
  const observeEngine=(runtime:TextRuntime):TextRuntime=>new Proxy(runtime,{get(target,property){if(property==='generate'){const generate=Reflect.get(target,property,target) as TextRuntime['generate'];return async(...args:Parameters<TextRuntime['generate']>)=>{const result=await generate.apply(target,args);if(typeof result.text==='string')candidate=result.text.slice(0,4000);return result;};}if(property==='pin'){const pin=Reflect.get(target,property,target) as TextRuntime['pin'];return typeof pin==='function'?()=>{const pinned=pin.call(target);return pinned?observeEngine(pinned):pinned;}:undefined;}return Reflect.get(target,property,target);}});
  const observedEngine=observeEngine(engine);
- const answer=(request:Parameters<typeof groundedAnswer>[1])=>groundedAnswer({store:dependencies.store,engine:observedEngine},{...request,onInference:metrics=>{inference=mergeInference(inference,metrics);}}).catch(error=>{
+ const answer=(request:Parameters<typeof groundedAnswer>[1])=>groundedAnswer({store:dependencies.store,engine:observedEngine},{...request,onInference:metrics=>{inference={...metrics};}}).catch(error=>{
   const message=(error as Error).message,sourceLeak=['InternalSourceLabelLeakError','InternalImplementationLeakError'].includes((error as Error).name)||message==='Invalid answer or sources'||message==='Citation mismatch';
   throw new ScheduleAnswerError(message,{stage:sourceLeak?'answer-validation':'generation',reason:message,...(candidate?{candidate}:{}),model:{id:model,revision:engine.manifest.models.find(item=>item.id===model)?.revision,runtime:engine.manifest.runtime.revision},...(inference?{inference}:{})});
  });
