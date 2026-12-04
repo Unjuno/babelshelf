@@ -1,4 +1,5 @@
-import {validateTask,type Task} from './task-records.ts';
+import {validateTask} from './task-records.ts';
+import type {Task} from './task-record-contract.ts';
 import {localDate,nextScheduleOccurrence} from './schedule-time.ts';
 import {historyPayload} from './conversation.ts';
 import type {TextEngine} from './text-inference-contract.ts';

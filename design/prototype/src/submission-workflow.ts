@@ -59,7 +59,7 @@ import type {AutomaticReadingAdapterPorts} from './automatic-reading-adapters.ts
 import type {ProcessingTool} from './processing-history.ts';
 import type {ProductRuntimeRole} from './product-runtime-assets.ts';
 import {resolveCorrectionTarget,type CorrectionProposal} from './note-corrections.ts';
-import type {Task} from './task-records.ts';
+import type {Task} from './task-record-contract.ts';
 import type {OriginalAsset} from './original-assets.ts';
 import type {OriginalRef} from './original-ref-contract.ts';
 import type {ReviewedText} from './input-readings.ts';

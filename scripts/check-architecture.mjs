@@ -3,7 +3,7 @@ import path from 'node:path';
 
 const sourceRoot=path.resolve('design/prototype/src');
 const extensions=['.ts','.tsx','.js','.jsx'];
-const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
+const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
 const files=[];
 async function collect(directory){
  for(const entry of await fs.readdir(directory,{withFileTypes:true})){
@@ -64,6 +64,9 @@ for(const file of files){
  }
 }
 const contractTypeOwners=new Map([
+ ['ScheduleRule','task-record-contract.ts'],
+ ['Task','task-record-contract.ts'],
+ ['NoticeData','task-record-contract.ts'],
  ['RecoveryBatch','memory-trash-contract.ts'],
  ['RecoveryAction','memory-trash-contract.ts'],
  ['PurgeMemoryOptions','memory-trash-contract.ts'],
