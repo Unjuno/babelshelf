@@ -175,6 +175,24 @@ test('Connection separates cached app readiness from Home Screen launch mode',as
  await expect(page.getByRole('heading',{name:'Models',exact:true})).toBeVisible();
 });
 
+test('Connection endpoint draft saves to local settings and survives reload',async({page})=>{
+ const endpoint='https://search.example/api';
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Connection',exact:true}).click();
+ const address=page.getByRole('textbox',{name:'RustXNG search address',exact:true});
+ await address.fill(endpoint);
+ await page.getByRole('button',{name:'Save address',exact:true}).click();
+ await expect(page.locator('.preview-toast')).toContainText('RustXNG address saved');
+ await expect(page.getByRole('button',{name:'Save address',exact:true})).toBeDisabled();
+ await page.reload();
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Connection',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'RustXNG search address',exact:true})).toHaveValue(endpoint);
+});
+
 test('pinned LFM3 context window is selectable and persists without loading model weights',async({page})=>{
  await page.goto('/');
  await page.getByRole('button',{name:'Input',exact:true}).click();
