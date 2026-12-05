@@ -12,7 +12,7 @@ test('all new notes start at revision one and copy source lineage without aliasi
 
 test('a reviewed generated note cannot be saved against a changed source',async()=>{
  const {createNote,reviseNote}=await import('../../../dist/core.js');
- const {applyKnowledgeChanges,projectNote}=await import('../src/knowledge-store.ts');
+ const {applyKnowledgeChanges}=await import('../src/knowledge-mutations.ts'),{projectNote}=await import('../src/knowledge-view.ts');
  const source=createNote({path:'Inbox/source.md',body:'Original fact'});
  const ref={noteId:source.id,revision:1,start:0,end:13,quote:'Original fact'};
  const generated=createNewNoteView({id:'generated',path:'Inbox/result.md',body:'Answer',kind:'generated',sources:[ref]});

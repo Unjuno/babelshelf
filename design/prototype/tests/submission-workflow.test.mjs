@@ -12,7 +12,8 @@ import {emptyDialogue,completeTurn,validateDialogue} from '../src/conversation.t
 import {createNote,reviseNote,searchNotes} from '../../../dist/core.js';
 import {definition as searchDefinition,run as searchRun} from '../src/tools/memory.search/tool.ts';
 import {definition as readDefinition,run as readRun} from '../src/tools/memory.read/tool.ts';
-import {KnowledgeStore,projectNote} from '../src/knowledge-store.ts';
+import {KnowledgeStore} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 import {createLfmTextRuntime} from '../src/lfm-text-runtime.ts';
 import * as clock from '../src/tools/time.now/tool.ts';
 import * as sourceTool from '../src/tools/memory.sources/tool.ts';

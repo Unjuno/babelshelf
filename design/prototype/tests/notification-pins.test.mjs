@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {createNote,latest,reviseNote} from '../../../dist/core.js';
 import {formatTask,taskDefinition,claimTaskRun,finishTaskRun,taskNotice,noticeView,noticeBody,validateNoticeLinks} from '../src/task-records.ts';
 import {executionAtRevision} from '../src/execution-selection.ts';
-import {projectNote} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 const zone=Intl.DateTimeFormat().resolvedOptions().timeZone,now=new Date('2026-10-18T01:00:00Z');
 function fixture(){const task={repeat:'once',time:'09:00',days:[1],date:'2026-10-18',monthDay:1,interval:1,unit:'days',timezone:zone,enabled:false,notify:true,prompt:'Original scheduled prompt'};const n={...createNote({path:'Schedule/test.md',body:formatTask(task)}),ui:{recordType:'schedule'},taskCursor:{definition:taskDefinition(task),nextAt:now.toISOString()}};return {task,n};}
 test('notification uses claimed task revision and pins the exact failed attempt',()=>{const {task,n}=fixture(),claim=claimTaskRun([n],n.id,'owner',now,{manual:true}),failed=finishTaskRun([n,claim.run],claim.run.id,'owner',{status:'failed',error:'Not prepared'},now),changed=reviseNote(n,{body:formatTask({...task,prompt:'Different prompt',notify:true})},1),notice=noticeView(taskNotice(changed,failed.run));assert.match(notice.title,/Original scheduled prompt/);assert.equal(notice.runRevision,2);assert.equal(notice.attempt,1);assert.equal(notice.body,'Not prepared');});

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createNote,reviseNote,withdrawNote,latest} from '../../../dist/core.js';
-import {projectNote,applyKnowledgeChanges,planFolderRename,planMemoryRecovery} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
+import {applyKnowledgeChanges, planFolderRename, planMemoryRecovery} from '../src/knowledge-mutations.ts';
 import {initialPreferenceNotes} from '../src/preference-records.ts';
 import {readFile} from 'node:fs/promises';
 import {stripTypeScriptTypes} from 'node:module';

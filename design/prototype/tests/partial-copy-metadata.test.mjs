@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyDialogue,appendTurn} from '../src/conversation.ts';
 import {makeAnswerCopyReview,reviewedDialogueCopy,validateDialogueCopyRecord} from '../src/dialogue-copy.ts';
-import {applyKnowledgeChanges,projectNote} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
+import {applyKnowledgeChanges} from '../src/knowledge-mutations.ts';
 import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';
 import {exportMarkdownRevision} from '../src/markdown-export.ts';
 

@@ -18,7 +18,7 @@ import * as pagedSearch from '../src/tools/memory.search/tool.ts';
 import {searchStoredPageChecked} from '../src/file-discovery.ts';
 import {createNote,reviseNote} from '../../../dist/core.js';
 import * as sourceTool from '../src/tools/memory.sources/tool.ts';
-import {projectNote} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 import {agentToolInfoFromCalls} from '../src/agent-evidence.ts';
 
 test('native planner protocol failure is recorded and retried once without executing malformed output',async()=>{

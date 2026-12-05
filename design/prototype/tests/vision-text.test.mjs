@@ -4,7 +4,7 @@ import {prepareOriginal,originalNote,originalKey} from '../src/original-assets.t
 import {visionManifest} from '../src/vision-assets.ts';
 import {makeVisionText,visionTextNote,validateVisionLinks} from '../src/vision-text.ts';
 import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';
-import {projectNote} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 
 const fixture=async()=>{const asset=await prepareOriginal(new File([new Uint8Array([137,80,78,71,1])],'field-note.png',{type:'image/png'}),'vision-source'),value=makeVisionText(asset,{model:visionManifest.id,revision:visionManifest.revision,runtime:visionManifest.runtime,prompt:'What is shown?',text:'A red marker beside a handwritten Japanese note.',width:1200,height:800}),note=visionTextNote('vision-note',asset,value);return {asset,value,note};};
 

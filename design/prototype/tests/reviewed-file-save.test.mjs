@@ -51,7 +51,7 @@ test('dialogue capture can correct a model-selected speaker without regenerating
 test('dialogue copy creation validates its original in the commit input, preserves metadata and exports it',async()=>{
  const {makeDialogueCopyReview,reviewedDialogueCopy}=await import('../src/dialogue-copy.ts');
  const {emptyDialogue,appendTurn}=await import('../src/conversation.ts');
- const {applyKnowledgeChanges,projectNote}=await import('../src/knowledge-store.ts');
+ const {applyKnowledgeChanges}=await import('../src/knowledge-mutations.ts'),{projectNote}=await import('../src/knowledge-view.ts');
  const {exportMarkdownRevision}=await import('../src/markdown-export.ts');
  const state=appendTurn(emptyDialogue(),{id:'first',user:'Original question',answer:'Original answer'});
  const data=reviewedDialogueCopy(state,makeDialogueCopyReview(state,{target:'history',historyIndex:0,historyPart:'assistant'}),'Original answer');
@@ -68,7 +68,7 @@ test('dialogue copy creation validates its original in the commit input, preserv
 test('copy metadata survives a full local backup and refuses a forged original-copy label',async()=>{
  const {makeAnswerCopyReview,reviewedDialogueCopy}=await import('../src/dialogue-copy.ts');
  const {emptyDialogue,appendTurn}=await import('../src/conversation.ts');
- const {applyKnowledgeChanges}=await import('../src/knowledge-store.ts');
+ const {applyKnowledgeChanges}=await import('../src/knowledge-mutations.ts');
  const {makeStateBackup,parseStateBackup}=await import('../src/backup-state.ts'),{stateHash}=await import('../src/backup-hash.ts');
  const state=appendTurn(emptyDialogue(),{id:'first',user:'Question',answer:'Original answer'});
  assert.throws(()=>makeAnswerCopyReview(state,'first','Old rendered answer'),/source changed/i);
@@ -84,7 +84,7 @@ test('copy metadata survives a full local backup and refuses a forged original-c
 test('assistant-copy citations retain exact source revisions and refuse changed dialogue refs or withdrawn evidence',async()=>{
  const {makeAnswerCopyReview,reviewedDialogueCopy}=await import('../src/dialogue-copy.ts');
  const {emptyDialogue,appendTurn}=await import('../src/conversation.ts');
- const {applyKnowledgeChanges}=await import('../src/knowledge-store.ts');
+ const {applyKnowledgeChanges}=await import('../src/knowledge-mutations.ts');
  const {createNote,withdrawNote}=await import('../../../dist/core.js');
  const source=createNote({path:'Notes/source.md',body:'Exact evidence'}),ref={noteId:source.id,revision:1,start:0,end:14,quote:'Exact evidence'};
  const state=appendTurn(emptyDialogue(),{id:'answer',user:'Question',answer:'Answer from evidence',refs:[ref]}),review=makeAnswerCopyReview(state,'answer','Answer from evidence'),data=reviewedDialogueCopy(state,review,review.source.quote);
