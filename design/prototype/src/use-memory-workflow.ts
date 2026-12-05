@@ -4,7 +4,7 @@ import type {NoteView} from './knowledge-contract.ts';
 import type {MetadataWriter} from './metadata-writer.ts';
 import type {MemoryRecoveryResult,PurgeMemoryOptions,PurgeMemoryResult,RecoveryAction,RecoveryBatch,TrashPurgeSummary} from './memory-trash-contract.ts';
 
-type MemoryRecoveryPorts={
+type MemoryWorkflowPorts={
  metadataReady:boolean;
  storagePending:boolean;
  notes:NoteView[];
@@ -15,6 +15,8 @@ type MemoryRecoveryPorts={
  recover:(action:RecoveryAction,folders:string[]|undefined,trash:RecoveryBatch[]|undefined)=>Promise<MemoryRecoveryResult>;
  purge:(batches:RecoveryBatch[],trash:RecoveryBatch[]|undefined,options:PurgeMemoryOptions)=>Promise<PurgeMemoryResult>;
  rename:(from:string,name:string,notes:NoteView[],folders:string[]|undefined)=>Promise<{folders:string[];from:string;to:string}>;
+ saveFolder:(commit:()=>Promise<{path:string;next:string[]}>)=>Promise<{note:{path:string;next:string[]}}|undefined>;
+ createFolder:(path:string,folders:string[]|undefined)=>Promise<{path:string;folders:string[]}>;
  setFolders:(folders:string[])=>void;
  setTrash:(trash:RecoveryBatch[])=>void;
  applyDialogue:(dialogue:Dialogue)=>void;
@@ -27,8 +29,8 @@ function visibleRecoveryBatches(saved:RecoveryBatch[],current:RecoveryBatch[],pr
  return [...saved,...current.filter(batch=>batch.id.startsWith('recovered-')&&preserve(batch)&&!saved.some(real=>real.notes.some(note=>batch.notes.some(old=>old.id===note.id))))];
 }
 
-/** Owns Memory recovery/purge exclusion, write ordering, committed-state projection and refresh errors. */
-export function useMemoryRecoveryWorkflow(ports:MemoryRecoveryPorts){
+/** Owns serialized Memory mutations and their committed metadata projections. */
+export function useMemoryWorkflow(ports:MemoryWorkflowPorts){
  const lock=useRef(false),[busy,setBusy]=useState(false),[renaming,setRenaming]=useState(false);
 
  async function recover(action:RecoveryAction){
@@ -71,5 +73,18 @@ export function useMemoryRecoveryWorkflow(ports:MemoryRecoveryPorts){
   finally{lock.current=false;setBusy(false);setRenaming(false);}
  }
 
- return {busy,renaming,isBusy:()=>lock.current,recover,purge,renameFolder};
+ async function createFolder(path:string){
+  if(lock.current)return false;
+  lock.current=true;setBusy(true);
+  try{
+   const saved=await ports.saveFolder(async()=>{
+    await ports.settleWrites();const expected=await ports.folderWriter.committed();
+    const result=await ports.createFolder(path,expected);
+    ports.folderWriter.hydrate(result.folders,result.folders);return {path:result.path,next:result.folders};
+   });
+   if(!saved)return false;ports.setFolders(saved.note.next);return saved.note.path;
+  }finally{lock.current=false;setBusy(false);}
+ }
+
+ return {busy,renaming,isBusy:()=>lock.current,recover,purge,renameFolder,createFolder};
 }
