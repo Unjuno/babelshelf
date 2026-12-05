@@ -9,12 +9,12 @@ type MemoryRecoveryPorts={
  storagePending:boolean;
  notes:NoteView[];
  trash:RecoveryBatch[];
- folderRenameBusy:()=>boolean;
  settleWrites:()=>Promise<void>;
  folderWriter:Pick<MetadataWriter<string[]>,'committed'|'hydrate'>;
  trashWriter:Pick<MetadataWriter<RecoveryBatch[]>,'committed'|'hydrate'>;
  recover:(action:RecoveryAction,folders:string[]|undefined,trash:RecoveryBatch[]|undefined)=>Promise<MemoryRecoveryResult>;
  purge:(batches:RecoveryBatch[],trash:RecoveryBatch[]|undefined,options:PurgeMemoryOptions)=>Promise<PurgeMemoryResult>;
+ rename:(from:string,name:string,notes:NoteView[],folders:string[]|undefined)=>Promise<{folders:string[];from:string;to:string}>;
  setFolders:(folders:string[])=>void;
  setTrash:(trash:RecoveryBatch[])=>void;
  applyDialogue:(dialogue:Dialogue)=>void;
@@ -29,10 +29,10 @@ function visibleRecoveryBatches(saved:RecoveryBatch[],current:RecoveryBatch[],pr
 
 /** Owns Memory recovery/purge exclusion, write ordering, committed-state projection and refresh errors. */
 export function useMemoryRecoveryWorkflow(ports:MemoryRecoveryPorts){
- const lock=useRef(false),[busy,setBusy]=useState(false);
+ const lock=useRef(false),[busy,setBusy]=useState(false),[renaming,setRenaming]=useState(false);
 
  async function recover(action:RecoveryAction){
-  if(lock.current||ports.folderRenameBusy())return false;
+  if(lock.current)return false;
   lock.current=true;setBusy(true);ports.clearError();let committed=false;
   try{
    await ports.settleWrites();
@@ -60,5 +60,16 @@ export function useMemoryRecoveryWorkflow(ports:MemoryRecoveryPorts){
   finally{lock.current=false;setBusy(false);}
  }
 
- return {busy,isBusy:()=>lock.current,recover,purge};
+ async function renameFolder(from:string,name:string,notes:NoteView[]){
+  if(lock.current)return false;
+  lock.current=true;setBusy(true);setRenaming(true);ports.clearError();let committed=false;
+  try{
+   await ports.settleWrites();const expected=await ports.folderWriter.committed();
+   const result=await ports.rename(from,name,notes,expected);committed=true;
+   ports.folderWriter.hydrate(result.folders,result.folders);ports.setFolders(result.folders);await ports.refresh();return result;
+  }catch(error){ports.showError(committed?'Renamed · reopen app to refresh':(error as Error).message);return false;}
+  finally{lock.current=false;setBusy(false);setRenaming(false);}
+ }
+
+ return {busy,renaming,isBusy:()=>lock.current,recover,purge,renameFolder};
 }
