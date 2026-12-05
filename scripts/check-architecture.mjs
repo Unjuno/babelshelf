@@ -335,6 +335,12 @@ const createFolderStoreBindings=[...prototypeSource.matchAll(/knowledge\.createF
 if(createFolderStoreBindings.length!==1||!prototypeSource.includes('createFolder:(path,expected)=>knowledge.createFolder(path,expected)'))throw Error('Prototype may only bind the canonical folder creation store operation as a Memory workflow port');
 const memoryWorkflowSource=sourceByFile.get(memoryWorkflow);
 for(const marker of ['const lock=useRef(false)','[busy,setBusy]=useState(false)','ports.settleWrites()','ports.folderWriter.committed()','ports.trashWriter.committed()','ports.recover(action,folders,trash)','ports.purge(batches,expected,options)','ports.rename(from,name,notes,expected)','ports.createFolder(path,expected)','ports.saveFolder(async()=>','ports.refresh()'])if(!memoryWorkflowSource.includes(marker))throw Error(`Memory workflow owner is missing lifecycle behavior: ${marker}`);
+const localFontWorkflow=path.join(sourceRoot,'use-local-font-workflow.ts'),localFontWorkflowOwners=[];
+for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+function\s+useLocalFontWorkflow\s*\(/g))localFontWorkflowOwners.push(file);
+if(localFontWorkflowOwners.length!==1||localFontWorkflowOwners[0]!==localFontWorkflow)throw Error('Local font selection and file operations must have one workflow owner in use-local-font-workflow.ts');
+if(!prototypeSource.includes('useLocalFontWorkflow(')||prototypeSource.includes('localFontStore.')||prototypeSource.includes('applyLocalFont('))throw Error('Prototype must delegate local font storage and application lifecycle through use-local-font-workflow.ts');
+const localFontWorkflowSource=sourceByFile.get(localFontWorkflow);
+for(const marker of ['localFontStore.read(selected)','localFontStore.import(file)','localFontStore.remove(font)','applyLocalFont(selected, bytes)','flush()'])if(!localFontWorkflowSource.includes(marker))throw Error(`Local font workflow owner is missing its asset lifecycle: ${marker}`);
 const memoryRecoverStart=storeSource.indexOf('async recoverMemory('),memoryRecoverEnd=storeSource.indexOf('\n async ',memoryRecoverStart+1),memoryRecoverBody=storeSource.slice(memoryRecoverStart,memoryRecoverEnd<0?undefined:memoryRecoverEnd);
 if(!memoryRecoverBody.includes('this.startTransaction')||!memoryRecoverBody.includes('planMemoryRecovery(')||!memoryRecoverBody.includes('objectStore('))throw Error('KnowledgeStore.recoverMemory must retain CAS validation and atomic IndexedDB writes');
 const conversation=path.join(sourceRoot,'conversation.ts');

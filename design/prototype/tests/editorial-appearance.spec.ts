@@ -526,6 +526,22 @@ test('long dialogue initially shows recent turns and can reveal earlier turns wi
  await expect(page.locator('.sent-message')).toHaveCount(24);await expect(page.getByRole('button',{name:'Earlier messages · 7'})).toBeVisible();
 });
 
+test('local font import, selected-face application, reload and removal keep OPFS and appearance in sync',async({page})=>{
+ const fontBytes=await readFile(new URL('../node_modules/@fontsource/roboto/files/roboto-latin-400-normal.woff2',import.meta.url));
+ await page.goto('/');await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Appearance',exact:true}).click();
+ const chooserPromise=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Import font file',exact:true}).click();
+ const chooser=await chooserPromise;await chooser.setFiles({name:'QA Reader.woff2',mimeType:'font/woff2',buffer:fontBytes});
+ await expect(page.getByRole('button',{name:'QA Reader',exact:true})).toBeVisible();await expect(page.locator('.preview-toast')).toContainText('Font imported · saved on this device');
+ const fontHash=await page.locator('html').evaluate(async element=>{for(let attempt=0;attempt<50;attempt++){const match=element.style.getPropertyValue('--app-font-family').match(/babelshelf-([a-f0-9]{64})/);if(match)return match[1];await new Promise(resolve=>setTimeout(resolve,100));}return null;});expect(fontHash).toMatch(/^[a-f0-9]{64}$/);
+ await page.reload();await expect(page.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'QA Reader',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect.poll(()=>page.locator('html').evaluate(element=>element.style.getPropertyValue('--app-font-family'))).toContain(fontHash!);
+ await page.getByRole('button',{name:'Remove font QA Reader',exact:true}).click();await expect(page.getByRole('button',{name:'QA Reader',exact:true})).toHaveCount(0);await expect(page.locator('.preview-toast')).toContainText('Font removed');
+ await expect.poll(()=>page.locator('html').evaluate(element=>element.style.getPropertyValue('--app-font-family'))).toContain('Inter');
+ const storedFontFiles=await page.evaluate(async()=>{const root=await navigator.storage.getDirectory(),directory=await root.getDirectoryHandle('babelshelf-local-fonts-v1');const names:string[]=[];for await(const name of directory.keys())names.push(name);return names;});expect(storedFontFiles).not.toContain(fontHash!);
+ await page.reload();await expect(page.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'QA Reader',exact:true})).toHaveCount(0);
+});
+
 test('consecutive failed retries are compacted in the view while original attempt activity remains inspectable',async({page})=>{
  await page.goto('/');await expect(page.getByRole('textbox',{name:'Message'})).toBeVisible();
  await page.evaluate(async()=>{
