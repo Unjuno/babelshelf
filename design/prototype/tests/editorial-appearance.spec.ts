@@ -148,6 +148,19 @@ test('explicit user note capture saves the exact text as a new file without open
  expect(stored.revisions.at(-1).body).toBe('amber lantern');
 });
 
+test('pending generated-note drafts persist debounced edits across reload and resume',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'Input',exact:true}).waitFor();
+ await page.evaluate(async()=>{
+  const request=indexedDB.open('mlb-memory-v1');const db=await new Promise<IDBDatabase>((resolve,reject)=>{request.onerror=()=>reject(request.error);request.onsuccess=()=>resolve(request.result);});
+  const tx=db.transaction('settings','readwrite');tx.objectStore('settings').put({schema:1,type:'new-note-review',createdAt:'2026-12-06T00:00:00.000Z',turnId:'qa-pending-note-turn',note:{id:'qa-pending-note',path:'Inbox/QA-pending-note.md',body:'Initial saved note',kind:'generated',sources:[]}},'ui-v1-pending-note-review');
+  await new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);});db.close();
+ });
+ await page.reload();const resume=page.getByRole('button',{name:'Review note · QA-pending-note.md'});await expect(resume).toBeVisible();await resume.click();
+ const dialog=page.getByRole('dialog',{name:'New file'}),body=dialog.getByRole('textbox',{name:'New file content'});await expect(body).toHaveValue('Initial saved note');await body.fill('Edited and persisted note');
+ await expect.poll(()=>page.evaluate(()=>new Promise<string>((resolve,reject)=>{const request=indexedDB.open('mlb-memory-v1');request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,tx=db.transaction('settings','readonly'),get=tx.objectStore('settings').get('ui-v1-pending-note-review');get.onsuccess=()=>resolve(get.result.note.body);get.onerror=()=>reject(get.error);tx.oncomplete=()=>db.close();};}))).toBe('Edited and persisted note');
+ await page.reload();await expect(page.getByRole('button',{name:'Review note · QA-pending-note.md'})).toBeVisible();await page.getByRole('button',{name:'Review note · QA-pending-note.md'}).click();await expect(page.getByRole('dialog',{name:'New file'}).getByRole('textbox',{name:'New file content'})).toHaveValue('Edited and persisted note');
+});
+
 test('mixed readable and unsupported attachments are not presented as a complete answer',async({page})=>{
  await page.goto('/');const pending=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Add attachment'}).click();const chooser=await pending;
  await chooser.setFiles([{name:'qa-mixed.txt',mimeType:'text/plain',buffer:Buffer.from('The first code is QA-4912.')},{name:'qa-mixed.gif',mimeType:'image/gif',buffer:Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')}]);
