@@ -17,7 +17,7 @@ import type {ActivityRecord,TurnActivityPageResult} from './activity-contract.ts
 import {updateActivity,validateActivity} from './harness-activity.ts';
 import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
 import {pdfTextNote,type PdfText} from './pdf-text.ts';
-import type {RecoveryAction,RecoveryBatch,PurgeMemoryOptions,PurgeMemoryResult} from './memory-trash-contract.ts';
+import type {RecoveryAction,RecoveryBatch,MemoryRecoveryResult,PurgeMemoryOptions,PurgeMemoryResult} from './memory-trash-contract.ts';
 import {prepareInputSubmission,planInputSubmission,type ExpectedInputSettingsRevisions} from './input-commit-plan.ts';
 import {projectNote} from './knowledge-view.ts';
 import {applyKnowledgeChanges,planFolderRename,planMemoryRecovery} from './knowledge-mutations.ts';
@@ -308,7 +308,7 @@ export class KnowledgeStore {
    tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Folder rename failed'));
   });
  }
- async recoverMemory(action:RecoveryAction,expectedFolders:string[]|undefined,expectedTrash:RecoveryBatch[]|undefined){
+ async recoverMemory(action:RecoveryAction,expectedFolders:string[]|undefined,expectedTrash:RecoveryBatch[]|undefined):Promise<MemoryRecoveryResult>{
   ({action,expectedFolders,expectedTrash}=structuredClone({action,expectedFolders,expectedTrash}));
   const tx=await this.startTransaction(['notes','settings'],'readwrite');return new Promise<{folders:string[];trash:RecoveryBatch[]}>((resolve,reject)=>{
    const notes=tx.objectStore('notes'),settings=tx.objectStore('settings'),rows=notes.getAll(),folders=settings.get('ui-v1-folders'),trash=settings.get('ui-v1-trash');let pending=3,error:unknown,result:{folders:string[];trash:RecoveryBatch[]};

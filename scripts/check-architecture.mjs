@@ -88,6 +88,7 @@ const contractTypeOwners=new Map([
  ['ScheduleEditorPatch','schedule-editor-contract.ts'],
  ['RecoveryBatch','memory-trash-contract.ts'],
  ['RecoveryAction','memory-trash-contract.ts'],
+ ['MemoryRecoveryResult','memory-trash-contract.ts'],
  ['PurgeMemoryOptions','memory-trash-contract.ts'],
  ['PurgeRetentionReference','memory-trash-contract.ts'],
  ['PurgeMemoryResult','memory-trash-contract.ts'],
@@ -323,6 +324,15 @@ for(const pattern of [/\beditBase\s*=\s*useRef\s*\(/,/\bdirectSaveLock\s*=\s*use
 const fileEditorSource=sourceByFile.get(fileEditorHook);
 if(!fileEditorSource.includes('ops.flush()')||!fileEditorSource.includes('ops.commit(')||!fileEditorSource.includes('ops.refresh()'))throw Error('Memory file edit save owner must preserve flush → CAS commit → refresh ordering');
 if(!/memoryFileEdit\.save\([^]*?commit:file=>knowledge\.saveFileEdit\(/.test(prototypeSource))throw Error('Prototype must delegate Memory file persistence through the canonical edit save owner');
+const recoveryHook=path.join(sourceRoot,'use-memory-recovery.ts'),recoveryHookOwners=[];
+for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+function\s+useMemoryRecoveryWorkflow\s*\(/g))recoveryHookOwners.push(file);
+if(recoveryHookOwners.length!==1||recoveryHookOwners[0]!==recoveryHook)throw Error('Memory recovery and purge operation lifecycle must have one owner in use-memory-recovery.ts');
+if(!prototypeSource.includes('useMemoryRecoveryWorkflow(')||!prototypeSource.includes('memoryRecovery.recover(')||!prototypeSource.includes('memoryRecovery.purge'))throw Error('Prototype must delegate Memory recovery and permanent purge through use-memory-recovery.ts');
+for(const pattern of [/\brecoveryLock\s*=\s*useRef\s*\(/,/\[\s*recoverySaving\s*,\s*setRecoverySaving\s*\]\s*=\s*useState\s*\(/,/async\s+function\s+saveRecovery\s*\(/,/async\s+function\s+purgeTrash\s*\(/])if(pattern.test(prototypeSource))throw Error(`Prototype must not own Memory recovery/purge lifecycle: ${pattern}`);
+const recoveryHookSource=sourceByFile.get(recoveryHook);
+for(const marker of ['const lock=useRef(false)','[busy,setBusy]=useState(false)','ports.settleWrites()','ports.folderWriter.committed()','ports.trashWriter.committed()','ports.recover(action,folders,trash)','ports.purge(batches,expected,options)','ports.refresh()'])if(!recoveryHookSource.includes(marker))throw Error(`Memory recovery owner is missing lifecycle behavior: ${marker}`);
+const memoryRecoverStart=storeSource.indexOf('async recoverMemory('),memoryRecoverEnd=storeSource.indexOf('\n async ',memoryRecoverStart+1),memoryRecoverBody=storeSource.slice(memoryRecoverStart,memoryRecoverEnd<0?undefined:memoryRecoverEnd);
+if(!memoryRecoverBody.includes('this.startTransaction')||!memoryRecoverBody.includes('planMemoryRecovery(')||!memoryRecoverBody.includes('objectStore('))throw Error('KnowledgeStore.recoverMemory must retain CAS validation and atomic IndexedDB writes');
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
