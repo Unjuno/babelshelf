@@ -1,17 +1,6 @@
 import {KeyboardInput,KeyboardTextarea} from './mobile';
 import {CUSTOM_TOOL_CAPABILITIES,type CustomToolCapability} from './custom-tool-types';
-
-export type ToolPackageDraftView={
- id:string;
- title:string;
- instructions:string;
- inputSchema:string;
- code:string;
- capabilities:CustomToolCapability[];
- suggestedCapabilities:CustomToolCapability[];
- idea:string;
-};
-export type ToolPackageDraftFieldPatch=Partial<Pick<ToolPackageDraftView,'id'|'title'|'instructions'|'inputSchema'|'code'|'idea'>>;
+import type {ToolPackageDraftFieldPatch,ToolPackageDraftView} from './tool-package-authoring-contract.ts';
 
 export type ToolPackageDraftSheetProps={
  draft:ToolPackageDraftView;
