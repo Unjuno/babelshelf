@@ -18,3 +18,15 @@ test('video frame setup opens the matching Vision model controls',async({page})=
  await page.getByText('More image options',{exact:true}).click();
  await expect(page.getByRole('button',{name:'Add local LFM2-VL ONNX model',exact:true})).toBeVisible();
 });
+
+test('Image text settings preserve the unconfigured local-only model controls',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Image text',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Image text model',exact:true})).toContainText('Not configured');
+ await expect(page.getByRole('button',{name:'Image text language'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Prepare image text model',exact:true})).toBeDisabled();
+ await expect(page.getByText('Tesseract adapter only · custom OCR models unavailable',{exact:true})).toBeVisible();
+});
