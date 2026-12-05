@@ -2,19 +2,7 @@ import { Bell, CaretDown } from '@phosphor-icons/react';
 import {useEffect,useRef} from 'react';
 import { KeyboardInput, KeyboardTextarea } from './mobile';
 import { repeatOptions } from './schedule-time';
-
-export type ScheduleEditorDraft = {
- id:string|null;
- prompt:string;
- repeat:string;
- time:string;
- notify:boolean;
- days:number[];
- date:string;
- monthDay:string;
- interval:string;
- unit:string;
-};
+import type {ScheduleEditorDraft} from './schedule-editor-contract.ts';
 
 type Props={
  draft:ScheduleEditorDraft;
