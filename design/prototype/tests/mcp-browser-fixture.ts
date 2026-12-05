@@ -7,7 +7,8 @@ import * as calculate from '../src/tools/math.calculate/tool.ts';
 import * as search from '../src/tools/memory.search/tool.ts';
 import * as read from '../src/tools/memory.read/tool.ts';
 import * as sourceTool from '../src/tools/memory.sources/tool.ts';
-import {KnowledgeStore,projectNote} from '../src/knowledge-store.ts';
+import {KnowledgeStore} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 import {agentEvidenceFromCalls} from '../src/agent-evidence.ts';
 // @ts-expect-error Shared canonical store is JavaScript.
 import {createNote} from '../../../dist/core.js';

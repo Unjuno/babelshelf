@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KnowledgeStore,projectNote} from '../src/knowledge-store.ts';
+import {KnowledgeStore} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 import {createNote} from '../../../dist/core.js';
 import {appendTurn,emptyDialogue} from '../src/conversation.ts';
 import {prepareOriginal,originalRef,readOriginal} from '../src/original-assets.ts';

@@ -1,4 +1,5 @@
-import {KnowledgeStore,projectNote} from '../src/knowledge-store.ts';
+import {KnowledgeStore} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 import {createNote} from '../../../dist/core.js';
 import {parseStateBackup} from '../src/backup-state.ts';
 const output=document.querySelector('#results')!;

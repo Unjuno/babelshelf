@@ -3,10 +3,12 @@ import path from 'node:path';
 
 const sourceRoot=path.resolve('design/prototype/src');
 const testRoot=path.resolve('design/prototype/tests');
+const qaRoot=path.resolve('scripts/qa');
 const extensions=['.ts','.tsx','.js','.jsx','.mjs'];
 const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','preparation-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
 const files=[];
 const testFiles=[];
+const qaFiles=[];
 async function collect(directory,destination){
  for(const entry of await fs.readdir(directory,{withFileTypes:true})){
   const file=path.join(directory,entry.name);
@@ -16,12 +18,22 @@ async function collect(directory,destination){
 }
 await collect(sourceRoot,files);
 await collect(testRoot,testFiles);
+await collect(qaRoot,qaFiles);
 const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]])),staticGraph=new Map(files.map(file=>[file,[]]));
 const sourceByFile=new Map(await Promise.all(files.map(async file=>[file,await fs.readFile(file,'utf8')])));
 const testSourceByFile=new Map(await Promise.all(testFiles.map(async file=>[file,await fs.readFile(file,'utf8')])));
+const qaSourceByFile=new Map(await Promise.all(qaFiles.map(async file=>[file,await fs.readFile(file,'utf8')])));
 function resolveRelative(from,specifier){
  const base=path.resolve(path.dirname(from),specifier);
  return [base,...extensions.map(extension=>base+extension),...['index.ts','index.tsx'].map(file=>path.join(base,file))].find(candidate=>fileSet.has(candidate));
+}
+function resolveKnowledgeModule(from,specifier){
+ const relative=resolveRelative(from,specifier);
+ if(relative)return relative;
+ const sourcePath='/design/prototype/src/';
+ const normalized=specifier.replaceAll('\\','/');
+ const index=normalized.indexOf(sourcePath);
+ return index<0?undefined:resolveRelative(path.join(sourceRoot,'__owner_check__.ts'),`./${normalized.slice(index+sourcePath.length)}`);
 }
 function assertDynamicImportsAreLiteral(file,source){
  const methodDeclarations=new Set([...source.matchAll(/\b(?:async\s+)?import\s*\([^)]*\)\s*\{/g)].map(match=>match.index+match[0].search(/\bimport/)));
@@ -241,11 +253,39 @@ for(const component of components){
 }
 if(components.length)throw Error(`Source modules must be acyclic across static, type and literal dynamic imports; found ${components.length} strongly connected component(s): ${components.map(component=>component.map(file=>path.relative(sourceRoot,file).replaceAll(path.sep,'/')).sort().join(' ↔ ')).join(' | ')}`);
 
-const store=path.join(sourceRoot,'knowledge-store.ts'),backup=path.join(sourceRoot,'backup-state.ts');
+const store=path.join(sourceRoot,'knowledge-store.ts'),backup=path.join(sourceRoot,'backup-state.ts'),storeSource=sourceByFile.get(path.join(sourceRoot,'knowledge-store.ts'));
+const knowledgeValueOwners=new Map([['projectNote','knowledge-view.ts'],['applyKnowledgeChanges','knowledge-mutations.ts'],['planFolderRename','knowledge-mutations.ts'],['planMemoryRecovery','knowledge-mutations.ts']]);
+for(const [name,owner] of knowledgeValueOwners){
+ const declarations=[];
+ for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\bexport\\s+function\\s+${name}\\s*\\(`,'g')))declarations.push(file);}
+ if(declarations.length!==1||declarations[0]!==path.join(sourceRoot,owner))throw Error(`${name} must have one implementation in ${owner}`);
+}
+for(const file of [...files,...testFiles,...qaFiles]){
+ const source=sourceByFile.get(file)??testSourceByFile.get(file)??qaSourceByFile.get(file);
+ for(const match of source.matchAll(/\bimport\s+\*\s+as\s+[\w$]+\s+from\s*['"]([^'"]+)['"]/g))if(resolveKnowledgeModule(file,match[1])===store)throw Error(`Knowledge behavior must not be accessed through a KnowledgeStore namespace import: ${path.relative(sourceRoot,file)}`);
+ for(const match of source.matchAll(/\b(?:const|let|var)\s+[\w$]+\s*=\s*(?:await\s+)?import\(\s*['"]([^'"]+)['"]\s*\)/g))if(resolveKnowledgeModule(file,match[1])===store)throw Error(`Knowledge behavior must not be accessed through a KnowledgeStore module namespace: ${path.relative(sourceRoot,file)}`);
+ for(const match of source.matchAll(/\bimport\s+\{([^}]+)\}\s+from\s*['"]([^'"]+)['"]/g)){
+  const imported=match[1].split(',').map(value=>value.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0]);
+  const throughStore=imported.filter(name=>knowledgeValueOwners.has(name)&&resolveKnowledgeModule(file,match[2])===store);
+  if(throughStore.length)throw Error(`Knowledge views and mutations must be imported from their canonical owner: ${path.relative(sourceRoot,file)} (${throughStore.join(', ')})`);
+ }
+ for(const match of source.matchAll(/\bconst\s+\{([^}]+)\}\s*=\s*await\s+import\(\s*['"]([^'"]+)['"]\s*\)/g)){
+  const imported=match[1].split(',').map(value=>value.trim());
+  const throughStore=imported.filter(name=>knowledgeValueOwners.has(name)&&resolveKnowledgeModule(file,match[2])===store);
+  if(throughStore.length)throw Error(`Knowledge views and mutations must be loaded from their canonical owner: ${path.relative(sourceRoot,file)} (${throughStore.join(', ')})`);
+ }
+}
+const knowledgeBehaviorModules=new Set(['knowledge-view.ts','knowledge-mutations.ts'].map(file=>path.join(sourceRoot,file)));
+for(const match of storeSource.matchAll(/\bexport\s*\{([^}]+)\}(?:\s*from\s*['"]([^'"]+)['"])?/g)){
+ const names=match[1].split(',').flatMap(value=>value.trim().split(/\s+as\s+/)).map(value=>value.trim());
+ const target=match[2]?resolveKnowledgeModule(store,match[2]):undefined;
+ if(names.some(name=>knowledgeValueOwners.has(name))||target&&knowledgeBehaviorModules.has(target))throw Error('KnowledgeStore must not re-export canonical Knowledge view or mutation behavior');
+}
+for(const match of storeSource.matchAll(/\bexport\s+\*\s*(?:as\s+[\w$]+\s*)?from\s*['"]([^'"]+)['"]/g))if(knowledgeBehaviorModules.has(resolveKnowledgeModule(store,match[1])))throw Error('KnowledgeStore must not re-export canonical Knowledge view or mutation modules');
 const reachable=new Set(),pending=[store];
 while(pending.length){const file=pending.pop();if(reachable.has(file))continue;reachable.add(file);for(const target of staticGraph.get(file)??[])pending.push(target);}
 if(reachable.has(backup))throw Error('KnowledgeStore static dependency graph must defer backup validation to its operation path');
-const inputPlan=path.join(sourceRoot,'input-commit-plan.ts'),storeSource=sourceByFile.get(store),inputPlanSource=sourceByFile.get(inputPlan);
+const inputPlan=path.join(sourceRoot,'input-commit-plan.ts'),inputPlanSource=sourceByFile.get(inputPlan);
 if(!inputPlanSource)throw Error('Input submission preparation and snapshot planning must have a canonical owner in input-commit-plan.ts');
 for(const name of ['prepareInputSubmission','planInputSubmission']){
  const declarations=[];
@@ -265,4 +305,4 @@ for(const policy of ['retentionOwners','collectMemoryReferences(','removeConvers
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
-console.log(`Architecture contracts / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${testFiles.length} test sources checked for contract ownership · ${edgeCount-importTypeEdges-dynamicImportEdges} static imports · ${importTypeEdges} inline type-import edges · ${dynamicImportEdges} literal dynamic imports · 0 cycles`);
+console.log(`Architecture contracts / knowledge owners / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${testFiles.length} test sources checked for contract ownership · ${edgeCount-importTypeEdges-dynamicImportEdges} static imports · ${importTypeEdges} inline type-import edges · ${dynamicImportEdges} literal dynamic imports · 0 cycles`);

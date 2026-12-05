@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formatTask,parseTask,taskDefinition,taskNextAt,claimTaskRun,finishTaskRun,skipTaskRun,heartbeatRun,taskRunView,reviseTaskNote} from '../src/task-records.ts';
-import {projectNote,applyKnowledgeChanges} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
+import {applyKnowledgeChanges} from '../src/knowledge-mutations.ts';
 import {createNote,latest} from '../../../dist/core.js';
 import {makeDecimalReceipt} from '../src/tools/math.calculate/decimal-receipt.ts';
 

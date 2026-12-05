@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KnowledgeStore,projectNote} from '../src/knowledge-store.ts';
+import {KnowledgeStore} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 import {emptyDialogue,appendTurn,completeTurn} from '../src/conversation.ts';
 import {executeSubmission} from '../src/submission-workflow.ts';
 import {createSubmissionController} from '../src/submission-controller.ts';

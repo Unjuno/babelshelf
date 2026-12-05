@@ -1,4 +1,5 @@
-import {KnowledgeStore,projectNote} from '../src/knowledge-store.ts';
+import {KnowledgeStore} from '../src/knowledge-store.ts';
+import {projectNote} from '../src/knowledge-view.ts';
 import {formatTask,parseTask,taskRunView,noticeView} from '../src/task-records.ts';
 import {localDate} from '../src/schedule-time.ts';
 const output=document.querySelector('#results')!;

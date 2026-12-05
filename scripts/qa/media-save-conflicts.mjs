@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {chromium} from '../../design/prototype/node_modules/playwright-core/index.mjs';
 const out=process.argv[2],root=process.cwd();await mkdir(out,{recursive:true});
 const evidence={scope:'Actual Chrome isolated IndexedDB extraction conflict errors and all-store rollback; controlled extraction fixtures, no recognition/inference or ordinary UI claim',sources:{}};
-for(const file of ['design/prototype/src/knowledge-store.ts','design/prototype/src/pdf-text.ts','design/prototype/src/ocr-text.ts','design/prototype/src/speech-transcript.ts','design/prototype/src/vision-text.ts'])evidence.sources[file]=createHash('sha256').update(await readFile(file)).digest('hex');
+for(const file of ['design/prototype/src/knowledge-store.ts','design/prototype/src/knowledge-view.ts','design/prototype/src/pdf-text.ts','design/prototype/src/ocr-text.ts','design/prototype/src/speech-transcript.ts','design/prototype/src/vision-text.ts'])evidence.sources[file]=createHash('sha256').update(await readFile(file)).digest('hex');
 const server=createServer(async(req,res)=>{try{
  const url=new URL(req.url,'http://localhost');if(url.pathname==='/'){res.setHeader('content-type','text/html');res.end('<!doctype html><title>Isolated task transaction check</title>');return;}
  let file=resolve(root,'.'+decodeURIComponent(url.pathname));if(!file.startsWith(root+sep))throw Error('Outside fixture root');
@@ -16,7 +16,8 @@ const server=createServer(async(req,res)=>{try{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));let browser;
 try{browser=await chromium.launch({channel:'chrome',headless:true});const p=await browser.newPage();await p.goto('http://127.0.0.1:'+server.address().port+'/');
  evidence.result=await p.evaluate(async()=>{
-  const {KnowledgeStore,projectNote}=await import('/design/prototype/src/knowledge-store.ts');
+  const {KnowledgeStore}=await import('/design/prototype/src/knowledge-store.ts');
+  const {projectNote}=await import('/design/prototype/src/knowledge-view.ts');
   const {prepareOriginal}=await import('/design/prototype/src/original-assets.ts');
   const {makePdfText}=await import('/design/prototype/src/pdf-text.ts');
   const {makeOcrText}=await import('/design/prototype/src/ocr-text.ts');
