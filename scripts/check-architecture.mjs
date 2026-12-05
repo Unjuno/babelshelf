@@ -5,7 +5,7 @@ const sourceRoot=path.resolve('design/prototype/src');
 const testRoot=path.resolve('design/prototype/tests');
 const qaRoot=path.resolve('scripts/qa');
 const extensions=['.ts','.tsx','.js','.jsx','.mjs'];
-const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','preparation-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
+const protectedContracts=new Set(['knowledge-contract.ts','backup-contract.ts','memory-trash-contract.ts','model-registry-contract.ts','model-preference-contract.ts','harness-preference-contract.ts','reply-style-contract.ts','local-font-contract.ts','appearance-preference-contract.ts','connection-preference-contract.ts','rustxng-search-contract.ts','decision-backend-contract.ts','model-role-contract.ts','preparation-role-contract.ts','source-reference-contract.ts','voice-input-contract.ts','text-transform-contract.ts','transcript-citation.ts','input-reading-contract.ts','dialogue-contract.ts','activity-contract.ts','working-file-contract.ts','file-result-contract.ts','original-ref-contract.ts','source-metadata-contract.ts','device-test-contract.ts','runtime-metrics-contract.ts','task-record-contract.ts','task-run-contract.ts','schedule-editor-contract.ts','inference-measurements-contract.ts','text-backend-contract.ts','text-worker-protocol.ts','text-inference-contract.ts']);
 const files=[];
 const testFiles=[];
 const qaFiles=[];
@@ -83,6 +83,9 @@ const contractTypeOwners=new Map([
  ['ScheduleRule','task-record-contract.ts'],
  ['Task','task-record-contract.ts'],
  ['NoticeData','task-record-contract.ts'],
+ ['ScheduleEditorDraft','schedule-editor-contract.ts'],
+ ['ScheduleEditorSession','schedule-editor-contract.ts'],
+ ['ScheduleEditorPatch','schedule-editor-contract.ts'],
  ['RecoveryBatch','memory-trash-contract.ts'],
  ['RecoveryAction','memory-trash-contract.ts'],
  ['PurgeMemoryOptions','memory-trash-contract.ts'],
@@ -302,6 +305,15 @@ if(purgeOwners.length!==1||purgeOwners[0]!==memoryPurge)throw Error('planMemoryP
 if(!purgeBody.includes("await import('./memory-purge.ts')")||!purgeBody.includes('planMemoryPurge(')||!purgeBody.includes('this.startTransaction')||!purgeBody.includes('objectStore('))throw Error('KnowledgeStore.purgeMemory must lazily plan Trash deletion and keep the atomic IndexedDB writes');
 if(staticGraph.get(store)?.includes(memoryPurge))throw Error('Trash purge planning must stay deferred until the user explicitly purges Trash');
 for(const policy of ['retentionOwners','collectMemoryReferences(','removeConversationMemoryReferences(','removeLinkedActivityEntries('])if(purgeBody.includes(policy))throw Error(`KnowledgeStore.purgeMemory must not own ${policy.replace('(','')} policy`);
+const scheduleEditorContract=path.join(sourceRoot,'schedule-editor-contract.ts'),scheduleEditorHook=path.join(sourceRoot,'use-schedule-editor-draft.ts'),prototype=path.join(sourceRoot,'Prototype.tsx'),scheduleSheet=path.join(sourceRoot,'ScheduleEditorSheet.tsx');
+if(!sourceByFile.has(scheduleEditorContract)||!sourceByFile.has(scheduleEditorHook))throw Error('Schedule editor draft contract and state owner are required');
+const scheduleHookOwners=[];
+for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+function\s+useScheduleEditorDraft\s*\(/g))scheduleHookOwners.push(file);
+if(scheduleHookOwners.length!==1||scheduleHookOwners[0]!==scheduleEditorHook)throw Error('Schedule editor state must have one owner in use-schedule-editor-draft.ts');
+const prototypeSource=sourceByFile.get(prototype),scheduleSheetSource=sourceByFile.get(scheduleSheet);
+if(!prototypeSource.includes('useScheduleEditorDraft(sheet)')||!prototypeSource.includes('scheduleEditor.open(')||!prototypeSource.includes('scheduleEditor.update')||!prototypeSource.includes('scheduleEditor.isDirty()')||!prototypeSource.includes('scheduleEditor.finish()'))throw Error('Prototype must use the canonical schedule editor draft lifecycle');
+for(const name of ['scheduleDraftKey','scheduleIsDirty','setSchedulePrompt','setScheduleRepeat','setScheduleTime','setScheduleNotify','setScheduleDays','setScheduleDate','setScheduleMonthDay','setScheduleInterval','setScheduleUnit','setScheduleExpected','setScheduleCreationId','setScheduleTurn'])if(prototypeSource.includes(name))throw Error(`Prototype must not own schedule draft state or dirty policy: ${name}`);
+if(!scheduleSheetSource.includes("import type {ScheduleEditorDraft} from './schedule-editor-contract.ts'")||/export\s+type\s+ScheduleEditorDraft\s*=/.test(scheduleSheetSource))throw Error('Schedule editor views must share the canonical draft contract');
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
