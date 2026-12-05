@@ -19,7 +19,7 @@ export function taskViews(notes:NoteView[]){
  executions.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));notifications.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));return {tasks,executions,notifications,errors};
 }
 export function useTasks(notes:NoteView[],ready:boolean,blocked:boolean|(()=>boolean),refresh:()=>Promise<NoteView[]>,execute:(prompt:string,signal:AbortSignal)=>Promise<ScheduledRunOutput>,stopInference:()=>void=()=>{}){
- const views=taskViews(notes),[active,setActive]=useState<string|null>(null),[activeStartedAt,setActiveStartedAt]=useState<number|null>(null),[stopping,setStopping]=useState(false),[finishing,setFinishing]=useState(false),[error,setError]=useState(''),[pollError,setPollError]=useState(''),[saving,setSaving]=useState(false),savingLock=useRef(false),owner=useRef(crypto.randomUUID()),locked=useRef(false),cancellation=useRef<ReturnType<typeof createTaskCancellation>|null>(null);
+ const views=taskViews(notes),[active,setActive]=useState<string|null>(null),[activeStartedAt,setActiveStartedAt]=useState<number|null>(null),[stopping,setStopping]=useState(false),[finishing,setFinishing]=useState(false),[error,setError]=useState(''),[pollError,setPollError]=useState(''),[saving,setSaving]=useState(false),[runCooldown,setRunCooldown]=useState(false),savingLock=useRef(false),owner=useRef(crypto.randomUUID()),locked=useRef(false),manualRunGuard=useRef(false),runCooldownTimer=useRef<ReturnType<typeof setTimeout>|null>(null),cancellation=useRef<ReturnType<typeof createTaskCancellation>|null>(null);
  const latest=useRef({views,blocked,refresh,execute,stopInference});latest.current={views,blocked,refresh,execute,stopInference};
  const isBlocked=()=>typeof latest.current.blocked==='function'?latest.current.blocked():latest.current.blocked;
  async function run(id:string,retry=false,manual=true){
@@ -31,6 +31,19 @@ export function useTasks(notes:NoteView[],ready:boolean,blocked:boolean|(()=>boo
    catch(e){const message=(e as Error).message,diagnostic=(e&&typeof e==='object'&&'diagnostic'in e?(e as {diagnostic?:RunData['diagnostic']}).diagnostic:undefined);await knowledge.finishRun(runId!,owner.current,{status:message==='Stopped'?'stopped':'failed',error:message,...(diagnostic?{diagnostic}:{})});if(manual&&message!=='Stopped')setError(message);}
   }finally{if(heartbeat)clearInterval(heartbeat);if(cancellation.current===control)cancellation.current=null;locked.current=false;setActive(null);setActiveStartedAt(null);setStopping(false);setFinishing(false);await latest.current.refresh();}
  }
+ async function runManually(id:string,retry=false){
+  if(manualRunGuard.current||runCooldown)throw Error('Run already started');
+  if(locked.current||isBlocked())throw Error('Model busy');
+  if(runCooldownTimer.current)clearTimeout(runCooldownTimer.current);
+  manualRunGuard.current=true;setRunCooldown(true);
+  try{await run(id,retry,true);}
+  finally{runCooldownTimer.current=setTimeout(()=>{runCooldownTimer.current=null;manualRunGuard.current=false;setRunCooldown(false);},600);}
+ }
+ function cancelRunCooldown(){
+  if(runCooldownTimer.current)clearTimeout(runCooldownTimer.current);
+  runCooldownTimer.current=null;manualRunGuard.current=false;setRunCooldown(false);
+ }
+ useEffect(()=>()=>{if(runCooldownTimer.current)clearTimeout(runCooldownTimer.current);},[]);
  function stop(){const current=cancellation.current;if(!current||current.signal.aborted)return;try{if(current.stop())setStopping(true);}catch(error){setStopping(true);setError((error as Error).message);}}
  async function skip(id:string){await knowledge.skipRun(id,owner.current);await latest.current.refresh();}
  async function save(task:Task,id?:string,expected?:number,creationId?:string){if(savingLock.current)throw Error('Saving');savingLock.current=true;setSaving(true);try{const note=await knowledge.putTask(task,id,expected,creationId);try{await latest.current.refresh();return {note,refreshError:null};}catch(e){return {note,refreshError:e as Error};}}finally{savingLock.current=false;setSaving(false);}}
@@ -52,5 +65,5 @@ export function useTasks(notes:NoteView[],ready:boolean,blocked:boolean|(()=>boo
   const timer=setInterval(poll,15000);const resume=()=>{if(document.visibilityState==='visible')void poll();};document.addEventListener('visibilitychange',resume);void poll();
   return()=>{stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',resume);};
  },[ready]);
- return {...views,get busy(){return locked.current;},active,activeStartedAt,stopping,finishing,error:error||pollError,saving,run,skip,stop,save,read,dismissError:()=>{setError('');setPollError('');}};
+ return {...views,get busy(){return locked.current;},active,activeStartedAt,stopping,finishing,error:error||pollError,saving,runCooldown,run,runManually,cancelRunCooldown,skip,stop,save,read,dismissError:()=>{setError('');setPollError('');}};
 }
