@@ -253,7 +253,7 @@ for(const component of components){
 }
 if(components.length)throw Error(`Source modules must be acyclic across static, type and literal dynamic imports; found ${components.length} strongly connected component(s): ${components.map(component=>component.map(file=>path.relative(sourceRoot,file).replaceAll(path.sep,'/')).sort().join(' ↔ ')).join(' | ')}`);
 
-const store=path.join(sourceRoot,'knowledge-store.ts'),backup=path.join(sourceRoot,'backup-state.ts');
+const store=path.join(sourceRoot,'knowledge-store.ts'),backup=path.join(sourceRoot,'backup-state.ts'),storeSource=sourceByFile.get(path.join(sourceRoot,'knowledge-store.ts'));
 const knowledgeValueOwners=new Map([['projectNote','knowledge-view.ts'],['applyKnowledgeChanges','knowledge-mutations.ts'],['planFolderRename','knowledge-mutations.ts'],['planMemoryRecovery','knowledge-mutations.ts']]);
 for(const [name,owner] of knowledgeValueOwners){
  const declarations=[];
@@ -262,6 +262,8 @@ for(const [name,owner] of knowledgeValueOwners){
 }
 for(const file of [...files,...testFiles,...qaFiles]){
  const source=sourceByFile.get(file)??testSourceByFile.get(file)??qaSourceByFile.get(file);
+ for(const match of source.matchAll(/\bimport\s+\*\s+as\s+[\w$]+\s+from\s*['"]([^'"]+)['"]/g))if(resolveKnowledgeModule(file,match[1])===store)throw Error(`Knowledge behavior must not be accessed through a KnowledgeStore namespace import: ${path.relative(sourceRoot,file)}`);
+ for(const match of source.matchAll(/\b(?:const|let|var)\s+[\w$]+\s*=\s*(?:await\s+)?import\(\s*['"]([^'"]+)['"]\s*\)/g))if(resolveKnowledgeModule(file,match[1])===store)throw Error(`Knowledge behavior must not be accessed through a KnowledgeStore module namespace: ${path.relative(sourceRoot,file)}`);
  for(const match of source.matchAll(/\bimport\s+\{([^}]+)\}\s+from\s*['"]([^'"]+)['"]/g)){
   const imported=match[1].split(',').map(value=>value.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0]);
   const throughStore=imported.filter(name=>knowledgeValueOwners.has(name)&&resolveKnowledgeModule(file,match[2])===store);
@@ -273,10 +275,17 @@ for(const file of [...files,...testFiles,...qaFiles]){
   if(throughStore.length)throw Error(`Knowledge views and mutations must be loaded from their canonical owner: ${path.relative(sourceRoot,file)} (${throughStore.join(', ')})`);
  }
 }
+const knowledgeBehaviorModules=new Set(['knowledge-view.ts','knowledge-mutations.ts'].map(file=>path.join(sourceRoot,file)));
+for(const match of storeSource.matchAll(/\bexport\s*\{([^}]+)\}(?:\s*from\s*['"]([^'"]+)['"])?/g)){
+ const names=match[1].split(',').flatMap(value=>value.trim().split(/\s+as\s+/)).map(value=>value.trim());
+ const target=match[2]?resolveKnowledgeModule(store,match[2]):undefined;
+ if(names.some(name=>knowledgeValueOwners.has(name))||target&&knowledgeBehaviorModules.has(target))throw Error('KnowledgeStore must not re-export canonical Knowledge view or mutation behavior');
+}
+for(const match of storeSource.matchAll(/\bexport\s+\*\s*(?:as\s+[\w$]+\s*)?from\s*['"]([^'"]+)['"]/g))if(knowledgeBehaviorModules.has(resolveKnowledgeModule(store,match[1])))throw Error('KnowledgeStore must not re-export canonical Knowledge view or mutation modules');
 const reachable=new Set(),pending=[store];
 while(pending.length){const file=pending.pop();if(reachable.has(file))continue;reachable.add(file);for(const target of staticGraph.get(file)??[])pending.push(target);}
 if(reachable.has(backup))throw Error('KnowledgeStore static dependency graph must defer backup validation to its operation path');
-const inputPlan=path.join(sourceRoot,'input-commit-plan.ts'),storeSource=sourceByFile.get(store),inputPlanSource=sourceByFile.get(inputPlan);
+const inputPlan=path.join(sourceRoot,'input-commit-plan.ts'),inputPlanSource=sourceByFile.get(inputPlan);
 if(!inputPlanSource)throw Error('Input submission preparation and snapshot planning must have a canonical owner in input-commit-plan.ts');
 for(const name of ['prepareInputSubmission','planInputSubmission']){
  const declarations=[];
