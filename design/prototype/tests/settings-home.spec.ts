@@ -18,6 +18,17 @@ test('Decision settings explain when the selected Text model routes actions itse
  await expect(decision).toContainText('The selected Text model chooses actions itself. A Decision model is not used for chat with this Text model.');
 });
 
+test('Vision settings retain the local model and file-management disclosure',async({page})=>{
+ await page.goto('/');await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Models',exact:true}).click();
+ const vision=page.locator('[data-model-role="vision"]');
+ await expect(vision.getByRole('heading',{name:'Image understanding',exact:true})).toBeVisible();
+ await expect(vision.getByRole('button',{name:'Vision model',exact:true})).toBeVisible();
+ await vision.getByText('More image options',{exact:true}).click();
+ await expect(vision.getByRole('button',{name:'Add local LFM2-VL ONNX model',exact:true})).toBeVisible();
+ await expect(vision.getByRole('button',{name:'Choose files for selected Vision model',exact:true})).toBeVisible();
+ await expect(vision.getByText('LFM2-VL ONNX · WebGPU · Q4F16 · local files only · execution must be tested on this device',{exact:true})).toBeVisible();
+});
+
 test('Restore defaults confirmation explains that connection returns to Offline',async({page})=>{
  await page.goto('/');
  await page.getByRole('button',{name:'Input',exact:true}).click();
