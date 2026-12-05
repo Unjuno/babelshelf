@@ -245,6 +245,16 @@ const store=path.join(sourceRoot,'knowledge-store.ts'),backup=path.join(sourceRo
 const reachable=new Set(),pending=[store];
 while(pending.length){const file=pending.pop();if(reachable.has(file))continue;reachable.add(file);for(const target of staticGraph.get(file)??[])pending.push(target);}
 if(reachable.has(backup))throw Error('KnowledgeStore static dependency graph must defer backup validation to its operation path');
+const inputPlan=path.join(sourceRoot,'input-commit-plan.ts'),storeSource=sourceByFile.get(store),inputPlanSource=sourceByFile.get(inputPlan);
+if(!inputPlanSource)throw Error('Input submission preparation and snapshot planning must have a canonical owner in input-commit-plan.ts');
+for(const name of ['prepareInputSubmission','planInputSubmission']){
+ const declarations=[];
+ for(const file of files)for(const match of sourceByFile.get(file).matchAll(new RegExp(`\\bexport\\s+function\\s+${name}\\s*\\(`,'g')))declarations.push(file);
+ if(declarations.length!==1||declarations[0]!==inputPlan)throw Error(`${name} must have one implementation in input-commit-plan.ts`);
+}
+const submitStart=storeSource.indexOf('async submitInput('),submitEnd=storeSource.indexOf('\n async ',submitStart+1),submitBody=storeSource.slice(submitStart,submitEnd<0?undefined:submitEnd);
+if(!submitBody.includes('prepareInputSubmission(')||!submitBody.includes('planInputSubmission(')||!submitBody.includes('this.transaction')||!submitBody.includes('objectStore('))throw Error('KnowledgeStore.submitInput must delegate input planning and keep the IndexedDB write transaction');
+for(const policy of ['validateDialogue(','buildInputReadings(','validateOriginalLinks(','validateVoiceInputs(','validateInputReadings(','checkNotes('])if(submitBody.includes(policy))throw Error(`KnowledgeStore.submitInput must not own ${policy.slice(0,-1)} policy`);
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);

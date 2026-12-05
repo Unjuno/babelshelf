@@ -10,7 +10,7 @@ import type {MemorySearchResult,MemoryPassageResult} from './memory-search-types
 import {noteRestoreCandidates,planNoteRestore,validateNoteRestoreReceipt} from './note-restore.ts';
 import {exportMarkdownRevision} from './markdown-export.ts';
 import {planSettingsRestore,validateSettingsRestoreReceipt} from './settings-restore.ts';
-import {buildInputReadings,validateInputReadings,inputReadingKind,type ReviewedText} from './input-readings.ts';
+import type {ReviewedText} from './input-readings.ts';
 import {ocrTextNote,type OcrText} from './ocr-text.ts';
 import {visionTextNote,type VisionText} from './vision-text.ts';
 import {processingKey,processingUpdate,validateProcessing,type ProcessingRecord} from './processing-history.ts';
@@ -20,7 +20,7 @@ import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActi
 import {pdfTextNote,type PdfText} from './pdf-text.ts';
 import {deletionContents,canRestore} from './memory-trash.ts';
 import type {RecoveryAction,RecoveryBatch,PurgeMemoryOptions,PurgeMemoryResult,PurgeRetentionReference} from './memory-trash-contract.ts';
-import {validateVoiceInputs} from './voice-input.ts';
+import {prepareInputSubmission,planInputSubmission,type ExpectedInputSettingsRevisions} from './input-commit-plan.ts';
 // The existing PWA database is the only knowledge store. UI objects are projections.
 // @ts-expect-error Shared baseline is plain JavaScript.
 import {createNote,reviseNote,withdrawNote,latest,validateRefs,validateGroundingRefs,checkNotes,searchNotes,searchStoredNotes,mergeNotes} from '../../../dist/core.js';
@@ -36,7 +36,7 @@ import type {RunCompletion} from './task-run-contract.ts';
 import {applyCorrection,undoCorrection,correctionProposalHash,type CorrectionProposal,type CorrectionReceipt} from './note-corrections.ts';
 import {stateHash} from './backup-hash.ts';
 import type {StateSnapshot,RestoreMode,BackupRestoreReview} from './backup-contract.ts';
-import {originalNote,originalKey,readOriginal,validateOriginalLinks,checkAttachmentBatch,type OriginalAsset} from './original-assets.ts';
+import {originalNote,originalKey,readOriginal,validateOriginalLinks,type OriginalAsset} from './original-assets.ts';
 import type {OriginalRef} from './original-ref-contract.ts';
 import {transcriptNote,type Transcript} from './speech-transcript.ts';
 import {validateDialogue,emptyDialogue} from './conversation.ts';
@@ -287,23 +287,13 @@ export class KnowledgeStore {
  async saveVisionText(id:string,value:VisionText,newOriginal?:OriginalAsset){
   return this.saveReading(id,value,newOriginal,'Vision note already saved',(asset,snapshot)=>visionTextNote(id,asset,snapshot));
  }
- async submitInput(expected:Dialogue|undefined,next:Dialogue,originals:OriginalAsset[],readings:ReviewedText[]=[],expectedSettingsRevisions?:{models:number|null;harness:number|null}){
-  ({expected,next,originals,readings,expectedSettingsRevisions}=structuredClone({expected,next,originals,readings,expectedSettingsRevisions}));
-  if(expectedSettingsRevisions&&['models','harness'].some(group=>{const revision=expectedSettingsRevisions![group as 'models'|'harness'];return revision!==null&&(!Number.isSafeInteger(revision)||revision<1);}))throw Error('Invalid settings revision');
-  validateDialogue(next);checkAttachmentBatch(originals.map(a=>({size:a.bytes})));const created=originals.map(originalNote);
-  if(next.revision!==(expected?.revision??0)+1||next.turns.length!==(expected?.turns.length??0)+1||stateHash(next.turns.slice(0,-1))!==stateHash(expected?.turns??[]))throw Error('Invalid submitted input');
-  const turn=next.turns.at(-1)!,ids=new Set(originals.map(a=>a.id));if(ids.size!==originals.length||!Array.isArray(turn.attachments)||new Set(turn.attachments.map(a=>a.id)).size!==turn.attachments.length||[...ids].some(id=>!turn.attachments!.some(a=>a.id===id))||turn.attachments.some(a=>!a.asset||a.asset.id!==a.id))throw Error('Attachment input mismatch');
-  return this.transaction<any[]>(['notes','settings','runs'],'readwrite',(tx,done,fail)=>{let inputNotes=created;
+ async submitInput(expected:Dialogue|undefined,next:Dialogue,originals:OriginalAsset[],readings:ReviewedText[]=[],expectedSettingsRevisions?:ExpectedInputSettingsRevisions){
+  const submission=prepareInputSubmission(expected,next,originals,readings,expectedSettingsRevisions);
+  return this.transaction<any[]>(['notes','settings','runs'],'readwrite',(tx,done,fail)=>{
    readSnapshot(tx,current=>{try{
-    if(stateHash(current.settings.find(s=>s.key==='ui-v1-dialogue')?.value)!==stateHash(expected))throw Error('Conversation changed in another tab · reopen to continue');
-    if(expectedSettingsRevisions)for(const group of ['models','harness'] as const){const id=group==='models'?'settings-models':'settings-harness',record=current.notes.find(note=>note.id===id&&note.state==='active'),revision=record?latest(record).version:null;if(revision!==expectedSettingsRevisions[group])throw Error('Settings changed in another tab · send again');}
-    if(created.some(n=>current.notes.some(old=>old.id===n.id))||originals.some(a=>current.runs.some(r=>r.key===originalKey(a.id))))throw Error('Original already saved');
-    const runs=[...current.runs,...originals.map(a=>({key:originalKey(a.id),value:a}))],derived=buildInputReadings(readings,runs),notes=[...current.notes,...created,...derived];inputNotes=[...created,...derived];if(derived.some(n=>!turn.attachments!.some(a=>a.reading?.noteId===n.id&&a.reading?.kind===inputReadingKind(n))))throw Error('Input reading mismatch');checkNotes(notes);assertFolderNamespace(notes,current.settings.find(s=>s.key==='ui-v1-folders')?.value??[]);validateOriginalLinks(notes,[{key:'ui-v1-dialogue',value:next}],runs);validateVoiceInputs(next,runs);validateInputReadings(next,notes,runs);
-    for(const a of turn.attachments!)if(a.reading&&!notes.some(n=>n.id===a.reading?.noteId&&n.state==='active'&&latest(n).version===a.reading?.revision))throw Error('Input source changed');
-    for(const a of turn.attachments!)if(!notes.some(n=>n.id===a.id&&n.originalAsset&&n.state==='active'))throw Error('Original withdrawn or unavailable');
-    checkAttachmentBatch(turn.attachments!.map(a=>({size:runs.find(r=>r.key===originalKey(a.id))!.value.bytes})));
-    for(const n of [...created,...derived])tx.objectStore('notes').add(n);for(const a of originals)tx.objectStore('runs').add(a,originalKey(a.id));tx.objectStore('settings').put(next,'ui-v1-dialogue');
-    done(inputNotes);
+    const plan=planInputSubmission(current,submission);
+    for(const note of [...plan.created,...plan.derived])tx.objectStore('notes').add(note);for(const asset of submission.originals)tx.objectStore('runs').add(asset,originalKey(asset.id));tx.objectStore('settings').put(plan.next,'ui-v1-dialogue');
+    done(plan.inputNotes);
    }catch(error){fail(error);}});
   });
  }
