@@ -16,7 +16,7 @@ import {visionTextNote,type VisionText} from './vision-text.ts';
 import {processingKey,processingUpdate,validateProcessing,type ProcessingRecord} from './processing-history.ts';
 import type {ActivityRecord,TurnActivityPageResult} from './activity-contract.ts';
 import {updateActivity,validateActivity} from './harness-activity.ts';
-import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,validateTurnActivityBackup,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
+import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
 import {pdfTextNote,type PdfText} from './pdf-text.ts';
 import {deletionContents,canRestore} from './memory-trash.ts';
 import type {RecoveryAction,RecoveryBatch,PurgeMemoryOptions,PurgeMemoryResult,PurgeRetentionReference} from './memory-trash-contract.ts';
@@ -111,57 +111,6 @@ export function planFolderRename(records:Canonical[],storedFolders:string[],from
  const paths=[...views.map(n=>moved(n.path)),...nextFolders];if(new Set(paths.map(p=>p.toLowerCase())).size!==paths.length)throw Error('Name already exists');
  const updated=applyKnowledgeChanges(records,selected,nextViews);
  return {records:updated,folders:nextFolders.filter(p=>!isSystemFolder(p)).sort(),from,to};
-}
-export class TrashPurgeError extends Error {
- readonly code:'changed'|'protected'|'referenced';
- constructor(code:'changed'|'protected'|'referenced',message:string){super(message);this.name='TrashPurgeError';this.code=code;}
-}
-const referenceProseFields=new Set(['answer','body','content','error','excerpt','history','label','message','name','path','prompt','quote','summary','text','title','user']);
-function linkedToTargets(value:any,targets:Set<string>){
- const visit=(node:any,field=''):boolean=>{if(referenceProseFields.has(field))return false;if(typeof node==='string')return targets.has(node);if(Array.isArray(node))return node.some(child=>visit(child,field));if(node&&typeof node==='object')return Object.entries(node).some(([key,child])=>visit(child,key));return false;};return visit(value);
-}
-function removeLinkedActivityEntries(rows:StateSnapshot['runs'],targets:Set<string>,settings:StateSnapshot['settings']){
- validateTurnActivityBackup(settings,rows);let removed=0;const deletedKeys=new Set<string>(),replacements=new Map<string,unknown>();
- for(const row of rows){if(row.key.startsWith('ui-v1-processing-')){validateProcessing(row.key,row.value);if(linkedToTargets(row.value.activity,targets)){deletedKeys.add(row.key);removed++;}}}
- const pages=new Map<string,{key:string;value:TurnActivityPage}[]>();
- for(const row of rows)if(row.value?.type==='turn-activity-page'){
-  validateTurnActivityPage(row.key,row.value);const list=pages.get(row.value.turnId)??[];list.push({key:row.key,value:row.value});pages.set(row.value.turnId,list);
- }
- for(const [turnId,items] of pages){
-  items.sort((a,b)=>a.value.page-b.value.page);const all=items.flatMap(item=>item.value.items),kept=all.filter(item=>!linkedToTargets(item,targets));if(kept.length===all.length)continue;removed+=all.length-kept.length;
-  for(const row of rows)if(row.value?.turnId===turnId&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(row.value.type))deletedKeys.add(row.key);
-  if(!kept.length)continue;
-  const metaKey=turnActivityMetaKey(turnId),meta:TurnActivityMeta={schema:1,type:'turn-activity-meta',turnId,count:kept.length};validateTurnActivityMeta(metaKey,meta);replacements.set(metaKey,meta);
-  for(let offset=0,page=0;offset<kept.length;offset+=TURN_ACTIVITY_PAGE_SIZE,page++){
-   const key=turnActivityPageKey(turnId,page),record:TurnActivityPage={schema:1,type:'turn-activity-page',turnId,page,items:kept.slice(offset,offset+TURN_ACTIVITY_PAGE_SIZE)};validateTurnActivityPage(key,record);replacements.set(key,record);
-   for(const activity of record.items){const indexKey=turnActivityIndexKey(turnId,activity.id),index:TurnActivityIndex={schema:1,type:'turn-activity-index',turnId,id:activity.id,page};validateTurnActivityIndex(indexKey,index);replacements.set(indexKey,index);}
-  }
- }
- const next=new Map<string,unknown>(rows.filter(row=>!deletedKeys.has(row.key)).map(row=>[row.key,row.value]));for(const [key,value] of replacements)next.set(key,value);
- return {rows:[...next].map(([key,value])=>({key,value})),removed,deletedKeys,replacements};
-}
-function withoutDeletedConversationLinks(value:Dialogue,targets:Set<string>):{dialogue:Dialogue;removed:number}{
- let removed=0,changed=false;
- const without=(items:any[]|undefined,predicate:(item:any)=>boolean)=>{
-  if(!items)return undefined;const kept=items.filter(item=>!predicate(item));removed+=items.length-kept.length;if(kept.length!==items.length)changed=true;return kept;
- };
- const references=(item:unknown)=>{const found=new Set<string>();const visit=(node:any,field='')=>{if(referenceProseFields.has(field))return;if(typeof node==='string'){if(targets.has(node))found.add(node);return;}if(Array.isArray(node)){for(const child of node)visit(child,field);return;}if(node&&typeof node==='object')for(const [key,child] of Object.entries(node))visit(child,key);};visit(item);return found.size>0;};
- const turns=value.turns.map(turn=>{
-  const before=removed;
-  const refs=without(turn.refs,item=>targets.has(item.noteId)),results=without(turn.results,item=>targets.has(item.noteId)),files=without(turn.files,item=>targets.has(item.noteId));
-  const attachments=without(turn.attachments,item=>targets.has(item.id)||targets.has(item.asset?.id));
-  const sourceMetadataGuards=without(turn.sourceMetadataGuards,item=>targets.has(item.noteId));
-  const activity=without(turn.activity,item=>references(item)),toolCalls=without(turn.toolCalls,item=>references(item));
-  if(removed===before)return turn;
-  const next:any={...turn,status:'Source links removed after permanent deletion'};
-  for(const [key,items] of Object.entries({refs,results,files,attachments,sourceMetadataGuards,activity,toolCalls}))if(turn[key as keyof typeof turn]!==undefined)next[key]=items;
-  return next;
- });
- let currentFile=value.currentFile;
- if(currentFile&&targets.has(currentFile.noteId)){currentFile=undefined;removed++;changed=true;}
- if(!changed)return {dialogue:value,removed:0};
- const {currentFile:_oldCurrentFile,...withoutPointer}=value;
- return {dialogue:{...withoutPointer,revision:value.revision+1,turns,...(currentFile?{currentFile}:{})},removed};
 }
 export function planMemoryRecovery(records:Canonical[],storedFolders:string[],storedTrash:RecoveryBatch[],action:RecoveryAction){
  const views=records.filter(n=>n.state==='active').map(projectNote),folders=[...new Set([...SYSTEM_FOLDERS,...storedFolders,...views.map(n=>n.path.split('/').slice(0,-1).join('/'))].flatMap(path=>path?path.split('/').map((_,i,a)=>a.slice(0,i+1).join('/')):[]))];
@@ -454,79 +403,16 @@ export class KnowledgeStore {
   * checks and writes share one transaction; a started transaction is never replayed. */
  async purgeMemory(batches:RecoveryBatch[],expectedTrash:RecoveryBatch[]|undefined,options:PurgeMemoryOptions={}){
   ({batches,expectedTrash,options}=structuredClone({batches,expectedTrash,options}));
-  const {validateState}=await import('./backup-state.ts');
+  const {planMemoryPurge}=await import('./memory-purge.ts');
   const tx=await this.startTransaction(['notes','settings','runs'],'readwrite');
   return new Promise<PurgeMemoryResult>((resolve,reject)=>{let error:unknown,result:PurgeMemoryResult;
    readSnapshot(tx,current=>{try{
-    const actualTrash=current.settings.find(s=>s.key==='ui-v1-trash')?.value;
-    if(!equal(actualTrash,expectedTrash))throw new TrashPurgeError('changed','Recovery data changed · reopen Trash');
-    if(!Array.isArray(batches)||!batches.length||new Set(batches.map(b=>b.id)).size!==batches.length)throw Error('Invalid Trash selection');
-    const trash:RecoveryBatch[]=actualTrash??[],noteBatch=new Map<string,string>();
-    for(const batch of batches){
-     const saved=trash.find(b=>b.id===batch.id);
-     if(saved?!equal(saved,batch):batch.notes.length!==1||batch.folders.length!==0||batch.id!=='recovered-'+batch.notes[0].id)throw new TrashPurgeError('changed','Recovery batch changed · reopen Trash');
-     for(const path of batch.folders)try{assertMutableFolder(path);}catch{throw new TrashPurgeError('protected','Built-in folder is protected');}
-     for(const snapshot of batch.notes){
-      if(noteBatch.has(snapshot.id))throw Error('Recovery batch overlap');noteBatch.set(snapshot.id,batch.id);
-      const note=current.notes.find(n=>n.id===snapshot.id),version=note?.revisions.length;
-      if(note?.ui?.protected||note?.ui?.managed)throw new TrashPurgeError('protected','Built-in record is protected');
-      if(!note||note.state!=='withdrawn'||!Number.isSafeInteger(snapshot.version)||snapshot.version<1||![snapshot.version,snapshot.version+1].includes(version))throw new TrashPurgeError('changed','Recovery snapshot changed · reopen Trash');
-      const expected=projectNote({...note,revisions:note.revisions.slice(0,snapshot.version)}),last=projectNote(note);
-      if(saved&&!equal(snapshot,expected)||snapshot.body!==expected.body||snapshot.path!==expected.path||!equal(snapshot.history,expected.history)||snapshot.paths&&!equal(snapshot.paths,expected.paths)||last.body!==snapshot.body||last.path!==snapshot.path)throw new TrashPurgeError('changed','Recovery snapshot changed · reopen Trash');
-     }
-    }
-    const selectedBatchIds=new Set(batches.map(b=>b.id)),allIds=new Set(noteBatch.keys()),retainedBatchIds=new Set<string>();
-    const retainedRecovered=()=>batches.filter(batch=>retainedBatchIds.has(batch.id)&&!trash.some(saved=>saved.id===batch.id));
-    const collectReferences=(value:any,targets:Set<string>,found:Set<string>,field='')=>{if(referenceProseFields.has(field))return;if(typeof value==='string'){if(targets.has(value))found.add(value);return;}if(Array.isArray(value)){for(const item of value)collectReferences(item,targets,found,field);return;}if(value&&typeof value==='object')for(const [key,item] of Object.entries(value))collectReferences(item,targets,found,key);};
-    let deletedIds=new Set<string>(),deletedBatchIds=new Set<string>(),nextTrash:RecoveryBatch[]=[],originalKeys=new Set<string>(),dialogue:Dialogue|undefined,dialogueUpdates=new Map<string,Dialogue>(),dialogueLinksRemoved=0,activityEntriesRemoved=0,activityRunPlan:ReturnType<typeof removeLinkedActivityEntries>|undefined,candidate:StateSnapshot;
-    const retentionOwners=new Map<string,Set<string>>(),recordRetentionOwners=(value:unknown,label:string,ownerId?:string)=>{const found=new Set<string>();collectReferences(value,allIds,found);for(const noteId of found){if(noteId===ownerId)continue;const batchId=noteBatch.get(noteId);if(!batchId)continue;const owners=retentionOwners.get(batchId)??new Set<string>();owners.add(label);retentionOwners.set(batchId,owners);}};
-    for(;;){
-     deletedIds=new Set([...allIds].filter(id=>!retainedBatchIds.has(noteBatch.get(id)!)));
-     deletedBatchIds=new Set([...selectedBatchIds].filter(id=>!retainedBatchIds.has(id)));
-     const linkedActivityNoteIds=new Set<string>();
-     if(options.removeActivityLinks){
-      for(const note of current.notes)if(deletedIds.has(note.id)&&note.ui?.recordType==='execution'&&taskRunView(note).status==='running')throw new TrashPurgeError('referenced','Stop scheduled work before deleting its linked records');
-      let changed=true;while(changed){changed=false;for(const note of current.notes){if(deletedIds.has(note.id)||linkedActivityNoteIds.has(note.id)||!['execution','notification'].includes(note.ui?.recordType))continue;
-       const read=note.ui.recordType==='execution'?taskRunView:noticeView;let linked=false;
-       for(const revision of note.revisions){const view=read({...note,revisions:[revision]}),found=new Set<string>();collectReferences(view,deletedIds,found);if(found.size){linked=true;break;}}
-       if(linked){if(note.ui.recordType==='execution'&&taskRunView(note).status==='running')throw new TrashPurgeError('referenced','Stop scheduled work before deleting its linked records');linkedActivityNoteIds.add(note.id);deletedIds.add(note.id);changed=true;}
-      }}
-     }
-     for(const batch of trash){if(batch.notes.every(note=>deletedIds.has(note.id))&&!batch.folders.length)deletedBatchIds.add(batch.id);}
-     const recovered=retainedRecovered();
-     nextTrash=[...trash.filter(batch=>!deletedBatchIds.has(batch.id)).map(batch=>({...batch,notes:batch.notes.filter(note=>!deletedIds.has(note.id))})).filter(batch=>batch.notes.length||batch.folders.length),...recovered];
-     originalKeys=new Set(current.notes.filter(note=>deletedIds.has(note.id)&&note.originalAsset).map(note=>originalKey(note.id)));
-     dialogue=undefined;dialogueUpdates=new Map();dialogueLinksRemoved=0;
-     for(const entry of current.settings)if(entry.key==='ui-v1-dialogue'||isConversationDialogueKey(entry.key)){
-      const before=validateDialogue(entry.value);let next=before;
-      if(options.removeConversationLinks){const clean=withoutDeletedConversationLinks(next,deletedIds);next=clean.dialogue;dialogueLinksRemoved+=clean.removed;}
-      if(before.currentFile&&deletedIds.has(before.currentFile.noteId))next=withoutWorkingFile(next,before.currentFile);
-      if(next.revision!==before.revision){dialogueUpdates.set(entry.key,next);if(entry.key==='ui-v1-dialogue')dialogue=next;}
-     }
-     const remainingRuns=current.runs.filter(r=>!originalKeys.has(r.key));activityRunPlan=options.removeActivityLinks?removeLinkedActivityEntries(remainingRuns,deletedIds,current.settings):undefined;activityEntriesRemoved=(activityRunPlan?.removed??0)+[...linkedActivityNoteIds].filter(id=>!selectedBatchIds.has(noteBatch.get(id)??'')).length;
-     candidate={notes:current.notes.filter(note=>!deletedIds.has(note.id)),settings:current.settings.filter(s=>s.key!=='ui-v1-trash').map(s=>dialogueUpdates.has(s.key)?{...s,value:dialogueUpdates.get(s.key)}:s).concat([{key:'ui-v1-trash',value:nextTrash}]),runs:activityRunPlan?.rows??remainingRuns};
-     const referencedIds=new Set<string>();collectReferences(candidate,deletedIds,referencedIds);
-     for(const note of candidate.notes)recordRetentionOwners(note,notePath(note),note.id);
-     for(const entry of candidate.settings){if(entry.key==='ui-v1-trash'){if(Array.isArray(entry.value))for(const batch of entry.value)if(!selectedBatchIds.has(batch.id))recordRetentionOwners(batch,'Another Trash entry');continue;}recordRetentionOwners(entry.value,entry.key==='ui-v1-dialogue'?'Current conversation':isConversationDialogueKey(entry.key)?'Conversation history':'Saved local settings');}
-     for(const entry of candidate.runs)recordRetentionOwners(entry.value,'Local activity data');
-     // Execution and notification links live inside versioned JSON bodies.
-     // Decode only these canonical record types; ordinary user text must not
-     // be treated as structured storage or silently rewritten.
-     for(const note of candidate.notes){
-      const read=note.ui?.recordType==='execution'?taskRunView:note.ui?.recordType==='notification'?noticeView:null;
-      if(read)for(const revision of note.revisions){const view=read({...note,revisions:[revision]});collectReferences(view,deletedIds,referencedIds);recordRetentionOwners(view,notePath(note),note.id);}
-     }
-     const blockedBatches=new Set([...referencedIds].map(id=>noteBatch.get(id)).filter((id):id is string=>!!id));
-     const newlyRetained=[...blockedBatches].filter(id=>!retainedBatchIds.has(id));
-     if(!newlyRetained.length)break;
-     newlyRetained.forEach(id=>retainedBatchIds.add(id));
-    }
-    try{validateState(candidate);}catch{throw new TrashPurgeError('referenced','Stored data has retained dependencies or cannot be validated');}
-    for(const id of deletedIds)tx.objectStore('notes').delete(id);
-    for(const key of originalKeys)tx.objectStore('runs').delete(key);
-    if(activityRunPlan){for(const key of activityRunPlan.deletedKeys)tx.objectStore('runs').delete(key);for(const [key,value] of activityRunPlan.replacements)tx.objectStore('runs').put(value,key);}
-    tx.objectStore('settings').put(nextTrash,'ui-v1-trash');for(const [key,value] of dialogueUpdates)tx.objectStore('settings').put(value,key);
-    result={trash:nextTrash,purgedBatchIds:[...deletedBatchIds],retainedBatchIds:[...retainedBatchIds],retainedReferences:[...retainedBatchIds].map(batchId=>({batchId,referencedBy:[...(retentionOwners.get(batchId)??[])].sort()})),...(dialogue?{dialogue}:{}),...(dialogueLinksRemoved?{dialogueLinksRemoved}:{}),...(activityEntriesRemoved?{activityEntriesRemoved}:{})};
+    const plan=planMemoryPurge(current,batches,expectedTrash,options,{projectNote,equal});
+    for(const id of plan.deletedIds)tx.objectStore('notes').delete(id);
+    for(const key of plan.originalKeys)tx.objectStore('runs').delete(key);
+    if(plan.activityRunPlan){for(const key of plan.activityRunPlan.deletedKeys)tx.objectStore('runs').delete(key);for(const [key,value] of plan.activityRunPlan.replacements)tx.objectStore('runs').put(value,key);}
+    tx.objectStore('settings').put(plan.result.trash,'ui-v1-trash');for(const [key,value] of plan.dialogueUpdates)tx.objectStore('settings').put(value,key);
+    result=plan.result;
    }catch(e){error=e;tx.abort();}});
    tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Permanent deletion failed'));
   });

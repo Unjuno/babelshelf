@@ -255,6 +255,13 @@ for(const name of ['prepareInputSubmission','planInputSubmission']){
 const submitStart=storeSource.indexOf('async submitInput('),submitEnd=storeSource.indexOf('\n async ',submitStart+1),submitBody=storeSource.slice(submitStart,submitEnd<0?undefined:submitEnd);
 if(!submitBody.includes('prepareInputSubmission(')||!submitBody.includes('planInputSubmission(')||!submitBody.includes('this.transaction')||!submitBody.includes('objectStore('))throw Error('KnowledgeStore.submitInput must delegate input planning and keep the IndexedDB write transaction');
 for(const policy of ['validateDialogue(','buildInputReadings(','validateOriginalLinks(','validateVoiceInputs(','validateInputReadings(','checkNotes('])if(submitBody.includes(policy))throw Error(`KnowledgeStore.submitInput must not own ${policy.slice(0,-1)} policy`);
+const memoryPurge=path.join(sourceRoot,'memory-purge.ts'),purgeStart=storeSource.indexOf('async purgeMemory('),purgeEnd=storeSource.indexOf('\n async ',purgeStart+1),purgeBody=storeSource.slice(purgeStart,purgeEnd<0?undefined:purgeEnd);
+const purgeOwners=[];
+for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+function\s+planMemoryPurge\s*\(/g))purgeOwners.push(file);
+if(purgeOwners.length!==1||purgeOwners[0]!==memoryPurge)throw Error('planMemoryPurge must have one implementation in memory-purge.ts');
+if(!purgeBody.includes("await import('./memory-purge.ts')")||!purgeBody.includes('planMemoryPurge(')||!purgeBody.includes('this.startTransaction')||!purgeBody.includes('objectStore('))throw Error('KnowledgeStore.purgeMemory must lazily plan Trash deletion and keep the atomic IndexedDB writes');
+if(staticGraph.get(store)?.includes(memoryPurge))throw Error('Trash purge planning must stay deferred until the user explicitly purges Trash');
+for(const policy of ['retentionOwners','collectMemoryReferences(','removeConversationMemoryReferences(','removeLinkedActivityEntries('])if(purgeBody.includes(policy))throw Error(`KnowledgeStore.purgeMemory must not own ${policy.replace('(','')} policy`);
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
