@@ -16,7 +16,7 @@ test('version history rendering belongs to its focused sheet while correction an
  assert.match(sheet,/onExport/);
  assert.match(prototype,/VersionHistorySheet/);
  assert.match(prototype,/canUndoCorrection\(receipt,current\)/);
- assert.match(prototype,/beginEdit\(current\);setEditBody\(body\)/);
+ assert.match(prototype,/beginEdit\(current\);memoryFileEdit\.setBody\(body\)/);
  assert.doesNotMatch(prototype,/Correction · v\{receipt\.beforeVersion\}/);
  assert.doesNotMatch(prototype,/Backup history · \{record\.source\.revisions\.length\}/);
 });
