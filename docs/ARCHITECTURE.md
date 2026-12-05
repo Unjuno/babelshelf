@@ -2,6 +2,8 @@
 
 Updated 2026-12-05. This document describes current ownership and runnable product boundaries. The accepted baseline and completed bounded Send refactor are documented in [architecture rationalization](ARCHITECTURE-RATIONALIZATION.md); current structural gaps and migration gates are in [architecture review](ARCHITECTURE-REVIEW.md). `ARCHITECTURE.txt` is retained as a historical 0.1 baseline.
 
+Instruction ownership follows the same boundaries: the repository `AGENTS.md` owns task execution, data safety and delivery; `PRODUCT-SPEC.md`, this map, `NEXT-REQUIREMENTS.md` and `REMAINING-GATES.md` own product behavior, code/state ownership, current implementation constraints and release evidence. The nested `design/prototype/AGENTS.md` is limited to shared mobile preview/runtime contracts and links back to those canonical sources; it is not a second product specification.
+
 ## Source-verified module map · 2026-12-05
 
 This map was checked against current TypeScript/JavaScript imports and the product entry. It is a responsibility map, not a claim that every boundary is already enforced.
