@@ -1,13 +1,13 @@
 import {validateCustomToolPackageSources} from './custom-tool-validation.ts';
 import type {CustomToolCapability,CustomToolPackage,CustomToolSourceRecord} from './custom-tool-types.ts';
 import {CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
+import {CUSTOM_TOOL_STARTER_CODE,CUSTOM_TOOL_STARTER_INPUT_SCHEMA} from './tool-package-authoring-contract.ts';
 export type {CustomInputField,CustomInputSchema,CustomToolPackage} from './custom-tool-types.ts';
 
 const utf8=new TextEncoder();
 const byteLength=(value:string)=>utf8.encode(value).byteLength;
 const safeText=(value:unknown,max:number)=>typeof value==='string'&&value.trim().length>0&&byteLength(value)<=max;
-export const CUSTOM_TOOL_STARTER_CODE='({ input }) => ({ value: input.query })';
-export const CUSTOM_TOOL_STARTER_INPUT_SCHEMA={type:'object',required:['query'],additionalProperties:false,properties:{query:{type:'string',minLength:1,maxLength:2000}}};
+export {CUSTOM_TOOL_STARTER_CODE,CUSTOM_TOOL_STARTER_INPUT_SCHEMA};
 
 /** Creates an inert package pair; the caller owns persistence and profile activation. */
 export function createCustomToolPackageFiles(input:{id:string;title:string;instructions:string;code:string;capabilities:readonly CustomToolCapability[];inputSchema?:unknown}):CustomToolSourceRecord[]{
