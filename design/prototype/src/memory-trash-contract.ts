@@ -9,6 +9,9 @@ export type RecoveryAction=
  |{kind:'delete';target:{kind:'file'|'folder';value:string};expectedNotes:NoteView[];id:string;label:string}
  |{kind:'restore';batch:RecoveryBatch};
 
+/** Result committed by the canonical store after restoring or withdrawing a Memory target. */
+export type MemoryRecoveryResult={folders:string[];trash:RecoveryBatch[]};
+
 /** User choices that may remove links while permanently deleting reviewed files. */
 export type PurgeMemoryOptions={removeConversationLinks?:boolean;removeActivityLinks?:boolean};
 
