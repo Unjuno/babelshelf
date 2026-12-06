@@ -1,31 +1,23 @@
 // @ts-expect-error Shared cancellable streaming hash is JavaScript.
-import {hashLocalModel} from '../../../dist/local-models.js';
+import {hashLocalModel,localVisionModelId,MAX_LOCAL_VISION_BYTES,validateLocalModel} from '../../../dist/local-models.js';
 // @ts-expect-error Shared streaming SHA-256 implementation is JavaScript.
 import {SHA256} from '../../../dist/sha256.js';
 import type {CustomVisionModel} from './model-registry-contract.ts';
 
 const paths=['chat_template.jinja','config.json','generation_config.json','preprocessor_config.json','processor_config.json','tokenizer.json','tokenizer_config.json','onnx/decoder_model_merged_q4f16.onnx','onnx/decoder_model_merged_q4f16.onnx_data','onnx/embed_tokens_q4f16.onnx','onnx/embed_tokens_q4f16.onnx_data','onnx/vision_encoder_q4f16.onnx','onnx/vision_encoder_q4f16.onnx_data'] as const;
-const maxBytes=2*1024*1024*1024;
+const maxBytes=MAX_LOCAL_VISION_BYTES;
 type Pin=CustomVisionModel['files'][number];
 type IO={directory:()=>Promise<FileSystemDirectoryHandle>};
 type Review={model:CustomVisionModel;files:File[];status:'execution-not-tested'};
 const defaultIO:IO={directory:async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-vision-custom-v1',{create:true})};
 const isRecord=(value:unknown):value is Record<string,any>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Stopped');};
-function packageHash(files:Pin[]){return new SHA256().update(new TextEncoder().encode(JSON.stringify(files))).hex();}
+function packageHash(files:Pin[]){return localVisionModelId(files).slice('local-vision-'.length);}
 
 export function validateCustomVisionModel(value:unknown):CustomVisionModel{
- if(!isRecord(value)||Object.keys(value).sort().join('|')!=='engine|files|id|inspection|label|revision|role')throw Error('Invalid custom Vision model');
- const model=value as CustomVisionModel;
- if(model.role!=='vision'||model.engine!=='transformers-lfm2-vl-onnx'||typeof model.label!=='string'||!model.label.trim()||model.label.length>100||/[\u0000-\u001f\u007f]/.test(model.label)||!Array.isArray(model.files)||model.files.length!==paths.length)throw Error('Unsupported custom Vision model');
- let total=0;
- for(let i=0;i<paths.length;i++){const pin=model.files[i];if(!isRecord(pin)||Object.keys(pin).sort().join('|')!=='bytes|path|sha256'||pin.path!==paths[i]||!Number.isSafeInteger(pin.bytes)||pin.bytes<1||!Number.isSafeInteger(total+=pin.bytes)||typeof pin.sha256!=='string'||!/^[a-f0-9]{64}$/.test(pin.sha256))throw Error('Unsupported custom Vision files');}
- if(total>maxBytes)throw Error('Custom Vision package exceeds the local import limit');
- const digest=packageHash(model.files);
- if(model.id!=='local-vision-'+digest||model.revision!=='sha256:'+digest)throw Error('Custom Vision identity mismatch');
- const inspection=model.inspection;
- if(!isRecord(inspection)||Object.keys(inspection).sort().join('|')!=='architecture|device|dtype|format|maxImageTokens|scope'||inspection.format!=='LFM2-VL-ONNX'||inspection.architecture!=='lfm2_vl'||inspection.device!=='webgpu'||inspection.dtype!=='q4f16'||inspection.maxImageTokens!==256||inspection.scope!=='image-text')throw Error('Custom Vision inspection mismatch');
- return model;
+ const validated=validateLocalModel(value) as CustomVisionModel;
+ if(validated.role!=='vision')throw Error('Invalid custom Vision model');
+ return validated;
 }
 function pathFor(file:File){
  const relative=(file as File&{webkitRelativePath?:string}).webkitRelativePath?.replaceAll('\\','/').split('/').filter(Boolean)??[],parts=relative.length?relative.slice(1):[];
@@ -57,7 +49,7 @@ async function readFile(model:CustomVisionModel,path:string,signal:AbortSignal,i
 }
 export async function readCustomVisionFile(model:CustomVisionModel,path:string,signal:AbortSignal,progress:(text:string)=>void=()=>{},io:IO=defaultIO){const file=await readFile(model,path,signal,io);progress('Verified · '+path);return file;}
 async function writeFile(file:File,pin:Pin,signal:AbortSignal,progress:(text:string)=>void,io:IO){
- check(signal);if(file.size!==pin.bytes||await hashLocalModel(file,{signal})!==pin.sha256)throw Error('Custom Vision asset verification failed');
+ check(signal);if(file.size!==pin.bytes)throw Error('Custom Vision asset verification failed');
  const reader=file.stream().getReader(),hash=new SHA256();let count=0,last=Date.now(),writer:FileSystemWritableFileStream|undefined;
  try{const directory=await io.directory();check(signal);const handle=await directory.getFileHandle(pin.sha256,{create:true});check(signal);writer=await handle.createWritable();for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;count+=value.length;if(count>pin.bytes)throw Error('Custom Vision asset verification failed');hash.update(value);await writer.write(value);if(Date.now()-last>250){progress('Saving · '+Math.round(count/pin.bytes*100)+'%');last=Date.now();}}check(signal);if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Custom Vision asset verification failed');await writer.close();check(signal);}
  catch(error){await writer?.abort().catch(()=>{});throw error;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
