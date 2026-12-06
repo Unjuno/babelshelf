@@ -1,4 +1,5 @@
 import type {ActivityRecord} from './activity-contract.ts';
+import type {RuntimeExecutionBackend,RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 import {builtinToolIds} from './tools/builtin-tools.ts';
 
 export type TurnWorkSummary={
@@ -11,6 +12,10 @@ export type TurnWorkSummary={
  decisionElapsedMs?:number;
  measuredToolCalls:number;
  toolElapsedMs?:number;
+ executionBackend?:RuntimeExecutionBackend|'mixed';
+ gpuFallbackReason?:RuntimeGpuFallbackReason|'mixed';
+ runtimeObservedGpuLayers?:number;
+ runtimeObservedGpuTotalLayers?:number;
 };
 
 function finiteCounter(value:unknown):value is number{
@@ -31,8 +36,24 @@ function isAgentTool(tool:string){
 
 /** Read-only rollup of measured model and registered-tool work from turn receipts. */
 export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWorkSummary|null{
- let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined;
+ let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined,executionBackend:RuntimeExecutionBackend|'mixed'|undefined,gpuFallbackReason:RuntimeGpuFallbackReason|'mixed'|undefined,runtimeObservedGpuLayers:number|undefined,runtimeObservedGpuTotalLayers:number|undefined,gpuLayerConflict=false;
+ const observeExecution=(metrics:Record<string,unknown>|undefined)=>{
+  const backend=metrics?.executionBackend;
+  if(backend==='webgpu'||backend==='cpu-wasm'||backend==='mixed')executionBackend=executionBackend&&executionBackend!==backend?'mixed':executionBackend==='mixed'?'mixed':backend;
+  const fallback=metrics?.gpuFallbackReason;
+  if(fallback==='webgpu-unavailable'||fallback==='webgpu-model-load-failed'||fallback==='webgpu-no-layers-offloaded'||fallback==='mixed')gpuFallbackReason=gpuFallbackReason&&gpuFallbackReason!==fallback?'mixed':gpuFallbackReason==='mixed'?'mixed':fallback;
+  const layers=metrics?.runtimeObservedGpuLayers,totalLayers=metrics?.runtimeObservedGpuTotalLayers;
+  if(layers===null||totalLayers===null)gpuLayerConflict=true;
+  if(Number.isSafeInteger(layers)&&Number.isSafeInteger(totalLayers)&&Number(layers)>=1&&Number(totalLayers)>=Number(layers)&&Number(totalLayers)<=1024){
+   if(runtimeObservedGpuLayers===undefined){runtimeObservedGpuLayers=Number(layers);runtimeObservedGpuTotalLayers=Number(totalLayers);}
+   else if(runtimeObservedGpuLayers!==layers||runtimeObservedGpuTotalLayers!==totalLayers)gpuLayerConflict=true;
+  }
+ };
  for(const activity of activities){
+  if(activity.tool==='model.load'&&activity.status!=='running'){
+   observeExecution(record(record(activity.output)?.metrics));
+   continue;
+  }
   if((activity.tool==='dialogue.plan'||activity.tool==='knowledge.answer'||activity.tool==='dialogue.compact'||activity.tool==='text.inspect'||activity.tool==='schedule.propose'||activity.tool==='memory.propose_correction')&&activity.status!=='running'){
    const inference=record(record(activity.output)?.inference);
    if(!inference)continue;
@@ -45,6 +66,7 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
    outputTokens=add(outputTokens,inference.outputTokens,true);
    tokenCountMs=add(tokenCountMs,inference.countMs);
    generationMs=add(generationMs,inference.generationWallMs);
+   observeExecution(inference);
    continue;
   }
   if(activity.tool==='decision.classify'&&activity.status!=='running'&&activity.finishedAt){
@@ -58,6 +80,6 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
   measuredToolCalls++;
   toolElapsedMs=add(toolElapsedMs,elapsed);
  }
- if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined)return null;
- return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{})};
+ if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined&&!executionBackend)return null;
+ return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{}),...(executionBackend?{executionBackend}:{}),...(executionBackend==='mixed'?{}:gpuFallbackReason?{gpuFallbackReason}:{}),...(!gpuLayerConflict&&executionBackend==='webgpu'&&runtimeObservedGpuLayers!==undefined?{runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}: {})};
 }

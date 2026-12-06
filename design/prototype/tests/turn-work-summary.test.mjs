@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {summarizeTurnWork} from '../src/turn-work-summary.ts';
+import {recordGenerationMeasurements} from '../src/inference-measurements.ts';
 
 function activity(tool,startedAt,finishedAt,status='succeeded',output){return {schema:1,id:`${tool}-${startedAt}`,tool,input:null,startedAt,finishedAt,status,...(output===undefined?{}:{output})};}
 
@@ -71,4 +72,28 @@ test('decision checks are visible separately and use their completed receipt int
  const rows=[activity('decision.classify','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.250Z','failed',{error:'not persisted'})];
  assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:0,decisionChecks:1,decisionElapsedMs:250,measuredToolCalls:0});
  assert.equal(summarizeTurnWork([{...rows[0],finishedAt:undefined,status:'running'}]),null);
+});
+
+test('verified execution backend and GPU layer evidence survive inference aggregation and activity summary',()=>{
+ const usage={measuredModelCalls:0};
+ recordGenerationMeasurements(usage,{text:'A short answer.',outputTokens:4,metrics:{runtimePromptTokens:12,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}});
+ assert.deepEqual(usage,{measuredModelCalls:0,promptTokens:12,outputTokens:4,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28});
+ const rows=[activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:usage})];
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:0,decisionChecks:0,promptTokens:12,outputTokens:4,measuredToolCalls:0,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28});
+});
+
+test('conflicting execution routes are reported as mixed without implying GPU layer totals',()=>{
+ const rows=[
+  activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:{measuredModelCalls:1,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}),
+  activity('knowledge.answer','2026-01-01T00:00:01.000Z','2026-01-01T00:00:02.000Z','succeeded',{inference:{measuredModelCalls:1,executionBackend:'cpu-wasm',gpuFallbackReason:'webgpu-model-load-failed'}}),
+ ];
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:2,decisionChecks:0,measuredToolCalls:0,executionBackend:'mixed'});
+});
+
+test('a failed generation still reports the backend confirmed by its completed model-load receipt',()=>{
+ const rows=[
+  activity('model.load','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{loaded:'lfm3-test',metrics:{executionBackend:'webgpu'}}),
+  activity('dialogue.plan','2026-01-01T00:00:01.000Z','2026-01-01T00:00:03.000Z','failed',{inference:{measuredModelCalls:1,generationWallMs:1800}}),
+ ];
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:1,decisionChecks:0,generationMs:1800,measuredToolCalls:0,executionBackend:'webgpu'});
 });
