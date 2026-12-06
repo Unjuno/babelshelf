@@ -3,12 +3,13 @@ import type {TextRuntime,EngineGenerationFormat,NativeToolPlanFormat} from './te
 import {createStructuredGrammar,createStructuredSchema} from './structured-grammar.ts';
 import {PlannerOutputError} from './planner-error.ts';
 import {nativeFinalActionBinding} from './native-output-format.ts';
+import type {RuntimeExecutionBackend,RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 // @ts-expect-error Shared native-tool transport bound is JavaScript.
 import {MAX_NATIVE_TOOL_CALLS,MAX_NATIVE_TOOL_DEFINITIONS} from '../../../dist/lfm-adapter.js';
 
 type Adapter={readonly loaded?:string|null;readonly nativeToolCalls?:boolean;readonly info?:{requestedThreads?:number;activeThreads?:number;actualGpuLayers?:number|null;totalModelLayers?:number|null;gpuLayerEvidence?:'cpu-route-requested'|'runtime-offload-log'|'unobserved';workerResources?:{compat?:boolean}}|null;readonly supportsExactCount:boolean;readonly maxReplyTokens:number;preflightBackend?:(backend:'cpu'|'webgpu')=>Promise<void>|void;load:(file:File,id:string,options:{backend:'cpu'|'webgpu';preflighted?:boolean})=>Promise<unknown>;unload:()=>Promise<void>;abort:()=>void;onProgress?:(value:string)=>void;count:(messages:any[],options:{json:boolean;tools?:NativeToolPlanFormat['tools']})=>Promise<number>;generate:(messages:any[],options:{json:boolean;maxTokens:number;onAnswerPreview?:(text:string)=>void;jsonSchema?:Record<string,unknown>;tools?:NativeToolPlanFormat['tools']})=>Promise<{text:string;assistantContent?:string;finishReason?:string;toolCalls?:{id?:string;name:string;arguments:Record<string,unknown>}[];inputTokens?:number|null;outputTokens?:number;firstContentMs?:number|null;totalMs?:number;tokensPerSecond?:number|null;timings?:{prompt_ms?:number;predicted_ms?:number;predicted_per_second?:number;prompt_n?:number;cache_n?:number}|null}>};
 type Manifest={contextTokens:number;runtime:{revision:string};models:{id:string;revision:string;engine?:string;contextTokens:number;maxReplyTokens?:number;file:{name:string;bytes:number}}[]};
-function observedExecutionBackend(requested:'cpu'|'webgpu',info:Adapter['info']):'cpu-wasm'|'webgpu'|undefined{
+function observedExecutionBackend(requested:'cpu'|'webgpu',info:Adapter['info']):RuntimeExecutionBackend|undefined{
  if(requested==='cpu')return 'cpu-wasm';
  const actual=info?.actualGpuLayers,total=info?.totalModelLayers;
  if(info?.gpuLayerEvidence!=='runtime-offload-log'||typeof actual!=='number'||typeof total!=='number'||!Number.isSafeInteger(actual)||!Number.isSafeInteger(total)||total<1||actual<1||actual>total)return;
@@ -52,7 +53,7 @@ export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backe
  const standardContexts=[2048,4096,8192,16384,32768],lfm3Contexts=[...standardContexts,65536,131072,262144],supports=(engine:string|undefined,size:number)=>(engine==='wllama-lfm3'?lfm3Contexts:standardContexts).includes(size);
  const topContextSupported=supports(undefined,fixed.contextTokens)||fixed.models.some(m=>m.engine==='wllama-lfm3'&&m.contextTokens===fixed.contextTokens);
  if(!topContextSupported||!fixed.runtime.revision||!fixed.models.length||new Set(fixed.models.map(m=>m.id)).size!==fixed.models.length||fixed.models.some(m=>!m.id||!m.revision||!supports(m.engine,m.contextTokens)||m.maxReplyTokens!==undefined&&(!Number.isSafeInteger(m.maxReplyTokens)||m.maxReplyTokens<1||m.maxReplyTokens>m.contextTokens)||!m.file.name||!Number.isSafeInteger(m.file.bytes)||m.file.bytes<1)||!Number.isSafeInteger(adapter.maxReplyTokens)||adapter.maxReplyTokens<1||adapter.maxReplyTokens>262144)throw Error('Invalid LFM text runtime manifest');
- let epoch=0,busy=false,loadedExecutionBackend:'cpu-wasm'|'webgpu'|undefined,loadedRuntimeVariant:'standard'|'compatibility'|undefined,loadedGpuFallbackReason:'webgpu-unavailable'|'webgpu-model-load-failed'|'webgpu-no-layers-offloaded'|undefined;
+ let epoch=0,busy=false,loadedExecutionBackend:RuntimeExecutionBackend|undefined,loadedRuntimeVariant:'standard'|'compatibility'|undefined,loadedGpuFallbackReason:RuntimeGpuFallbackReason|undefined;
  async function operation<T>(work:(check:()=>void)=>Promise<T>):Promise<T>{if(busy)throw Error('Model busy');busy=true;const own=epoch,check=()=>{if(own!==epoch)throw Error('Stopped');};try{const result=await work(check);check();return result;}finally{busy=false;}}
  const raw:TextRuntime={get plannerProtocol(){return adapter.nativeToolCalls?'native-tool-calls':'json';},get manifest(){const selected=fixed.models.find(m=>m.id===(adapter.loaded??''));return {...structuredClone(fixed),contextTokens:selected?.contextTokens??fixed.contextTokens,maxOutputTokens:selected?.maxReplyTokens??adapter.maxReplyTokens};},get loaded(){return adapter.loaded??'';},get assets(){return readAssets();},
   async load(id){const model=fixed.models.find(m=>m.id===id);if(!model)throw Error('Unknown LFM model');return operation(async check=>{
@@ -60,7 +61,7 @@ export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backe
    // manifest. Avoid rereading and rehashing a multi-gigabyte OPFS file, then
    // tearing down the live GPU/CPU session on repeated turns.
    if(adapter.loaded===id){check();if(!adapter.supportsExactCount)throw Error('Exact pre-generation token count unavailable');return { ...(loadedExecutionBackend?{executionBackend:loadedExecutionBackend}:{}),...(loadedRuntimeVariant?{runtimeVariant:loadedRuntimeVariant}:{}),...(loadedGpuFallbackReason?{gpuFallbackReason:loadedGpuFallbackReason}:{}) };}
-   const totalStarted=performance.now();let effectiveBackend:'cpu'|'webgpu',backendPreflighted=false,gpuFallbackReason:'webgpu-unavailable'|'webgpu-model-load-failed'|'webgpu-no-layers-offloaded'|undefined;
+   const totalStarted=performance.now();let effectiveBackend:'cpu'|'webgpu',backendPreflighted=false,gpuFallbackReason:RuntimeGpuFallbackReason|undefined;
    if(backend==='auto'){
     try{if(adapter.preflightBackend){await adapter.preflightBackend('webgpu');backendPreflighted=true;}effectiveBackend='webgpu';}
     catch(error){if((error as {code?:unknown}|null)?.code!=='webgpu_unavailable')throw error;effectiveBackend='cpu';gpuFallbackReason='webgpu-unavailable';(onProgress??adapter.onProgress)?.('WebGPU unavailable · Using CPU/WASM');if(adapter.preflightBackend){await adapter.preflightBackend('cpu');backendPreflighted=true;}}
@@ -103,5 +104,5 @@ export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backe
   });},
  };
  const inference=createTextInference(()=>raw);
- return {...inference,get manifest(){return raw.manifest;},get plannerProtocol(){return adapter.nativeToolCalls?'native-tool-calls':'json';},get loaded(){return raw.loaded;},get assets(){return raw.assets;},async unload(){if(busy)throw Error('Model busy');inference.stop();return operation(async check=>{await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;check();});}};
+ return {...inference,get manifest(){return raw.manifest;},get plannerProtocol(){return adapter.nativeToolCalls?'native-tool-calls':'json';},get loaded(){return raw.loaded;},get assets(){return readAssets();},async unload(){if(busy)throw Error('Model busy');inference.stop();return operation(async check=>{await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;check();});}};
 }
