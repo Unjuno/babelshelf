@@ -41,6 +41,14 @@ test('failed generation retains only validated live prompt counters and never ge
  assert.equal('text' in snapshots.at(-1),false);
 });
 
+test('stopped generation persists the latest cumulative runtime timing snapshot without streamed text',async()=>{
+ const usage={measuredModelCalls:0},snapshots=[],runtime={async count(){return {prompt_tokens:100};},async generate(_messages,_tokens,_format,_preview,onProgress){onProgress({promptProcessedTokens:80,promptTotalTokens:100});onProgress({runtimeMetrics:{runtimePromptTokens:100,runtimeCachedTokens:20,runtimePrefillMs:450,outputTokens:3}});onProgress({runtimeMetrics:{runtimeDecodeMs:900,outputTokens:4,private:'drop'}});throw Error('Stopped');}};
+ const observed=observeInference(runtime,usage,value=>snapshots.push(value));
+ await assert.rejects(observed.generate([],16,'prose'),/Stopped/);
+ assert.equal(usage.promptTokens,100);assert.equal(usage.runtimeCachedTokens,20);assert.equal(usage.runtimePrefillMs,450);assert.equal(usage.runtimeDecodeMs,900);assert.equal(usage.outputTokens,4);
+ assert.equal(usage.lastGenerationProgress,undefined);assert.equal('text' in snapshots.at(-1),false);assert.equal('private' in snapshots.at(-1),false);
+});
+
 test('completed generation removes transient partial counters after recording final metrics',async()=>{
  const usage={measuredModelCalls:0},runtime={async count(){return {prompt_tokens:8};},async generate(_messages,_tokens,_format,_preview,onProgress){onProgress({promptProcessedTokens:8,promptTotalTokens:8});return {text:'done',outputTokens:1,metrics:{runtimePrefillMs:120}};}};
  const observed=observeInference(runtime,usage);await observed.generate([],16,'prose');
