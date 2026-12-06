@@ -3,7 +3,6 @@ import {validateLocalModel} from '../../../dist/local-models.js';
 import {OCR_LANGUAGES,type OcrLanguage} from './ocr-assets.ts';
 import speechLanguages from './speech-languages.json' with {type:'json'};
 import {settings} from './app-settings.ts';
-import {validateCustomVisionModel} from './custom-vision-assets.ts';
 import type {CustomDecisionModel,CustomLocalModel,CustomSpeechModel,CustomVisionModel,UserModelSet} from './model-registry-contract.ts';
 import {semanticEmbeddingManifests} from './semantic-embedding-manifest.ts';
 
@@ -16,8 +15,8 @@ export type ModelPreferences=ReturnType<typeof createModelPreferenceDefaults>;
 export function validateModelPreferences(value:unknown):ModelPreferences{
  const m=value as ModelPreferences;
  if(![8192,16384,32768,65536,131072,262144].includes(m.lfm3ContextTokens)||!Array.isArray(m.customModels)||m.customModels.length>64||!Array.isArray(m.customDecisionModels)||m.customDecisionModels.length>32||!Array.isArray(m.customSpeechModels)||m.customSpeechModels.length>32||!Array.isArray(m.customVisionModels)||m.customVisionModels.length>32||!Array.isArray(m.customSets)||m.customSets.length>32||typeof m.searchModel!=='string'||!Array.isArray(m.searchLibrary)||new Set(m.searchLibrary).size!==m.searchLibrary.length||m.searchLibrary.some(id=>!semanticEmbeddingManifests.some(manifest=>manifest.id===id))||m.searchModel!==''&&!m.searchLibrary.includes(m.searchModel))throw Error('Unsupported custom model registry or LFM3 context window');
- m.customModels=m.customModels.map(validateLocalModel);m.customDecisionModels=m.customDecisionModels.map(validateLocalModel);m.customSpeechModels=m.customSpeechModels.map(validateLocalModel);m.customVisionModels=m.customVisionModels.map(validateCustomVisionModel);
- if(m.customModels.some(x=>x.role!=='text')||m.customDecisionModels.some(x=>x.role!=='decision')||m.customSpeechModels.some(x=>x.role!=='speech')||new Set([...m.customModels,...m.customDecisionModels,...m.customSpeechModels,...m.customVisionModels].map(x=>x.id)).size!==m.customModels.length+m.customDecisionModels.length+m.customSpeechModels.length+m.customVisionModels.length)throw Error('Duplicate or mismatched custom model');
+ m.customModels=m.customModels.map(validateLocalModel);m.customDecisionModels=m.customDecisionModels.map(validateLocalModel);m.customSpeechModels=m.customSpeechModels.map(validateLocalModel);m.customVisionModels=m.customVisionModels.map(validateLocalModel);
+ if(m.customModels.some(x=>x.role!=='text')||m.customDecisionModels.some(x=>x.role!=='decision')||m.customSpeechModels.some(x=>x.role!=='speech')||m.customVisionModels.some(x=>x.role!=='vision')||new Set([...m.customModels,...m.customDecisionModels,...m.customSpeechModels,...m.customVisionModels].map(x=>x.id)).size!==m.customModels.length+m.customDecisionModels.length+m.customSpeechModels.length+m.customVisionModels.length)throw Error('Duplicate or mismatched custom model');
  if(!Array.isArray(m.visionLibrary)||new Set(m.visionLibrary).size!==m.visionLibrary.length||m.visionLibrary.some(id=>id!==settings.models.vision[0].value&&!m.customVisionModels.some(model=>model.id===id))||m.visionModel!==''&&!m.visionLibrary.includes(m.visionModel))throw Error('Unsupported vision model');
  if(!Array.isArray(m.ocrLibrary)||new Set(m.ocrLibrary).size!==m.ocrLibrary.length||m.ocrLibrary.some(id=>id!=='tesseract-7')||m.ocrModel!==''&&!m.ocrLibrary.includes(m.ocrModel)||!OCR_LANGUAGES.includes(m.ocrLanguage))throw Error('Unsupported image reader');
  if(!speechLanguages.includes(m.transcriptionLanguage))throw Error('Unsupported transcription language');

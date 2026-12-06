@@ -6,6 +6,7 @@ import {eligibleTextEngine} from './local-engines.js';
 export const MAX_LOCAL_MODEL_BYTES=8*1024*1024*1024;
 export const MAX_LOCAL_DECISION_BYTES=2*1024*1024*1024;
 export const MAX_LOCAL_SPEECH_BYTES=2*1024*1024*1024;
+export const MAX_LOCAL_VISION_BYTES=2*1024*1024*1024;
 // Context is an explicit runtime choice. Larger values are not assumed to fit
 // every device; the caller must expose them as higher-memory options.
 export const LOCAL_TEXT_CONTEXT_OPTIONS=Object.freeze([2048,4096,8192,16384,32768]);
@@ -18,6 +19,8 @@ const safeText=s=>typeof s==='string'&&s.trim().length>0&&s.length<=100&&!s.incl
 const decisionPaths=['config.json','tokenizer.json','tokenizer_config.json','onnx/model_quantized.onnx','onnx/model_quantized.onnx_data'];
 export const localSpeechModelId=files=>'local-speech-'+new SHA256().update(new TextEncoder().encode(JSON.stringify(files.map(({path,bytes,sha256})=>({path,bytes,sha256}))))).hex();
 export function localDecisionModelId(files){const pins=files.map(({path,bytes,sha256})=>({path,bytes,sha256}));return 'local-decision-'+new SHA256().update(new TextEncoder().encode(JSON.stringify(pins))).hex();}
+const visionPaths=['chat_template.jinja','config.json','generation_config.json','preprocessor_config.json','processor_config.json','tokenizer.json','tokenizer_config.json','onnx/decoder_model_merged_q4f16.onnx','onnx/decoder_model_merged_q4f16.onnx_data','onnx/embed_tokens_q4f16.onnx','onnx/embed_tokens_q4f16.onnx_data','onnx/vision_encoder_q4f16.onnx','onnx/vision_encoder_q4f16.onnx_data'];
+export function localVisionModelId(files){const pins=files.map(({path,bytes,sha256})=>({path,bytes,sha256}));return 'local-vision-'+new SHA256().update(new TextEncoder().encode(JSON.stringify(pins))).hex();}
 export function validateLocalModel(value){
  if(value?.role==='speech'){
   const paths=['config.json','generation_config.json','preprocessor_config.json','tokenizer.json','tokenizer_config.json','special_tokens_map.json','onnx/encoder_model_quantized.onnx','onnx/decoder_model_merged_quantized.onnx'];
@@ -30,6 +33,12 @@ export function validateLocalModel(value){
   if(!exact(value,['id','label','role','engine','revision','files','inspection'])||value.engine!=='onnx-d1-text'||!safeText(value.label)||!Array.isArray(value.files)||value.files.length!==decisionPaths.length||!exact(value.inspection,['format','architecture','contextTokens','inputLimit','scope']))fail();
   let total=0;for(const [index,file] of value.files.entries()){if(!exact(file,['path','bytes','sha256'])||file.path!==decisionPaths[index]||!Number.isSafeInteger(file.bytes)||file.bytes<1||file.bytes>MAX_LOCAL_DECISION_BYTES||typeof file.sha256!=='string'||!/^[a-f0-9]{64}$/.test(file.sha256))fail();total+=file.bytes;}
   const i=value.inspection;if(total>MAX_LOCAL_DECISION_BYTES||i.format!=='D1-ONNX'||i.architecture!=='d1_omni'||i.contextTokens!==16384||i.inputLimit!==2048||i.scope!=='text-only'||value.id!==localDecisionModelId(value.files)||value.revision!=='sha256:'+value.id.slice('local-decision-'.length))fail();
+  return structuredClone(value);
+ }
+ if(value?.role==='vision'){
+  if(!exact(value,['id','label','role','engine','revision','files','inspection'])||value.engine!=='transformers-lfm2-vl-onnx'||!safeText(value.label)||/[\u0000-\u001f\u007f]/.test(value.label)||!Array.isArray(value.files)||value.files.length!==visionPaths.length||!exact(value.inspection,['format','architecture','device','dtype','maxImageTokens','scope']))fail();
+  let total=0;for(const [index,file] of value.files.entries()){if(!exact(file,['path','bytes','sha256'])||file.path!==visionPaths[index]||!Number.isSafeInteger(file.bytes)||file.bytes<1||file.bytes>MAX_LOCAL_VISION_BYTES||typeof file.sha256!=='string'||!/^[a-f0-9]{64}$/.test(file.sha256))fail();total+=file.bytes;}
+  const i=value.inspection;if(total>MAX_LOCAL_VISION_BYTES||i.format!=='LFM2-VL-ONNX'||i.architecture!=='lfm2_vl'||i.device!=='webgpu'||i.dtype!=='q4f16'||i.maxImageTokens!==256||i.scope!=='image-text'||value.id!==localVisionModelId(value.files)||value.revision!=='sha256:'+value.id.slice('local-vision-'.length))fail();
   return structuredClone(value);
  }
   const hasContextTokens=Object.hasOwn(value??{},'contextTokens');const textKeys=['id','label','role','engine','revision','file','inspection'];if(hasContextTokens)textKeys.push('contextTokens');if(Object.hasOwn(value??{},'source'))textKeys.push('source');
