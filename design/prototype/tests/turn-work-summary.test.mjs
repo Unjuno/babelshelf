@@ -64,6 +64,16 @@ test('failed generation exposes the latest exact input count separately from run
  assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:1,decisionChecks:0,lastCountedPromptTokens:337,generationMs:300000,measuredToolCalls:0});
 });
 
+test('runtime prefill, decode and cache totals are shown only when reported',()=>{
+ const rows=[
+  activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:{measuredModelCalls:1,runtimePrefillMs:1200,runtimeDecodeMs:500,runtimeCachedTokens:40}}),
+  activity('knowledge.answer','2026-01-01T00:00:01.000Z','2026-01-01T00:00:02.000Z','failed',{inference:{measuredModelCalls:1,runtimePrefillMs:800,runtimeDecodeMs:300,runtimeCachedTokens:25}}),
+  activity('knowledge.answer','2026-01-01T00:00:02.000Z','2026-01-01T00:00:03.000Z','failed',{inference:{measuredModelCalls:1,generationWallMs:300}}),
+ ];
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:3,decisionChecks:0,runtimePrefillMs:2000,runtimeDecodeMs:800,runtimeCachedTokens:65,generationMs:300,measuredToolCalls:0});
+ assert.deepEqual(summarizeTurnWork([activity('knowledge.answer','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','failed',{inference:{runtimePrefillMs:-1,runtimeDecodeMs:Infinity,runtimeCachedTokens:2.5}})]),null);
+});
+
 test('a later failed exact count clears an earlier count from the turn summary',()=>{
  const rows=[
   activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:{measuredModelCalls:1,lastCountedPromptTokens:120}}),

@@ -2,10 +2,10 @@ import {expect,test} from '@playwright/test';
 import {startActivity,finishActivity} from '../src/harness-activity.ts';
 
 test('activity sheet excludes unmeasured model calls from its saved work summary',async({page})=>{
- const plan=finishActivity(startActivity('dialogue.plan',{}),{output:{inference:{promptTokens:120,outputTokens:15,countMs:5.5,generationWallMs:700.2,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}});
+ const plan=finishActivity(startActivity('dialogue.plan',{}),{output:{inference:{promptTokens:120,outputTokens:15,countMs:5.5,generationWallMs:700.2,runtimePrefillMs:110,runtimeDecodeMs:210,runtimeCachedTokens:10,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}});
  const modelLoad=finishActivity(startActivity('model.load',{}),{output:{metrics:{executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}});
  const compact=finishActivity(startActivity('dialogue.compact',{priorTurns:5}),{output:{compaction:{through:3,summaryCharacters:72},inference:{measuredModelCalls:2,promptTokens:40,outputTokens:8,countMs:4,generationWallMs:200}}});
- const answer=finishActivity(startActivity('knowledge.answer',{}),{output:{model:{id:'fixture'},sourceCount:1,inference:{measuredModelCalls:3,promptTokens:80,outputTokens:10,countMs:2.5,generationWallMs:300.4,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}});
+ const answer=finishActivity(startActivity('knowledge.answer',{}),{output:{model:{id:'fixture'},sourceCount:1,inference:{measuredModelCalls:3,promptTokens:80,outputTokens:10,countMs:2.5,generationWallMs:300.4,runtimePrefillMs:260,runtimeDecodeMs:300,runtimeCachedTokens:20,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}});
  const failed=finishActivity(startActivity('knowledge.answer',{}),{error:Error('Runtime unavailable'),output:{inference:{measuredModelCalls:1,lastCountedPromptTokens:337,generationWallMs:100}}});
  const search=finishActivity(startActivity('memory.search',{query:'fixture'}),{output:[]});
  const decision=finishActivity(startActivity('decision.classify',{model:'fixture'}),{output:{route:{reason:'fixture'}}});
@@ -14,6 +14,7 @@ test('activity sheet excludes unmeasured model calls from its saved work summary
  await page.reload();await page.getByRole('button',{name:'View activity',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Activity',exact:true}),summary=dialog.getByRole('region',{name:'Turn work summary'});
  await expect(summary).toBeVisible();await expect(summary).toContainText(/Recorded phases only · not total turn time/);await expect(summary).toContainText(/Text model attempts\s*6/);await expect(summary).toContainText(/Decision checks · receipt time\s*1/);await expect(summary).toContainText(/Prompt tokens · observed\s*240/);await expect(summary).toContainText(/Last input count · exact\s*337/);await expect(summary).toContainText(/Generated tokens · observed\s*33/);await expect(summary).toContainText(/Text route · observed\s*WebGPU · 24\/28 GPU layers/);await expect(summary).toContainText(/Token counting\s*12 ms/);await expect(summary).toContainText(/Text generation\s*1\.3 s/);await expect(summary).toContainText(/Tool calls · receipt time\s*1/);
+ await expect(summary).toContainText(/Runtime prefill · reported\s*370 ms/);await expect(summary).toContainText(/Runtime decode · reported\s*510 ms/);await expect(summary).toContainText(/Prompt cache tokens · reported\s*30/);await expect(summary).toContainText(/Missing phases are not counted as zero/);
  const first=dialog.locator('details.activity-entry').first();await first.locator(':scope > summary').click();const technical=first.locator('details.activity-technical-details');await expect(technical.getByText('Technical details',{exact:true})).toBeVisible();await expect(first.locator('pre.activity-data').first()).toBeHidden();await technical.locator(':scope > summary').click();await expect(first.locator('pre.activity-data').first()).toBeVisible();
 });
 
