@@ -34,6 +34,22 @@ failure. Submission/model/schedule tests pass 120/120. The current candidate
 has passed all deterministic and browser quality stages; Audit 18 real-model
 schedule, backup and feedback failures remain unreproduced on this candidate.
 
+### Architecture A110 · 2026-12-06
+
+PR #320 moved session-local product-runtime readiness, preparation progress,
+verification fencing, service-worker invalidation and shared cancellation into
+`use-product-runtime-assets.ts`, leaving pinned runtime messaging/acquisition in
+`product-runtime-assets.ts` and explicit role/network choices in the product
+composition root. Local tests, builds and browser acceptance are recorded in
+`ARCHITECTURE-REVIEW.md`. Exact-head workflow
+[47598568494](https://github.com/Unjuno/babelshelf/actions/runs/47598568494)
+and post-merge main workflow
+[47599996045](https://github.com/Unjuno/babelshelf/actions/runs/47599996045)
+both passed all 20 stages. PR #320 merged as
+`1a53c267f5e72d0691c139681cf2c2020fd7f4ed`. A real-device download/Stop race
+was not exercised; this architecture-only batch was not deployed to the public
+Site and does not close product release gates.
+
 ### Muse Audit 19 · public Site v385 · 2026-11-22 JST
 
 The auditor confirmed worker `064f6378b888213a` / `index-DOB_F15s.js` three
