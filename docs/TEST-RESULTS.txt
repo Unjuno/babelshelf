@@ -1,4 +1,12 @@
-## Current status · 2026-11-27
+## Current status · 2026-12-06
+
+Site v429 publishes product build `37c8e49d6dff0939` from product main `25e25aa1b1c718f0983eb8e902ed9d4da64c53ce` after PR #333/A114. The post-merge GitHub quality workflow [47635911623](https://github.com/Unjuno/babelshelf/actions/runs/47635911623) passed all 20 stages. Site source `a285657ee4fa8c2c1246e53c2b1f309388a33227`, saved version `appgprj_6ad46c7eb3a88191b67b5fded25711d5~appgver_78ec0ad6e7888191978ef55ee07e90d8`, deployment `appgdep_6b1535e0eef48191add5f686926dc037` succeeded. The Site stayed public at `https://babelshelf.com`.
+
+Public no-cache checks verified build `37c8e49d6dff0939`, 173 assets, `/sw.js` HTTP 200, and entry `/assets/index-D1XYdbwJ.js` HTTP 200 with 265,921 bytes and SHA-256 `0b977c4bd77c95b9b26900ece22f61f29ed4ee4b4529e528b8f6a91933e1477a`, matching the local manifest. An Edge browser tab displayed the PWA welcome/onboarding screen. No model preparation or inference was performed in that tab, and no inference test was performed on v429. Earlier v428 real-Q4 output is not post-A114 evidence. The package was locally verified for offline shell delivery, HTTP method behavior, mutable-shell cache policy and exact decompressed ONNX WASM bytes before publication.
+
+General release remains **DO-NOT-SHIP**. See the current open gates below and in [REMAINING-GATES.md](REMAINING-GATES.md).
+
+## Previous detailed status · 2026-11-27
 
 Audit 20 explicit-enabled-tool routing candidate: product main commit `53ec69e2b1699083c8e9a7b44761cd7f0c2ef5b9`, PR #164. Build `fd1a5f5d44412608` (170 verified assets, `index-Cn-NEkSo.js`). `decisionMayRouteRequest` bypasses optional read-only Decision classification when the request explicitly names an enabled tool ID. Focused Turn routing/submission tests passed 128/128; deterministic end-to-end fixture proves Decision load/classify 0 calls and Text planner→`time.now` local tool→saved answer. Full local quality passed; the exact-head GitHub workflow [45942158375](https://github.com/Unjuno/babelshelf/actions/runs/45942158375) and post-merge main workflow [45943739112](https://github.com/Unjuno/babelshelf/actions/runs/45943739112) passed all 17 stages. This does not establish a real-model Decision/tool path or reproduce the historical Muse Q4 `GatherBlockQuantized` session failure.
 
