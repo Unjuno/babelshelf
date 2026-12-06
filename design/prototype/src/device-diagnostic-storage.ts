@@ -16,7 +16,7 @@ function validHardwareDiagnostic(value:unknown):value is HardwareDiagnostic{
 }
 const validRuntimeMetrics=(value:unknown):value is RuntimeGenerationMetrics=>{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const item=value as Record<string,unknown>,allowed=new Set(['countMs','visibleTextTtftMs','generationMs','outputTokens','generationTokensPerSecond','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers','runtimePromptTokens','runtimeCachedTokens','runtimePrefillMs','runtimeTtftMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth','memoryBefore','memoryAfter']);
+ const item=value as Record<string,unknown>,allowed=new Set(['countMs','visibleTextTtftMs','generationMs','outputTokens','generationTokensPerSecond','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers','runtimePromptTokens','runtimeCachedTokens','runtimePrefillMs','runtimeTtftMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth','executionBackend','gpuFallbackReason','memoryBefore','memoryAfter']);
  for(const [key,entry]of Object.entries(item)){
   if(!allowed.has(key))return false;
   if(key==='memoryBefore'||key==='memoryAfter'){
