@@ -4,6 +4,8 @@ Site v429 publishes product build `37c8e49d6dff0939` from product main `25e25aa1
 
 Public no-cache checks verified build `37c8e49d6dff0939`, 173 assets, `/sw.js` HTTP 200, and entry `/assets/index-D1XYdbwJ.js` HTTP 200 with 265,921 bytes and SHA-256 `0b977c4bd77c95b9b26900ece22f61f29ed4ee4b4529e528b8f6a91933e1477a`, matching the local manifest. An Edge browser tab displayed the PWA welcome/onboarding screen. No model preparation or inference was performed in that tab, and no inference test was performed on v429. Earlier v428 real-Q4 output is not post-A114 evidence. The package was locally verified for offline shell delivery, HTTP method behavior, mutable-shell cache policy and exact decompressed ONNX WASM bytes before publication.
 
+The configured public feedback endpoint was probed without submitting valid feedback: CORS preflight returned `204` with `POST, OPTIONS`, and a schema-invalid JSON POST returned `400 invalid-feedback`. This confirms POST routing but does not reproduce Muse's reported 405 for a valid browser submission. No feedback record was created; the P1 gate remains open pending a sanitized capture of the failing request/response and a draft-retention check.
+
 General release remains **DO-NOT-SHIP**. See the current open gates below and in [REMAINING-GATES.md](REMAINING-GATES.md).
 
 ## Previous detailed status · 2026-11-27
