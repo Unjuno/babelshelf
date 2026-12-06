@@ -48,6 +48,20 @@ test('Restore backup opens a review and restores its note through the Settings f
  await expect(page.locator('.file-body')).toContainText('Restore UI roundtrip · preserved local record');
 });
 
+test('cancelling Restore backup selection explains that nothing changed',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Local files',exact:true}).click();
+ const chooserPromise=page.waitForEvent('filechooser');
+ await page.getByRole('button',{name:'Restore backup',exact:true}).click();
+ const chooser=await chooserPromise;
+ await chooser.element().dispatchEvent('cancel');
+ await expect(page.getByRole('status')).toContainText('No backup selected · nothing changed');
+ await expect(page.getByRole('button',{name:'Restore backup',exact:true})).toBeEnabled();
+ await expect(page.getByRole('dialog',{name:'Restore backup?'})).toHaveCount(0);
+});
+
 test('Restore backup keeps invalid-file errors visible in Local files and leaves storage unchanged',async({page})=>{
  await page.goto('/');
  await page.getByRole('button',{name:'Input',exact:true}).click();
