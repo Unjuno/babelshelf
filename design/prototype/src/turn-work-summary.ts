@@ -1,5 +1,5 @@
 import type {ActivityRecord} from './activity-contract.ts';
-import type {RuntimeExecutionBackend,RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,type RuntimeExecutionBackend,type RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 import {builtinToolIds} from './tools/builtin-tools.ts';
 
 export type TurnWorkSummary={
@@ -39,9 +39,9 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
  let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined,executionBackend:RuntimeExecutionBackend|'mixed'|undefined,gpuFallbackReason:RuntimeGpuFallbackReason|'mixed'|undefined,runtimeObservedGpuLayers:number|undefined,runtimeObservedGpuTotalLayers:number|undefined,gpuLayerConflict=false;
  const observeExecution=(metrics:Record<string,unknown>|undefined)=>{
   const backend=metrics?.executionBackend;
-  if(backend==='webgpu'||backend==='cpu-wasm'||backend==='mixed')executionBackend=executionBackend&&executionBackend!==backend?'mixed':executionBackend==='mixed'?'mixed':backend;
+  if(isRuntimeExecutionBackend(backend)||backend==='mixed')executionBackend=executionBackend&&executionBackend!==backend?'mixed':executionBackend==='mixed'?'mixed':backend;
   const fallback=metrics?.gpuFallbackReason;
-  if(fallback==='webgpu-unavailable'||fallback==='webgpu-model-load-failed'||fallback==='webgpu-no-layers-offloaded'||fallback==='mixed')gpuFallbackReason=gpuFallbackReason&&gpuFallbackReason!==fallback?'mixed':gpuFallbackReason==='mixed'?'mixed':fallback;
+  if(isRuntimeGpuFallbackReason(fallback)||fallback==='mixed')gpuFallbackReason=gpuFallbackReason&&gpuFallbackReason!==fallback?'mixed':gpuFallbackReason==='mixed'?'mixed':fallback;
   const layers=metrics?.runtimeObservedGpuLayers,totalLayers=metrics?.runtimeObservedGpuTotalLayers;
   if(layers===null||totalLayers===null)gpuLayerConflict=true;
   if(Number.isSafeInteger(layers)&&Number.isSafeInteger(totalLayers)&&Number(layers)>=1&&Number(totalLayers)>=Number(layers)&&Number(totalLayers)<=1024){
