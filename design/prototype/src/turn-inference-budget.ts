@@ -1,13 +1,15 @@
 import type {TextEngine} from './text-inference-contract.ts';
+import {safeRuntimeMetrics,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
 
 export const MAX_TURN_GENERATION_TOKENS=131_072;
 export const MAX_TURN_GENERATION_MS=3_600_000;
 export class TurnInferenceBudgetError extends Error{
  readonly code='generation_budget_exhausted';
  readonly cause:'tokens'|'time';
- constructor(cause:'tokens'|'time'){
+ readonly runtimeMetrics?:RuntimeGenerationMetrics;
+ constructor(cause:'tokens'|'time',runtimeMetrics?:unknown){
   super(cause==='tokens'?'Generation token budget reached':'Generation time budget reached');
-  this.name='TurnInferenceBudgetError';this.cause=cause;
+  this.name='TurnInferenceBudgetError';this.cause=cause;this.runtimeMetrics=safeRuntimeMetrics(runtimeMetrics);
  }
 }
 export type TurnInferenceBudget={
@@ -27,7 +29,7 @@ export function createTurnInferenceBudget(options:{maxGenerationTokens:number|nu
  if(maxGenerationTokens!==null&&(!Number.isSafeInteger(maxGenerationTokens)||maxGenerationTokens<256||maxGenerationTokens>MAX_TURN_GENERATION_TOKENS)||maxGenerationMs!==null&&(!Number.isSafeInteger(maxGenerationMs)||maxGenerationMs<1_000||maxGenerationMs>MAX_TURN_GENERATION_MS))throw Error('Invalid generation budget');
  let generatedTokens=0,generationMs=0,expired=false,active=false,generationSequence=0,activeGeneration=0;
  const check=()=>{if(expired||maxGenerationMs!==null&&generationMs>=maxGenerationMs)throw new TurnInferenceBudgetError('time');if(maxGenerationTokens!==null&&generatedTokens>=maxGenerationTokens)throw new TurnInferenceBudgetError('tokens');};
- const checkCompleted=()=>{if(expired||maxGenerationMs!==null&&generationMs>maxGenerationMs)throw new TurnInferenceBudgetError('time');if(maxGenerationTokens!==null&&generatedTokens>maxGenerationTokens)throw new TurnInferenceBudgetError('tokens');};
+ const checkCompleted=(runtimeMetrics?:unknown)=>{if(expired||maxGenerationMs!==null&&generationMs>maxGenerationMs)throw new TurnInferenceBudgetError('time',runtimeMetrics);if(maxGenerationTokens!==null&&generatedTokens>maxGenerationTokens)throw new TurnInferenceBudgetError('tokens',runtimeMetrics);};
  const budget:TurnInferenceBudget={
   get generatedTokens(){return generatedTokens;},get generationMs(){return generationMs;},
   wrap(engine){
@@ -53,13 +55,13 @@ export function createTurnInferenceBudget(options:{maxGenerationTokens:number|nu
      const result=await target.generate(messages,remaining,format,onPreview?preview=>{if(!expired&&(remainingMs===undefined||now()-started<=remainingMs))onPreview(preview);}:undefined);
      generationMs+=Math.max(0,now()-started);elapsedRecorded=true;
      const used=result.outputTokens??remaining;if(!Number.isSafeInteger(used)||used<0)throw Error('Invalid generated token count');generatedTokens+=used;tokensRecorded=true;
-     checkCompleted();return {...result,outputTokenLimit:remaining};
+     checkCompleted({...result.metrics,outputTokens:result.outputTokens??result.metrics?.outputTokens});return {...result,outputTokenLimit:remaining};
     }catch(error){
      if(!elapsedRecorded)generationMs+=Math.max(0,now()-started);
      // A failed attempt still consumed compute. If token usage was not returned,
      // reserve the requested allowance so a retry cannot evade the cap.
      if(!tokensRecorded)generatedTokens+=remaining;
-     if(expired||maxGenerationMs!==null&&generationMs>maxGenerationMs)throw new TurnInferenceBudgetError('time');
+     if(expired||maxGenerationMs!==null&&generationMs>maxGenerationMs)throw new TurnInferenceBudgetError('time',error instanceof TurnInferenceBudgetError?error.runtimeMetrics:undefined);
      throw error;
     }finally{active=false;if(activeGeneration===generation)activeGeneration=0;if(timer!==undefined)timers.clear(timer);}
     };

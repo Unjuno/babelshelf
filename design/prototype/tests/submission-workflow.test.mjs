@@ -939,6 +939,26 @@ test('ordinary prose Send publishes previews and preserves timed-out output as a
  }
 });
 
+test('a completed prose result rejected by the turn budget persists only sanitized runtime measurements',async()=>{
+ const f=fixture(),c=createSubmissionController();
+ f.services.activeHarnessProfile={...f.services.activeHarnessProfile,maxToolCalls:null,maxResultChars:8000,maxGenerationTokens:256,maxGenerationMs:null};
+ f.services.model='test';
+ f.services.knowledge={all:async()=>[],views:async()=>[],search:async()=>[],getState:async()=>[]};
+ f.services.bonsai={loaded:'test',busy:false,assets:{test:{filesPresent:true}},manifest:{contextTokens:4096,models:[{id:'test',revision:'fixture'}],runtime:{revision:'fixture'}},count:async()=>({prompt_tokens:64}),generate:async(_messages,_budget,format)=>{
+  assert.equal(format,'prose');
+  return {text:'private generated prose',outputTokens:300,metrics:{runtimePromptTokens:64,runtimePrefillMs:1200,runtimeDecodeMs:800,runtimeCachedTokens:12,executionBackend:'webgpu',privateField:'must not persist'}};
+ },load:async()=>{throw Error('Already loaded');},stop(){}};
+ const outcome=await c.run(run=>executeSubmission({text:'Tell me a story.',attachments:[]},f.services,f.view,run));
+ assert.notEqual(outcome,'completed');
+ const turn=f.current().turns.at(-1),activity=turn.activity.find(item=>item.tool==='knowledge.answer');
+ assert.equal(activity.error.code,'generation_budget_exhausted');
+ const {countMs,generationWallMs,...measurements}=activity.output.inference;
+ assert.ok(Number.isFinite(countMs)&&countMs>=0);assert.ok(Number.isFinite(generationWallMs)&&generationWallMs>=0);
+ assert.deepEqual(measurements,{measuredModelCalls:1,promptTokens:64,outputTokens:300,lastCountedPromptTokens:64,runtimePrefillMs:1200,runtimeDecodeMs:800,runtimeCachedTokens:12,executionBackend:'webgpu'});
+ assert.equal('privateField' in activity.output.inference,false);
+ assert.equal(JSON.stringify(activity).includes('private generated prose'),false);
+});
+
 test('failed tool planning never persists its protocol preview as a partial answer',async()=>{
  const f=fixture(),c=createSubmissionController(),plannerDraft='{"action":"tool","tool":"memory.search","arguments":{"query":"meeting"}}';
  f.services.activeHarnessProfile={...f.services.activeHarnessProfile,enabledTools:['memory.search'],maxToolCalls:4,maxResultChars:8000};

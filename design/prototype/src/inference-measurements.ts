@@ -1,6 +1,8 @@
 import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
+import type {RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
+import {TurnInferenceBudgetError} from './turn-inference-budget.ts';
 
 export function addMeasurement(total:number|undefined,value:unknown,integer=false){
  if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER||integer&&!Number.isSafeInteger(value))return total;
@@ -8,26 +10,33 @@ export function addMeasurement(total:number|undefined,value:unknown,integer=fals
 }
 /** Aggregate only numeric runtime evidence, never model text or raw metadata. */
 export function recordGenerationMeasurements(usage:InferenceMeasurements,result:GenerationResult){
- const promptTokens=addMeasurement(usage.promptTokens,result.metrics?.runtimePromptTokens,true),outputTokens=addMeasurement(usage.outputTokens,result.outputTokens??result.metrics?.outputTokens,true),runtimeCountMs=addMeasurement(usage.countMs,result.metrics?.countMs);
+ recordGenerationMetrics(usage,result.metrics,result.outputTokens);
+}
+function recordGenerationMetrics(usage:InferenceMeasurements,metrics:RuntimeGenerationMetrics|undefined,outputTokenCount?:number){
+ const promptTokens=addMeasurement(usage.promptTokens,metrics?.runtimePromptTokens,true),outputTokens=addMeasurement(usage.outputTokens,outputTokenCount??metrics?.outputTokens,true),runtimeCountMs=addMeasurement(usage.countMs,metrics?.countMs);
  if(promptTokens!==undefined)usage.promptTokens=promptTokens;if(outputTokens!==undefined)usage.outputTokens=outputTokens;if(runtimeCountMs!==undefined)usage.countMs=runtimeCountMs;
  for(const key of ['runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeCachedTokens'] as const){
-  const total=addMeasurement(usage[key],result.metrics?.[key],key==='runtimeCachedTokens');
+  const total=addMeasurement(usage[key],metrics?.[key],key==='runtimeCachedTokens');
   if(total!==undefined)usage[key]=total;
  }
- const backend=result.metrics?.executionBackend;
+ const backend=metrics?.executionBackend;
  if(isRuntimeExecutionBackend(backend)){
   if(usage.executionBackend===undefined)usage.executionBackend=backend;
   else if(usage.executionBackend!==backend)usage.executionBackend='mixed';
  }
- const fallback=result.metrics?.gpuFallbackReason;
+ const fallback=metrics?.gpuFallbackReason;
  if(isRuntimeGpuFallbackReason(fallback)){
   if(usage.gpuFallbackReason===undefined)usage.gpuFallbackReason=fallback;
   else if(usage.gpuFallbackReason!==fallback)usage.gpuFallbackReason='mixed';
  }
  for(const key of ['runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){
-  const value=result.metrics?.[key];if(typeof value!=='number'||!Number.isSafeInteger(value)||value<0)continue;
+  const value=metrics?.[key];if(typeof value!=='number'||!Number.isSafeInteger(value)||value<0)continue;
   if(usage[key]===undefined)usage[key]=value;else if(usage[key]!==value)usage[key]=null;
  }
+}
+function recordFailedGenerationMeasurements(usage:InferenceMeasurements,error:unknown){
+ if(!(error instanceof TurnInferenceBudgetError)||!error.runtimeMetrics)return;
+ recordGenerationMetrics(usage,error.runtimeMetrics,error.runtimeMetrics.outputTokens);
 }
 /** Capture bounded inference measurements without retaining generated content.
  * Observers receive a cumulative snapshot after each generation call. */
@@ -46,6 +55,9 @@ export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>
      const result=await generate.apply(target,args);
      recordGenerationMeasurements(usage,result);
      return result;
+    }catch(error){
+     recordFailedGenerationMeasurements(usage,error);
+     throw error;
     }finally{usage.generationWallMs=addMeasurement(usage.generationWallMs,performance.now()-started);notify();}
    };
   }
