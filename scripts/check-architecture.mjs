@@ -259,7 +259,34 @@ for(const component of components){
 }
 if(components.length)throw Error(`Source modules must be acyclic across static, type and literal dynamic imports; found ${components.length} strongly connected component(s): ${components.map(component=>component.map(file=>path.relative(sourceRoot,file).replaceAll(path.sep,'/')).sort().join(' ↔ ')).join(' | ')}`);
 
-const store=path.join(sourceRoot,'knowledge-store.ts'),backup=path.join(sourceRoot,'backup-state.ts'),storeSource=sourceByFile.get(path.join(sourceRoot,'knowledge-store.ts'));
+const store=path.join(sourceRoot,'knowledge-store.ts'),knowledgeRuntime=path.join(sourceRoot,'knowledge-runtime.ts'),semanticSearchSession=path.join(sourceRoot,'semantic-search-session.ts'),backup=path.join(sourceRoot,'backup-state.ts'),storeSource=sourceByFile.get(store),knowledgeRuntimeSource=sourceByFile.get(knowledgeRuntime),semanticSearchSessionSource=sourceByFile.get(semanticSearchSession);
+if(!knowledgeRuntimeSource||!semanticSearchSessionSource)throw Error('The application KnowledgeStore and shared Search session require explicit runtime owners');
+const productStoreInstances=[];
+for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bnew\s+KnowledgeStore\s*\(\s*\)/g))productStoreInstances.push(file);
+if(productStoreInstances.length!==1||productStoreInstances[0]!==knowledgeRuntime)throw Error('The app-scoped KnowledgeStore instance must have one owner in knowledge-runtime.ts');
+for(const file of files){
+ const source=sourceByFile.get(file);
+ for(const match of source.matchAll(/\bimport\s+(type\s+)?\{([^}]+)\}\s+from\s*['"]([^'"]+)['"]/g)){
+  if(match[1])continue;
+  const imported=match[2].split(',').map(value=>value.trim()).filter(value=>!/^type\s+/.test(value)).map(value=>value.split(/\s+as\s+/)[0]);
+  if(imported.includes('KnowledgeStore')&&resolveKnowledgeModule(file,match[3])===store&&!new Set([knowledgeRuntime,path.join(sourceRoot,'device-memory-smoke.ts')]).has(file))throw Error(`Only knowledge-runtime.ts and the isolated device-memory diagnostic may import the KnowledgeStore implementation: ${path.relative(sourceRoot,file)}`);
+ }
+}
+for(const [file,source] of qaSourceByFile){
+ if(/import\s*\{\s*knowledge\s*\}\s*from\s*['"][^'"]*useKnowledge['"]/.test(source))throw Error(`QA scenarios must import the app KnowledgeStore from knowledge-runtime.ts: ${path.relative(qaRoot,file)}`);
+}
+const semanticSessionCreators=[];
+for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bcreateSemanticSearchRuntimeSessions\s*\(/g)){if(/\bfunction\s+$/.test(sourceByFile.get(file).slice(Math.max(0,match.index-24),match.index)))continue;semanticSessionCreators.push(file);}
+if(semanticSessionCreators.length!==1||semanticSessionCreators[0]!==knowledgeRuntime)throw Error('The shared semantic Search session must be created only by knowledge-runtime.ts');
+if(/\bconfigureSemanticSearchRuntime\b|\bgetSemanticSearchRuntime\b|\bcloseSemanticSearchRuntime\b/.test(semanticSearchSessionSource))throw Error('Semantic Search runtime lifecycle must be instance-scoped, not configured through module globals');
+for(const file of files){
+ const source=sourceByFile.get(file);
+ for(const match of source.matchAll(/\bimport\s+\{([^}]+)\}\s+from\s*['"]([^'"]+)['"]/g)){
+  const target=resolveKnowledgeModule(file,match[2]),names=match[1].split(',').map(value=>value.trim().replace(/^type\s+/,'').split(/\s+as\s+/)[0]);
+  if(target===path.join(sourceRoot,'useKnowledge.ts')&&names.includes('knowledge'))throw Error(`Import the app KnowledgeStore from knowledge-runtime.ts, not the React hook: ${path.relative(sourceRoot,file)}`);
+  if(target===semanticSearchSession&&!(file===knowledgeRuntime&&names.includes('createSemanticSearchRuntimeSessions')&&names.length===1))throw Error(`Only knowledge-runtime.ts may construct the semantic Search session owner: ${path.relative(sourceRoot,file)}`);
+ }
+}
 const knowledgeValueOwners=new Map([['projectNote','knowledge-view.ts'],['applyKnowledgeChanges','knowledge-mutations.ts'],['planFolderRename','knowledge-mutations.ts'],['planMemoryRecovery','knowledge-mutations.ts']]);
 for(const [name,owner] of knowledgeValueOwners){
  const declarations=[];

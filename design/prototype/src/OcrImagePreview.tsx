@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {knowledge} from './useKnowledge';
+import {knowledge} from './knowledge-runtime.ts';
 import {prepareOriginal,type OriginalAsset} from './original-assets';
 import type {OriginalRef} from './original-ref-contract';
 const EMPTY_REGIONS:number[][]=[];

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {CaretRight} from '@phosphor-icons/react';
 import {semanticEmbeddingAssetBytesFor,semanticEmbeddingManifests,semanticEmbeddingManifest,semanticEmbeddingManifestFor} from './semantic-embedding-manifest.ts';
-import {closeSemanticSearchRuntime,getSemanticSearchRuntime} from './semantic-search-session.ts';
+import {semanticSearchRuntime} from './knowledge-runtime.ts';
 import {semanticSearchOperationMessage} from './semantic-search-errors.ts';
 
 type FilesState='Not checked'|'Files present · not verified'|'Files verified'|'Files prepared'|'Files not prepared';
@@ -10,11 +10,11 @@ export function SemanticSearchSettings({modelId,downloads,disabled,onSelect}:{mo
  const [filesState,setFilesState]=useState<FilesState>(selected?'Not checked':'Files not prepared'),[runtimeReady,setRuntimeReady]=useState(false),[loaded,setLoaded]=useState(false),[progress,setProgress]=useState(''),[busy,setBusy]=useState(false),[indexed,setIndexed]=useState<{sources:number;chunks:number;needsUpdate?:boolean}|null>(null),[testResult,setTestResult]=useState(''),[error,setError]=useState('');
  const operation=useRef<AbortController|null>(null),initialProbe=useRef<Promise<void>|null>(null);
  const blocked=!!disabled||busy,canLoad=selected&&runtimeReady&&(filesState==='Files verified'||filesState==='Files prepared');
- const select=(next:string)=>{void closeSemanticSearchRuntime();setTestResult('');setIndexed(null);setProgress('');setLoaded(false);setRuntimeReady(false);setFilesState(next?'Not checked':'Files not prepared');setError('');onSelect(next);};
+ const select=(next:string)=>{void semanticSearchRuntime.close();setTestResult('');setIndexed(null);setProgress('');setLoaded(false);setRuntimeReady(false);setFilesState(next?'Not checked':'Files not prepared');setError('');onSelect(next);};
  useEffect(()=>{
   if(!selected){setFilesState('Files not prepared');setRuntimeReady(false);setLoaded(false);return;}
   let active=true;const controller=new AbortController();
-  const probe=getSemanticSearchRuntime(modelId).then(async runtime=>{
+  const probe=semanticSearchRuntime.get(modelId).then(async runtime=>{
    const index=await runtime.indexStatus(controller.signal);
    if(active)setIndexed(index);
    if(runtime.loaded){if(active){setLoaded(true);setFilesState('Files verified');setRuntimeReady(true);setError('');}return;}
@@ -24,9 +24,9 @@ export function SemanticSearchSettings({modelId,downloads,disabled,onSelect}:{mo
   initialProbe.current=probe;
   return()=>{active=false;controller.abort();if(initialProbe.current===probe)initialProbe.current=null;};
  },[selected,modelId]);
- const run=async(kind:'check-files'|'prepare-runtime'|'check-runtime'|'prepare-model'|'load'|'test'|'index'|'unload',label:string,work:(runtime:Awaited<ReturnType<typeof getSemanticSearchRuntime>>,signal:AbortSignal)=>Promise<unknown>)=>{
+ const run=async(kind:'check-files'|'prepare-runtime'|'check-runtime'|'prepare-model'|'load'|'test'|'index'|'unload',label:string,work:(runtime:Awaited<ReturnType<typeof semanticSearchRuntime.get>>,signal:AbortSignal)=>Promise<unknown>)=>{
   if(operation.current)return;const controller=new AbortController();operation.current=controller;setBusy(true);setError('');setProgress(label);
-  try{const pending=initialProbe.current;if(pending)await pending;controller.signal.throwIfAborted();const runtime=await getSemanticSearchRuntime(modelId),result=await work(runtime,controller.signal);controller.signal.throwIfAborted();
+  try{const pending=initialProbe.current;if(pending)await pending;controller.signal.throwIfAborted();const runtime=await semanticSearchRuntime.get(modelId),result=await work(runtime,controller.signal);controller.signal.throwIfAborted();
    if(kind==='check-files'){const files=result as {filesPresent?:boolean};setFilesState(files.filesPresent?'Files verified':'Files not prepared');}
    if(kind==='prepare-runtime'||kind==='check-runtime')setRuntimeReady(true);
    if(kind==='prepare-model')setFilesState('Files prepared');

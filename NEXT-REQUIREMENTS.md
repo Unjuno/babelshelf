@@ -1,6 +1,6 @@
 # Current requirements and next work
 
-Updated 2026-12-06 JST. This file holds product requirements and next work; the single current GitHub/Site release snapshot and device evidence live at the top of [REMAINING-GATES.md](docs/REMAINING-GATES.md), with detailed dated runs in [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). Do not duplicate release hashes or deployment identifiers here.
+Updated 2026-12-07 JST. This file holds product requirements and next work; the single current GitHub/Site release snapshot and device evidence live at the top of [REMAINING-GATES.md](docs/REMAINING-GATES.md), with detailed dated runs in [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). Do not duplicate release hashes or deployment identifiers here.
 
 ## Read in this order
 
@@ -15,6 +15,8 @@ Historical unit notes and research reports are observations at their recorded bu
 Worker-reported execution backend and GPU fallback reasons are validated by `runtime-metrics-contract.ts`; `lfm-text-runtime.ts` reports WebGPU only after runtime GPU-layer evidence, and CPU fallback only after the corresponding load outcome. `inference-measurements.ts` carries that bounded evidence into turn receipts, while `turn-work-summary.ts` projects a read-only summary from model-load and inference receipts. Keep adapter availability separate from proof of inference execution.
 
 The native product entry shares the accepted UI with a canonical IndexedDB adapter. Notes, settings, tasks, executions, notifications, folder/Trash metadata, dialogue and processing receipts persist locally. The Markdown hierarchy is a projection; explicit exports and backups create separate local files.
+
+`knowledge-runtime.ts` owns the app-scoped `KnowledgeStore` and shared semantic Search session; `useKnowledge.ts` owns only React snapshot/write-queue state. Store consumers import the instance from `knowledge-runtime.ts`, and Search lifecycle users share its explicit session object. Keep construction out of React hooks and avoid module-global configure/close APIs.
 
 Natural input connects capture/search/read/answer/summary, retained dialogue/compaction and reviewed corrections. Exact generated-answer Save does not regenerate. Shared source/record checks refuse stale approvals and unapproved overwrites. Source correctness and semantic intent still have known failures; one successful generated answer is not general reliability.
 

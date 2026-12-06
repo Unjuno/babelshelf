@@ -30,7 +30,7 @@ import {offlineShellStatus,subscribeOfflineShell,initializeOfflineShell,prepareO
 import {CorrectionConflictError} from './note-corrections';
 import {SemanticSearchSettings} from './SemanticSearchSettings';
 import {LocalFileActions} from './LocalFileActions';
-import {configureSemanticSearchRuntime,getSemanticSearchRuntime} from './semantic-search-session';
+import {knowledge,semanticSearchRuntime} from './knowledge-runtime.ts';
 import {useMemorySemanticSearch} from './use-memory-semantic-search';
 import {orderMemorySearchNotes} from './memory-search-order';
 import {shouldShowMemoryEmptyState} from './memory-listing-state';
@@ -151,7 +151,7 @@ import {makeVisionText,type VisionText} from './vision-text';
 import {videoVisionCitationRange} from './video-observations';
 import {taskDefinition,parseTask} from './task-records';
 import {useBonsai} from './useBonsai';
-import {knowledge,useKnowledge} from './useKnowledge';
+import {useKnowledge} from './useKnowledge';
 // @ts-expect-error Shared baseline is plain JavaScript.
 import {localRequest} from '../../../dist/requests.js';
 import {SourceCitationPreview,type SourceCitationPreviewModel} from './SourceCitationPreview';
@@ -204,8 +204,6 @@ const initialNotes: Note[] = [
   ...initialPreferenceNotes,
 ];
 
-
-configureSemanticSearchRuntime(modelId=>knowledge.createSemanticSearchRuntime(modelId));
 
 export default function Prototype() {
  const assetGate=useRef(new AssetOperationGate()),assetCancelled=useRef(false),[assetAction,setAssetAction]=useState<AssetTool|null>(null);
@@ -764,7 +762,7 @@ export default function Prototype() {
   prepareOcr:(allowNetwork,language)=>ocr.prepare(allowNetwork,language),
   prepareDecision:(allowNetwork,files)=>decision.prepare(allowNetwork,files),
   prepareVision:(allowNetwork,files)=>vision.prepare(allowNetwork,files),
-  prepareSearch:async(model,allowNetwork,files,signal,onProgress)=>{const runtime=await getSemanticSearchRuntime(model);await runtime.prepareModel(allowNetwork,files??[],signal,(type,value)=>{if(type==='progress'&&typeof value==='string')onProgress(value);});},
+  prepareSearch:async(model,allowNetwork,files,signal,onProgress)=>{const runtime=await semanticSearchRuntime.get(model);await runtime.prepareModel(allowNetwork,files??[],signal,(type,value)=>{if(type==='progress'&&typeof value==='string')onProgress(value);});},
  };
  function prepareConfiguredRole(role:PreparedRole,options:{allowNetwork:boolean;files?:File[];searchModel?:string;ocrLanguage?:OcrLanguage;runtimeReady?:boolean}){
   return prepareRoleAssets({...options,role,check:()=>{if(assetCancelled.current)throw Error('Stopped');},setSearchController:runtimeAssets.registerAbortController,onSearchProgress:runtimeAssets.reportProgress},preparationRoleServices);
@@ -798,7 +796,7 @@ export default function Prototype() {
    if(!storageReady||bonsai.busy||speech.busy||ocr.busy||decision.busy||vision.busy||assetGate.current.busy||sendLock.current||taskController.busy)return toast('Model busy');
   initialPrepRole.current=role;
   try{await assetGate.current.run(async()=>{setInitialPrep(null);setInitialPrepBusy(true);assetCancelled.current=false;setInitialPrepStatus('Checking local files');keyboard.hide();setSheet('initial-preparation');try{
-     const roles=preparationRoles(modelPreferences,role),checkText=roles.includes('text'),textRuntimeRole=checkText?selectedTextRuntimeRole(model):null;const [textAssets,speechFiles,ocrFiles,visionFiles,searchStatus,space]=await Promise.all([checkText?bonsai.refreshStatus():Promise.resolve(null),roles.includes('speech')?preparedSpeech(selectedCustomSpeech??speechModel):false,roles.includes('ocr')?preparedOcr(ocrLanguage):false,roles.includes('vision')?vision.checkFiles():false,roles.includes('search')?(await getSemanticSearchRuntime(modelPreferences.searchModel)).status():Promise.resolve(null),readDeviceStorage()]);
+     const roles=preparationRoles(modelPreferences,role),checkText=roles.includes('text'),textRuntimeRole=checkText?selectedTextRuntimeRole(model):null;const [textAssets,speechFiles,ocrFiles,visionFiles,searchStatus,space]=await Promise.all([checkText?bonsai.refreshStatus():Promise.resolve(null),roles.includes('speech')?preparedSpeech(selectedCustomSpeech??speechModel):false,roles.includes('ocr')?preparedOcr(ocrLanguage):false,roles.includes('vision')?vision.checkFiles():false,roles.includes('search')?(await semanticSearchRuntime.get(modelPreferences.searchModel)).status():Promise.resolve(null),readDeviceStorage()]);
     let textRuntimeReady=textRuntimeRole?runtimeAssetsReady[textRuntimeRole]===true:true;if(textRuntimeRole&&runtimeAssetsReady[textRuntimeRole]===undefined){try{await runtimeAssets.verify(textRuntimeRole,{forceCheck:true});textRuntimeReady=true;}catch{textRuntimeReady=false;}}
      if(assetCancelled.current)throw Error('Stopped');const text=checkText?textPreparationStatus(textAssets!,model):{text:false,textStatusError:false};setDeviceStorage(space);setInitialPrep(initialPreparationPlan(modelPreferences,{...text,speech:speechFiles,ocr:ocrFiles,decision:roles.includes('decision')&&decision.ready,vision:visionFiles,search:searchStatus?.filesPresent===true,runtime:textRuntimeReady},role));setInitialPrepStatus('');
   }finally{setInitialPrepBusy(false);}});}catch(e){setInitialPrepStatus((e as Error).message);}
@@ -1069,7 +1067,7 @@ export default function Prototype() {
   if(ocrLock.current||pdfLock.current||speechDecodeLock.current||speech.busy||recorder.current||microphoneGate.current.pending||attachments.some(a=>a.status==='Reading'))return toast('Reading attachments');
   if(!storageReady||!dialogueReady||storagePending)return toast('Saving');
   await submissionController.current!.run(run=>executeSubmission({text,attachments},{
-   knowledge,builtinToolRegistry,builtinToolPackages,bonsai,decision,ocr,speech,vision,model,ocrModel,ocrLanguage,speechModel,visionModel,visionAvailable,decisionModel,modelPreferences,harnessPreferences,activeHarnessProfile,settingsRevisions:{models:notes.find(record=>record.id==='settings-models')?.version??null,harness:notes.find(record=>record.id==='settings-harness')?.version??null},connectionPreferences,diagnostics:localStorage,...(modelPreferences.searchModel?{semanticSearch:async(query:string,signal?:AbortSignal)=>{const runtime=await getSemanticSearchRuntime(modelPreferences.searchModel);signal?.throwIfAborted();return runtime.loaded?runtime.search(query,12,signal):null;}}:{}),
+   knowledge,builtinToolRegistry,builtinToolPackages,bonsai,decision,ocr,speech,vision,model,ocrModel,ocrLanguage,speechModel,visionModel,visionAvailable,decisionModel,modelPreferences,harnessPreferences,activeHarnessProfile,settingsRevisions:{models:notes.find(record=>record.id==='settings-models')?.version??null,harness:notes.find(record=>record.id==='settings-harness')?.version??null},connectionPreferences,diagnostics:localStorage,...(modelPreferences.searchModel?{semanticSearch:async(query:string,signal?:AbortSignal)=>{const runtime=await semanticSearchRuntime.get(modelPreferences.searchModel);signal?.throwIfAborted();return runtime.loaded?runtime.search(query,12,signal):null;}}:{}),
    currentDialogue:()=>dialogue.current,storedDialogue:()=>storedDialogue.current,
    settled:async()=>{await fileFocusQueue.current!.settled();await dialogueWriter.current!.settled();},
    saveDialogue,finishTurn,flushStorage,refreshStorage,refreshSnapshot,ensureProductRuntime:runtimeAssets.ensure,traceProcessing,

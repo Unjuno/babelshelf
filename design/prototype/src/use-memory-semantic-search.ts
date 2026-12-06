@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import type {MemoryPassageResult} from './memory-search-types.ts';
 import {memoryNoteMatchesLocation, type MemoryScope} from './memory-navigation.ts';
-import {getSemanticSearchRuntime} from './semantic-search-session.ts';
+import {semanticSearchRuntime} from './knowledge-runtime.ts';
 
 type SearchableNote={id:string;version:number;path:string};
 export type MemorySemanticSearchState='idle'|'not-ready'|'searching'|'ready'|'error';
@@ -19,7 +19,7 @@ export function useMemorySemanticSearch(input:{enabled:boolean;query:string;mode
    void (async()=>{
     setState('searching');
     try{
-     const runtime=await getSemanticSearchRuntime(modelId);controller.signal.throwIfAborted();
+     const runtime=await semanticSearchRuntime.get(modelId);controller.signal.throwIfAborted();
      if(!runtime.loaded){if(active){setHits([]);setState('not-ready');}return;}
      const results=await runtime.search(query.trim(),12,controller.signal,undefined,source=>memoryNoteMatchesLocation(scope,folder,source.path??''),true);
      if(active)setHits(results.filter(hit=>notes.some(note=>note.id===hit.noteId&&note.version===hit.revision&&memoryNoteMatchesLocation(scope,folder,note.path))));

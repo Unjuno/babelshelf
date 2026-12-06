@@ -7,7 +7,7 @@ const out=resolve(process.argv[2]);await mkdir(out,{recursive:false});
 const evidence={scope:'Actual React task hook and Chrome IndexedDB with an injected one-time display-refresh failure; no model inference or product-screen acceptance.'};
 const source=`
 import React from 'react';import {createRoot} from 'react-dom/client';
-import {useTasks} from './src/useTasks';import {knowledge} from './src/useKnowledge';
+import {useTasks} from './src/useTasks';import {knowledge} from './src/knowledge-runtime';
 import {taskRunView} from './src/task-records';
 await knowledge.initialize([]);
 const id=crypto.randomUUID();await knowledge.putTask({repeat:'once',time:'12:00',days:[],date:'2099-01-01',monthDay:1,interval:1,unit:'days',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,enabled:false,notify:true,prompt:'Refresh failure fixture'},undefined,undefined,id);
