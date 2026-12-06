@@ -9,7 +9,7 @@ type GpuPort={requestAdapter:(options?:{powerPreference?:'low-power'|'high-perfo
 export type TextDeviceCheck={modelId:string;modelBytes:number|null;availableBytes:number|null;storage:'already-present'|'below-file-size'|'estimate-covers-file'|'unknown';backend:'webgpu'|'cpu-wasm';fallbackBackend?:'cpu-wasm';webgpu:'available'|'unavailable'|'unknown'|'not-needed'};
 
 export function describeTextDeviceCheck(check:TextDeviceCheck):string {
- const storage=check.storage==='below-file-size'?'Storage estimate is below model file size':check.storage==='estimate-covers-file'?'Storage estimate covers model file':check.storage==='already-present'?'Model files already present':'Storage estimate unavailable';
+ const storage=check.storage==='below-file-size'?'Browser storage estimate is below model file size':check.storage==='estimate-covers-file'?'Browser storage estimate covers model file · actual write limit may be lower':check.storage==='already-present'?'Model files already present':'Browser storage estimate unavailable';
  const runtime=check.backend==='webgpu'?(check.webgpu==='available'?'GPU found · model fit not checked':check.webgpu==='unavailable'?'GPU unavailable':'GPU check incomplete'):'CPU path';
  const fallback=check.fallbackBackend==='cpu-wasm'?' · CPU fallback may be tried':'';
  return `${storage} · ${runtime}${fallback} · Model load not tested`;
