@@ -33,6 +33,17 @@ export function checkAnswerConsistency(question:string,answer:string,sourceEvide
  // states that comparison, or contains two comparable measured distances.
  const sourceRows=(sourceEvidence??[]).filter(item=>typeof item?.quote==='string').map(item=>({...item,quote:item.quote!.normalize('NFKC')}));
  const evidence=sourceRows.map(item=>item.quote!);
+ // When a user asks for an exact identifier, validate code-like values against
+ // the cited excerpts. A citation alone does not make a one-character-mutated
+ // ID correct. This narrow lexical check is not general claim entailment.
+ if(/\b(?:identifier|code|serial(?:\s+number)?|reference\s+(?:number|code)|tracking\s+(?:number|code)|(?:record\s+)?id)\b|(?:識別子|コード|管理番号|追跡番号|参照番号)/iu.test(q)){
+  const identifiers=(text:string)=>[...text.matchAll(/\b(?=[A-Z0-9-]*[A-Z])(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)+\b/gu)].map(match=>match[0]);
+  const sourceIdentifiers=new Set(sourceRows.flatMap(row=>identifiers(row.quote)));
+  if(sourceIdentifiers.size===1){
+   const [expected]=sourceIdentifiers;
+   if(!a.includes(expected)||identifiers(a).some(identifier=>!sourceIdentifiers.has(identifier)&&!q.includes(identifier)))throw Error('Answer does not preserve the exact source identifier · try again');
+  }
+ }
  // Narrowly detect conflicting one-token values for the exact same named
  // field in different cited records. This does not establish general semantic
  // consistency; ambiguous prose and differing field names are left alone.

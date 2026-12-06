@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {checkAnswerConsistency} from '../src/answer-consistency.ts';
 
+test('exact identifier answers preserve the cited code',()=>{
+ const evidence=[{quote:'The emergency water reserve is exactly 24 litres. Identifier: LFM3-COLD-5B1BA5D21A959B33.'}];
+ const question='Read the note and tell me its exact amount and identifier.';
+ assert.doesNotThrow(()=>checkAnswerConsistency(question,'The reserve is 24 litres. Identifier: LFM3-COLD-5B1BA5D21A959B33.',evidence));
+ assert.throws(()=>checkAnswerConsistency(question,'The reserve is 24 litres. Identifier: LFM3-COLD-5B1BA5D21A959B33D.',evidence),/exact source identifier/i);
+ assert.doesNotThrow(()=>checkAnswerConsistency(question,'The reserve is 24 litres. Identifier: LFM3-COLD-5B1BA5D21A959B33D.',[{quote:'There is a reserve of 24 litres.'}]));
+});
+
 test('color questions reject standalone quantities, including polite answers',()=>{
  for(const answer of ['七リットル','七リットルです。','約 7 L','7 liters.'])assert.throws(()=>checkAnswerConsistency('容器は何色ですか？',answer),/does not match/);
  for(const answer of ['青色です。','容器は青色で、水は七リットルです。','記載がありません。'])assert.doesNotThrow(()=>checkAnswerConsistency('容器は何色ですか？',answer));
