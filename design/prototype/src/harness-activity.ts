@@ -7,6 +7,7 @@ import {builtinTools,builtinToolIds} from './tools/builtin-tools.ts';
 import {makeDecimalReceipt,validateDecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
 import type {ActivityRecord,Json} from './activity-contract.ts';
 import type {Dialogue} from './dialogue-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 
 // Retain only protocol categories, never model-authored strings or key names.
 function queryFailureShape(error:PlannerOutputError){
@@ -101,7 +102,7 @@ export function createTurnActivityTracer(ports:{check:()=>void;readActivities:()
  const safeValue=(value:unknown,key=''):Json=>{
   if(value===null||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value))return value as Json;
   if(typeof value==='string'){
-   if(key==='executionBackend'&&(value==='webgpu'||value==='cpu-wasm')||key==='gpuFallbackReason'&&(value==='webgpu-unavailable'||value==='webgpu-model-load-failed'||value==='webgpu-no-layers-offloaded'))return value;
+   if(key==='executionBackend'&&(isRuntimeExecutionBackend(value)||value==='mixed')||key==='gpuFallbackReason'&&(isRuntimeGpuFallbackReason(value)||value==='mixed'))return value;
    if(safeStringKeys.has(key)&&value.length<=160&&/^[\p{L}\p{N} ._:/-]*$/u.test(value))return value;
    return {textBytes:new TextEncoder().encode(value).byteLength};
   }

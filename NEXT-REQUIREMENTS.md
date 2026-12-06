@@ -34,7 +34,7 @@ Connection settings remain Memory-backed. Chat may propose toggling `diagnosticL
 
 ### Release-readiness checklist · 2026-12-06 JST
 
-PRs #324, #325 and #328 are merged. The latest Q4 PC Chromium test passes on current `main`, including verified WebGPU load, offline cold restart, grounded answer, exact citation/save, multi-step search/read/answer, and saved Developer performance metrics. The detailed evidence and exact current CI state are in [REMAINING-GATES.md](docs/REMAINING-GATES.md) and [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). Muse's exact Decision graph and integrated Decision/custom-tool path, same-profile backup/feedback failures, model retention through public Update/Repair, constrained first acquisition, broad retrieval conflicts, schedule answer validation, long-generation behavior and physical-device PWA acceptance remain open. General release remains DO-NOT-SHIP.
+Product PRs #323–#326 and #328 are merged. The latest Q4 PC Chromium test passed on main 4f6e61be7e91d49faa118d2d33bac0f9d3f97842; later A112 runtime-route normalization passed exact-head and post-merge quality CI. Current Site/build/CI state and the fact that Q4 has not been rerun on the latest build are recorded in [REMAINING-GATES.md](docs/REMAINING-GATES.md) and [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). Muse's exact Decision graph and integrated Decision/custom-tool path, same-profile backup/feedback failures, model retention through public Update/Repair, constrained first acquisition, broad retrieval conflicts, schedule answer validation, long-generation behavior and physical-device PWA acceptance remain open. General release remains DO-NOT-SHIP.
 
 | Priority | Work | State | Evidence needed to close it |
 |---|---|---|---|
