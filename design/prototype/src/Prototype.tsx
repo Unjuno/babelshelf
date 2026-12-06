@@ -9,7 +9,8 @@ import {StartupRecovery} from '../product/StartupRecovery';
 import {startupGate} from '../product/startup-recovery';
 import {useComposerDraft} from './composer-draft';
 import {useTurnActivityPages} from './use-turn-activity-pages';
-import {PendingCorrectionConflictError,validatePendingCorrection,pendingCorrectionProblem,PENDING_CORRECTION_STATE,type PendingCorrection} from './pending-correction';
+import {PendingCorrectionConflictError,validatePendingCorrection,pendingCorrectionProblem,PENDING_CORRECTION_STATE} from './pending-correction';
+import {usePendingCorrectionReview} from './use-pending-correction-review.ts';
 import {makePendingNoteReview,validatePendingNoteReview,PENDING_NOTE_REVIEW_STATE} from './pending-note-review';
 import {usePendingNoteReviewWorkflow} from './use-pending-note-review-workflow.ts';
 import {executeDeviceModelTest} from './device-model-test-runner.ts';
@@ -291,12 +292,9 @@ export default function Prototype() {
  const [webCitations,setWebCitations]=useState<Record<string,WebCitation[]>>({});
  const [activityTurn,setActivityTurn]=useState<string|null>(null);
  const [correctionStale,setCorrectionStale]=useState(false);const [correction,setCorrection]=useState<CorrectionProposal|null>(null),[correctionTurn,setCorrectionTurn]=useState<string|null>(null),[correctionError,setCorrectionError]=useState(''),[correctionSaving,setCorrectionSaving]=useState(false),[correctionReceipts,setCorrectionReceipts]=useState<CorrectionReceipt[]>([]);const [settingsRecoveryHistory,setSettingsRecoveryHistory]=useState<Awaited<ReturnType<typeof knowledge.settingsRecoveryHistory>>>([]);
- const [pendingCorrection,setPendingCorrection]=useState<PendingCorrection|null>(null),[pendingCorrectionRaw,setPendingCorrectionRaw]=useState<unknown>(undefined),[pendingCorrectionError,setPendingCorrectionError]=useState('');
+  const correctionLock=useRef(false),correctionReview=useRef(false),taskReview=useRef(false),scheduleSaveLock=useRef(false);
   const pendingNoteWorkflow=usePendingNoteReviewWorkflow({read:()=>knowledge.getState<unknown>(PENDING_NOTE_REVIEW_STATE),update:(expected,next)=>knowledge.updateNoteReview(expected,next)});
   const {review:pendingNoteReview,raw:pendingNoteReviewRaw,error:pendingNoteReviewError,adoptSaved:adoptSavedNoteReview,refresh:refreshSavedNoteReview,updateDraft:updatePendingNoteDraft,flush:flushPendingNoteDraft,waitForWrites:waitForPendingNoteWrites,replace:replacePendingNoteReview}=pendingNoteWorkflow;
- function adoptSavedReview(value:unknown){setPendingCorrectionRaw(value);if(value===undefined){setPendingCorrection(null);setPendingCorrectionError('');return;}try{setPendingCorrection(validatePendingCorrection(value));setPendingCorrectionError('');}catch{setPendingCorrection(null);setPendingCorrectionError('Saved review unavailable');}}
- async function refreshSavedReview(){const value=await knowledge.getState<unknown>(PENDING_CORRECTION_STATE);adoptSavedReview(value);return value;}
- const correctionLock=useRef(false),correctionReview=useRef(false),taskReview=useRef(false),scheduleSaveLock=useRef(false);
  const [source,setSource]=useState<SourceCitationPreviewModel|null>(null);
  const pendingDiscard=useRef<(()=>void)|null>(null);
  const [discardLabel,setDiscardLabel]=useState<string|null>(null);
@@ -305,12 +303,13 @@ export default function Prototype() {
  const sourcedCalculationReview=useSourcedCalculationReview();
   const [partialModelDiscardBusy,setPartialModelDiscardBusy]=useState(false);
   const [sheet,setSheetState]=useState<'ocr-reading'|'ocr-review'|'ocr-model'|'ocr-library'|'ocr-language'|'speech-language'|'vision-model'|'vision-library'|'vision-result'|'processing-history'|'pdf-reading'|'pdf-review'|'transcript'|'correction'|'voice'|'history'|'schedule'|'file'|'folder'|'tool-package'|'tool-test'|'source'|'activity'|'operation'|'initial-preparation'|'custom-model'|'custom-decision-model'|'custom-speech-model'|'custom-vision-model'|'text-model'|'decision-model'|'item-actions'|'delete'|'trash'|'rename'|'notification'|'attachment'|'attachment-source'|'speech-model'|'speech-library'|'schedule-repeat'|'text-library'|'decision-library'|'huggingface'|'restore-backup'|'restore-defaults'|'model-sets'|'model-set-review'|'model-set-save'|'harness-profile'|'task-actions'|'executions'|'execution'|'conversations'|'app-update'|'model-prepare'|null>(null);const toastQueue=useToastQueue();const noticeQueue=toastQueue.notices;const notice=toastQueue.active?.text??'';const toastElement=useRef<HTMLDivElement|null>(null),[toastHeight,setToastHeight]=useState(0);const activityMinimized=useRef(false);
+   const pendingCorrectionWorkflow=usePendingCorrectionReview({ready:storageReady,suspended:sheet==='correction',busy:()=>correctionLock.current,read:()=>knowledge.getState<unknown>(PENDING_CORRECTION_STATE)});
+   const {review:pendingCorrection,raw:pendingCorrectionRaw,error:pendingCorrectionError,adoptSaved:adoptSavedReview,refresh:refreshSavedReview}=pendingCorrectionWorkflow;
  const [sheetError,setSheetError]=useState('');
 
  const readActivityPage=useCallback((turnId:string,pageNumber:number)=>knowledge.turnActivityPage(turnId,pageNumber),[]);
  const {pages:pagedActivity,state:pagedActivityState,loadMore:loadMoreActivity,refresh:refreshActivityPages}=useTurnActivityPages({enabled:sheet==='activity',turnId:activityTurn,readPage:readActivityPage});
  const sourceReturn=useRef<'execution'|null>(null),attachmentReturn=useRef<'source'|null>(null);
- useEffect(()=>{if(!storageReady||sheet==='correction')return;let alive=true;const read=()=>{if(correctionLock.current)return;void knowledge.getState<unknown>(PENDING_CORRECTION_STATE).then(value=>{if(alive)adoptSavedReview(value);}).catch(()=>{if(alive)setPendingCorrectionError('Could not read saved review');});};read();window.addEventListener('focus',read);return()=>{alive=false;window.removeEventListener('focus',read);};},[storageReady,sheet]);
  useEffect(()=>{if(!storageReady||sheet==='file')return;let alive=true;const read=()=>{if(alive)void refreshSavedNoteReview().catch(()=>{});};read();window.addEventListener('focus',read);return()=>{alive=false;window.removeEventListener('focus',read);};},[storageReady,sheet]);
  function reportSheetError(message:string){if(sheet)setSheetError(message);else toast(message);}
   function setSheet(next:typeof sheet,confirmed=false){if(sheet==='harness-profile'&&correctionLock.current&&next!=='correction')return;if(restoreDefaultsLock.current&&next!==sheet)return;if(sheet==='model-set-review'&&modelSetWorkflow.isSaving()&&next!==sheet)return;if(sheet==='custom-model'&&next!==sheet&&customReview?.remove)void customReview.remove().catch(()=>{rememberCleanup(customReview.remove!);toast('Temporary model file not removed');});if(sheet==='tool-package'&&toolPackageDrafting&&next!==sheet)return;if((sheet==='file'||sheet==='folder'||sheet==='tool-package')&&fileSaver.current.busy&&next!==sheet)return;
