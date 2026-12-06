@@ -1,4 +1,4 @@
-import {safeRuntimeMetrics,safeRuntimeLoadMetrics,type RuntimeLoadMetrics,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,safeRuntimeMetrics,safeRuntimeLoadMetrics,type RuntimeLoadMetrics,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
 import {WEBGPU_DIAGNOSTIC_LIMIT_NAMES,type DiagnosticCheck,type DeviceDiagnosticReport,type DeviceModelTestMode,type DeviceTestMode,type HardwareDiagnostic,type ModelGenerationDiagnostic,type OfflineRestartMarker,type SavedDeviceDiagnosticReport,type SelectedModelDiagnostic,type WasmThreadDiagnostic,type WebGpuDiagnostic} from './device-test-contract.ts';
 const offlineRestartKey='babelshelf.device-test.offline-restart.v1';
 const savedReportKey='babelshelf.device-test.report.v1';
@@ -51,7 +51,7 @@ export function claimOfflineRestartAttempt(storage:Pick<Storage,'getItem'|'setIt
 function validSelectedModelDiagnostic(value:unknown):value is SelectedModelDiagnostic{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const item=value as Record<string,unknown>;
- return typeof item.id==='string'&&item.id.length>0&&item.id.length<=120&&typeof item.revision==='string'&&item.revision.length>0&&item.revision.length<=120&&(item.engine===undefined||typeof item.engine==='string'&&/^[a-z0-9][a-z0-9._-]{0,79}$/.test(item.engine))&&(item.backend===undefined||item.backend==='webgpu'||item.backend==='cpu-wasm')&&typeof item.runtimeRevision==='string'&&item.runtimeRevision.length>0&&item.runtimeRevision.length<=120&&(item.contextTokens===undefined||Number.isSafeInteger(item.contextTokens)&&Number(item.contextTokens)>=1&&Number(item.contextTokens)<=262144)&&(item.quantization===undefined||typeof item.quantization==='string'&&item.quantization.length<=100)&&typeof item.filesPresent==='boolean'&&typeof item.loaded==='boolean';
+ return typeof item.id==='string'&&item.id.length>0&&item.id.length<=120&&typeof item.revision==='string'&&item.revision.length>0&&item.revision.length<=120&&(item.engine===undefined||typeof item.engine==='string'&&/^[a-z0-9][a-z0-9._-]{0,79}$/.test(item.engine))&&(item.backend===undefined||isRuntimeExecutionBackend(item.backend))&&typeof item.runtimeRevision==='string'&&item.runtimeRevision.length>0&&item.runtimeRevision.length<=120&&(item.contextTokens===undefined||Number.isSafeInteger(item.contextTokens)&&Number(item.contextTokens)>=1&&Number(item.contextTokens)<=262144)&&(item.quantization===undefined||typeof item.quantization==='string'&&item.quantization.length<=100)&&typeof item.filesPresent==='boolean'&&typeof item.loaded==='boolean';
 }
 
 function validDiagnosticChecks(value:unknown):value is DiagnosticCheck[]{
