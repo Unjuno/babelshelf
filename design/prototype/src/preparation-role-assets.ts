@@ -12,8 +12,6 @@ export type PreparationRoleRequest={
  searchModel?:string;
  ocrLanguage?:OcrLanguage;
  check:()=>void;
- setSearchController:(controller:AbortController|null)=>void;
- onSearchProgress:(value:string)=>void;
 };
 
 export type PreparationRoleServices={
@@ -22,7 +20,7 @@ export type PreparationRoleServices={
  prepareOcr:(allowNetwork:boolean,language:OcrLanguage)=>Promise<unknown>;
  prepareDecision:(allowNetwork:boolean,files?:File[])=>Promise<object>;
  prepareVision:(allowNetwork:boolean,files?:File[])=>Promise<unknown>;
- prepareSearch:(model:string,allowNetwork:boolean,files:File[]|undefined,signal:AbortSignal,onProgress:(value:string)=>void)=>Promise<unknown>;
+ prepareSearch:(model:string,allowNetwork:boolean,files:File[]|undefined)=>Promise<unknown>;
 };
 
 /**
@@ -52,15 +50,7 @@ export async function prepareRoleAssets(request:PreparationRoleRequest,services:
 
  const model=request.searchModel;
  if(!model)throw Error('Search model not configured');
- const controller=new AbortController();
- request.setSearchController(controller);
- try{
-  await services.prepareSearch(model,allowNetwork,files,controller.signal,request.onSearchProgress);
-  if(controller.signal.aborted)throw Error('Stopped');
-  request.check();
-  return {completed:true,effect:'verified-assets',role};
- }finally{
-  request.setSearchController(null);
-  request.onSearchProgress('');
- }
+ await services.prepareSearch(model,allowNetwork,files);
+ request.check();
+ return {completed:true,effect:'verified-assets',role};
 }

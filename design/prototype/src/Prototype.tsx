@@ -99,6 +99,7 @@ import {setBuiltinToolEnabled} from './builtin-tool-preferences';
 import {copyDiagnosticReport,revealAndSelectDiagnosticReport} from './diagnostic-report-copy';
 import {productRuntimeAssetInput,runtimeRoleForModelEngine,runtimeRoleForPreparation,prepareTextAssets,type ProductRuntimeRole} from './product-runtime-assets';
 import {useProductRuntimeAssets} from './use-product-runtime-assets.ts';
+import {useSearchAssetPreparation} from './use-search-asset-preparation.ts';
 import {prepareRoleAssets,type PreparedRole,type PreparationRoleServices} from './preparation-role-assets.ts';
 import {isPdf,pdfCitationPage,type PdfText} from './pdf-text';
 import {AttachmentPreviewSheet} from './AttachmentPreviewSheet';
@@ -269,6 +270,7 @@ export default function Prototype() {
  const observedController=useRef(navigator.serviceWorker?.controller??null),pageNeedsReload=useRef(false);
  const [diagnosticBuild,setDiagnosticBuild]=useState('Not checked');
  const runtimeAssets=useProductRuntimeAssets(),runtimeAssetsReady=runtimeAssets.ready;
+ const searchAssetPreparation=useSearchAssetPreparation();
  const [deviceTestRunning,setDeviceTestRunning]=useState(false),[deviceModelTesting,setDeviceModelTesting]=useState(false),[deviceTestReport,setDeviceTestReport]=useState(()=>readSavedDeviceTestReport(localStorage)),[offlineRestartMarker,setOfflineRestartMarker]=useState<OfflineRestartMarker|null>(null),offlineResumeAutoRun=useRef(false),deviceModelTestAbort=useRef<AbortController|null>(null);
  const deviceTestReportText=useMemo(()=>deviceTestReport?formatDeviceDiagnosticReport(deviceTestReport):'',[deviceTestReport]);
  const deviceSuiteLock=useRef(false);const [deviceTestMode,setDeviceTestMode]=useState<DeviceTestMode>(()=>typeof navigator!=='undefined'&&isStandalonePwa(typeof matchMedia==='function'&&matchMedia('(display-mode: standalone)').matches,(navigator as Navigator&{standalone?:boolean}).standalone)?'quick':'app');
@@ -355,7 +357,7 @@ export default function Prototype() {
  const offlineTextRuntimeStatus=!textRuntimeRole?'Check on load':textRuntimeState==='ready'?'Prepared':textRuntimeState==='missing'?'Not prepared':textRuntimeState==='unavailable'?'Check unavailable':textRuntimeState==='checking'?'Checking':'Not checked';
  const textControls=textModelControls({selected:!!model,custom:modelPreferences.customModels.some(m=>m.id===model),present:!!bonsai.assets[model]?.filesPresent,presenceOnly:!!bonsai.assets[model]?.presenceOnly,statusError:!!bonsai.assets[model]?.statusError,storageAvailable:typeof navigator.storage?.getDirectory==='function',loaded:!!model&&bonsai.loaded===model,loadedStatus:bonsai.loaded===model?bonsai.loadedStatus:undefined,busy:bonsai.busy||!!assetAction,downloads,runtime:textRuntimeState});
  const preparationEngine=assetAction==='model.prepare'?bonsai:assetAction==='speech.prepare'?speech:assetAction==='decision.prepare'?decision:assetAction==='ocr.prepare'?ocr:assetAction==='vision.prepare'?vision:null;
- const runtimeProgress=runtimeAssets.progress;
+ const runtimeProgress=runtimeAssets.progress||searchAssetPreparation.progress;
   const preparationProgress=initialPrepBusy?(runtimeProgress||(preparationEngine?.busy&&!['Verified','Loaded','Unloaded'].includes(preparationEngine.progress)?preparationEngine.progress:'')):'';
   const assetActionLabel:Record<AssetTool,string>={'decision.prepare':'Preparing decision model','decision.load':'Loading decision model','decision.unload':'Unloading decision model','ocr.prepare':'Preparing image text reader','vision.prepare':'Preparing image model','search.prepare':'Preparing Search model','model.prepare':'Preparing text model','model.load':'Loading text model','model.unload':'Unloading text model','speech.prepare':'Preparing speech model','runtime.prepare':'Preparing runtime'};
  const processorBusy=bonsai.busy||speech.busy||ocr.busy||decision.busy||vision.busy||!!assetAction||sending;
@@ -762,10 +764,10 @@ export default function Prototype() {
   prepareOcr:(allowNetwork,language)=>ocr.prepare(allowNetwork,language),
   prepareDecision:(allowNetwork,files)=>decision.prepare(allowNetwork,files),
   prepareVision:(allowNetwork,files)=>vision.prepare(allowNetwork,files),
-  prepareSearch:async(model,allowNetwork,files,signal,onProgress)=>{const runtime=await semanticSearchRuntime.get(model);await runtime.prepareModel(allowNetwork,files??[],signal,(type,value)=>{if(type==='progress'&&typeof value==='string')onProgress(value);});},
+  prepareSearch:(model,allowNetwork,files)=>searchAssetPreparation.run(async(signal,onProgress)=>{const runtime=await semanticSearchRuntime.get(model);await runtime.prepareModel(allowNetwork,files??[],signal,(type,value)=>{if(type==='progress'&&typeof value==='string')onProgress(value);});}),
  };
  function prepareConfiguredRole(role:PreparedRole,options:{allowNetwork:boolean;files?:File[];searchModel?:string;ocrLanguage?:OcrLanguage;runtimeReady?:boolean}){
-  return prepareRoleAssets({...options,role,check:()=>{if(assetCancelled.current)throw Error('Stopped');},setSearchController:runtimeAssets.registerAbortController,onSearchProgress:runtimeAssets.reportProgress},preparationRoleServices);
+  return prepareRoleAssets({...options,role,check:()=>{if(assetCancelled.current)throw Error('Stopped');}},preparationRoleServices);
  }
  async function loadSelectedTextModel(selectedModel:string|undefined,check:()=>void=()=>{}){return modelExecution.loadText(selectedModel,check,{allowNetwork:downloads});}
  async function manageAssets(tool:AssetTool,files?:File[],verifyOnly=false,runtimeRole?:ProductRuntimeRole,confirmed=false){
@@ -788,7 +790,7 @@ export default function Prototype() {
    },r=>r,()=>assetCancelled.current);}finally{setAssetAction(null);}});
   }catch(e){if(tool==='vision.prepare')setVisionPreparationError(runtimeStatus((e as Error).message));toast((e as Error).message);}
  }
-  function stopAssets(){const customOperation=!!customAbort.current,runtimeOperation=runtimeAssets.cancel();hfAbort.current?.abort();customAbort.current?.abort();assetCancelled.current=true;if(runtimeOperation)return;if(assetAction?.startsWith('decision.')){if(!customOperation)decision.stop();}else if(assetAction==='ocr.prepare')ocr.stop();else if(assetAction==='vision.prepare')vision.stop();else if(assetAction==='speech.prepare')speech.stop();else bonsai.stop();}
+  function stopAssets(){const customOperation=!!customAbort.current,searchOperation=searchAssetPreparation.cancel(),runtimeOperation=runtimeAssets.cancel();hfAbort.current?.abort();customAbort.current?.abort();assetCancelled.current=true;if(searchOperation||runtimeOperation)return;if(assetAction?.startsWith('decision.')){if(!customOperation)decision.stop();}else if(assetAction==='ocr.prepare')ocr.stop();else if(assetAction==='vision.prepare')vision.stop();else if(assetAction==='speech.prepare')speech.stop();else bonsai.stop();}
  async function checkTextCandidate(candidate:string){await textDeviceDiagnostic.check(candidate,modelPreferences.customModels,!!bonsai.assets[candidate]?.filesPresent,toast);}
  function checkSelectedTextDevice(){return checkTextCandidate(model);}
  const initialPrepRole=useRef<PreparationRole|undefined>(undefined);
