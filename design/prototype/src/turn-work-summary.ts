@@ -6,6 +6,7 @@ export type TurnWorkSummary={
  measuredModelCalls:number;
  decisionChecks:number;
  promptTokens?:number;
+ lastCountedPromptTokens?:number;
  outputTokens?:number;
  tokenCountMs?:number;
  generationMs?:number;
@@ -36,7 +37,7 @@ function isAgentTool(tool:string){
 
 /** Read-only rollup of measured model and registered-tool work from turn receipts. */
 export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWorkSummary|null{
- let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined,executionBackend:RuntimeExecutionBackend|'mixed'|undefined,gpuFallbackReason:RuntimeGpuFallbackReason|'mixed'|undefined,runtimeObservedGpuLayers:number|undefined,runtimeObservedGpuTotalLayers:number|undefined,gpuLayerConflict=false;
+ let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,lastCountedPromptTokens:number|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined,executionBackend:RuntimeExecutionBackend|'mixed'|undefined,gpuFallbackReason:RuntimeGpuFallbackReason|'mixed'|undefined,runtimeObservedGpuLayers:number|undefined,runtimeObservedGpuTotalLayers:number|undefined,gpuLayerConflict=false;
  const observeExecution=(metrics:Record<string,unknown>|undefined)=>{
   const backend=metrics?.executionBackend;
   if(isRuntimeExecutionBackend(backend)||backend==='mixed')executionBackend=executionBackend&&executionBackend!==backend?'mixed':executionBackend==='mixed'?'mixed':backend;
@@ -63,6 +64,7 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
    const recordedCalls=inference.measuredModelCalls;
    if(finiteCounter(recordedCalls)&&Number.isSafeInteger(recordedCalls))measuredModelCalls=add(measuredModelCalls,recordedCalls,true)??measuredModelCalls;
    promptTokens=add(promptTokens,inference.promptTokens,true);
+   if(Object.hasOwn(inference,'lastCountedPromptTokens'))lastCountedPromptTokens=finiteCounter(inference.lastCountedPromptTokens)&&Number.isSafeInteger(inference.lastCountedPromptTokens)?inference.lastCountedPromptTokens:undefined;
    outputTokens=add(outputTokens,inference.outputTokens,true);
    tokenCountMs=add(tokenCountMs,inference.countMs);
    generationMs=add(generationMs,inference.generationWallMs);
@@ -80,6 +82,6 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
   measuredToolCalls++;
   toolElapsedMs=add(toolElapsedMs,elapsed);
  }
- if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined&&!executionBackend)return null;
- return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{}),...(executionBackend?{executionBackend}:{}),...(executionBackend==='mixed'?{}:gpuFallbackReason?{gpuFallbackReason}:{}),...(!gpuLayerConflict&&executionBackend==='webgpu'&&runtimeObservedGpuLayers!==undefined?{runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}: {})};
+ if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined&&!executionBackend&&lastCountedPromptTokens===undefined)return null;
+ return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(lastCountedPromptTokens!==undefined?{lastCountedPromptTokens}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{}),...(executionBackend?{executionBackend}:{}),...(executionBackend==='mixed'?{}:gpuFallbackReason?{gpuFallbackReason}:{}),...(!gpuLayerConflict&&executionBackend==='webgpu'&&runtimeObservedGpuLayers!==undefined?{runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}: {})};
 }

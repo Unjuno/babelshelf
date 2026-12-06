@@ -36,7 +36,7 @@ export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>
  return new Proxy(runtime,{get(target,property){
   if(property==='count'){
    const count=Reflect.get(target,property,target) as TextRuntime['count'];
-   return async(...args:Parameters<TextRuntime['count']>)=>{const started=performance.now();try{return await count.apply(target,args);}finally{usage.countMs=addMeasurement(usage.countMs,performance.now()-started);}};
+   return async(...args:Parameters<TextRuntime['count']>)=>{const started=performance.now();try{const result=await count.apply(target,args);usage.lastCountedPromptTokens=Number.isSafeInteger(result?.prompt_tokens)&&result.prompt_tokens>=0?result.prompt_tokens:null;return result;}catch(error){usage.lastCountedPromptTokens=null;throw error;}finally{usage.countMs=addMeasurement(usage.countMs,performance.now()-started);}};
   }
   if(property==='generate'){
    const generate=Reflect.get(target,property,target) as TextRuntime['generate'];

@@ -59,6 +59,19 @@ test('failed inference receipts count only explicit attempted calls and preserve
  assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:3,decisionChecks:0,promptTokens:180,generationMs:740,measuredToolCalls:0});
 });
 
+test('failed generation exposes the latest exact input count separately from runtime prompt usage',()=>{
+ const rows=[activity('knowledge.answer','2026-01-01T00:00:00.000Z','2026-01-01T00:05:00.000Z','failed',{inference:{measuredModelCalls:1,lastCountedPromptTokens:337,generationWallMs:300000}})];
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:1,decisionChecks:0,lastCountedPromptTokens:337,generationMs:300000,measuredToolCalls:0});
+});
+
+test('a later failed exact count clears an earlier count from the turn summary',()=>{
+ const rows=[
+  activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:{measuredModelCalls:1,lastCountedPromptTokens:120}}),
+  activity('knowledge.answer','2026-01-01T00:00:01.000Z','2026-01-01T00:00:02.000Z','failed',{inference:{measuredModelCalls:1,lastCountedPromptTokens:null,generationWallMs:300}}),
+ ];
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:2,decisionChecks:0,generationMs:300,measuredToolCalls:0});
+});
+
 test('failed registered calls remain counted as real tool work but unfinished or reversed intervals do not',()=>{
  const rows=[
   activity('memory.read','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.040Z','failed',{error:'hidden'}),
