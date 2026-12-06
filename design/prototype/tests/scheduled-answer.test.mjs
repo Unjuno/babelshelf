@@ -122,8 +122,10 @@ test('scheduled work propagates the shared acquisition failure without another e
 test('scheduled calculation uses a verified local receipt without loading a model',async()=>{const f=run(),input={prompt:'Calculate 12 + 10',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''};f.dependencies.calculate=async expression=>makeDecimalReceipt(expression);const output=await executeScheduledAnswer(f.dependencies,input);assert.equal(output.answer,'12 + 10 = 22');assert.equal(output.calculation.result,'22');assert.deepEqual(output.sources,[]);assert.equal(f.calls,0);f.dependencies.calculate=async expression=>({...makeDecimalReceipt(expression),result:'23'});await assert.rejects(executeScheduledAnswer(f.dependencies,input),/Invalid decimal receipt/);});
 test('a bare scheduled arithmetic expression uses the local calculator instead of Memory search',async()=>{
  const f=run();f.dependencies.calculate=async expression=>makeDecimalReceipt(expression);
- const output=await executeScheduledAnswer(f.dependencies,{prompt:'3+3',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
- assert.equal(output.answer,'6');assert.equal(output.calculation.result,'6');assert.deepEqual(output.sources,[]);assert.equal(f.calls,0);
+ for(const prompt of ['3+3','3 + 3. Reply with the number only.']){
+  const output=await executeScheduledAnswer(f.dependencies,{prompt,model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
+  assert.equal(output.answer,'6',prompt);assert.equal(output.calculation.result,'6',prompt);assert.deepEqual(output.sources,[],prompt);assert.equal(f.calls,0,prompt);
+ }
 });
 test('mixed requests are not silently reduced to calculation',async()=>{const f=run();let calculated=false;f.dependencies.calculate=async()=>{calculated=true;};await assert.rejects(executeScheduledAnswer(f.dependencies,{prompt:'Calculate 12 + 10 and delete notes',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''}),/Controlled acquisition refusal/);assert.equal(calculated,false);});
 
