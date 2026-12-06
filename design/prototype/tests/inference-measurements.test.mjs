@@ -32,6 +32,21 @@ test('a failed token count explicitly invalidates an earlier input count',async(
  assert.equal(usage.lastCountedPromptTokens,null);
 });
 
+test('failed generation retains only validated live prompt counters and never generated text',async()=>{
+ const usage={measuredModelCalls:0},snapshots=[],runtime={async count(){return {prompt_tokens:8};},async generate(_messages,_tokens,_format,_preview,onProgress){onProgress({promptProcessedTokens:4,promptTotalTokens:8});onProgress({promptProcessedTokens:9,promptTotalTokens:8});throw Error('Stopped');}};
+ const observed=observeInference(runtime,usage,value=>snapshots.push(value));
+ await assert.rejects(observed.generate([],16,'prose'),/Stopped/);
+ assert.deepEqual(usage.lastGenerationProgress,{promptProcessedTokens:4,promptTotalTokens:8});
+ assert.deepEqual(snapshots.at(-1).lastGenerationProgress,{promptProcessedTokens:4,promptTotalTokens:8});
+ assert.equal('text' in snapshots.at(-1),false);
+});
+
+test('completed generation removes transient partial counters after recording final metrics',async()=>{
+ const usage={measuredModelCalls:0},runtime={async count(){return {prompt_tokens:8};},async generate(_messages,_tokens,_format,_preview,onProgress){onProgress({promptProcessedTokens:8,promptTotalTokens:8});return {text:'done',outputTokens:1,metrics:{runtimePrefillMs:120}};}};
+ const observed=observeInference(runtime,usage);await observed.generate([],16,'prose');
+ assert.equal(usage.lastGenerationProgress,undefined);assert.equal(usage.runtimePrefillMs,120);assert.equal(usage.outputTokens,1);
+});
+
 test('a completed result rejected by the turn budget keeps only sanitized runtime metrics',async()=>{
  const usage={measuredModelCalls:0},snapshots=[];
  const runtime={

@@ -134,6 +134,12 @@ test('prepared adapter timing reaches the shared inference result without raw ru
  f.adapter.generate=async()=>({text:'hello',firstContentMs:null,totalMs:NaN,tokensPerSecond:-1});
  assert.deepEqual((await f.runtime.generate([],16,'prose')).metrics,{executionBackend:'cpu-wasm'});
 });
+test('prepared LFM runtime forwards only bounded streamed input counters',async()=>{
+ const f=fixture(),seen=[];await f.runtime.load('local');
+ f.adapter.generate=async(_messages,options)=>{options.onGenerationProgress({promptProcessedTokens:5,promptTotalTokens:20});options.onGenerationProgress({promptProcessedTokens:21,promptTotalTokens:20});return {text:'answer'};};
+ assert.equal((await f.runtime.generate([],16,'prose',undefined,value=>seen.push(value))).text,'answer');
+ assert.deepEqual(seen,[{promptProcessedTokens:5,promptTotalTokens:20}]);
+});
 test('prepared runtime separates native prompt/decode timing and reports the verified GPU route without exposing metadata',async()=>{
  const f=fixture();f.adapter.info={requestedThreads:4,activeThreads:1,actualGpuLayers:24,totalModelLayers:28,gpuLayerEvidence:'runtime-offload-log',context:{private:'hidden'},template:'hidden'};
  const runtime=createLfmTextRuntime({adapter:f.adapter,manifest:f.manifest,backend:'webgpu',readFile:async()=>f.file,readAssets:()=>({local:{filesPresent:true}})});await runtime.load('local');

@@ -13,6 +13,7 @@ export default function TurnWorkSummary({activities}:{activities:readonly Activi
   {summary.decisionChecks>0&&<div className="capability-row"><span>Decision checks · receipt time</span><span>{summary.decisionChecks}{summary.decisionElapsedMs!==undefined?` · ${duration(summary.decisionElapsedMs)}`:''}</span></div>}
   {summary.promptTokens!==undefined&&<div className="capability-row"><span>Prompt tokens · observed</span><span>{summary.promptTokens.toLocaleString()}</span></div>}
   {summary.lastCountedPromptTokens!==undefined&&<div className="capability-row"><span>Last input count · exact</span><span>{summary.lastCountedPromptTokens.toLocaleString()}</span></div>}
+  {summary.lastGenerationProgress&&<div className="capability-row"><span>Input processing · runtime reported</span><span>{summary.lastGenerationProgress.promptProcessedTokens.toLocaleString()} / {summary.lastGenerationProgress.promptTotalTokens.toLocaleString()} tokens</span></div>}
   {summary.outputTokens!==undefined&&<div className="capability-row"><span>Generated tokens · observed</span><span>{summary.outputTokens.toLocaleString()}</span></div>}
   {summary.runtimePrefillMs!==undefined&&<div className="capability-row"><span>Runtime prefill · reported</span><span>{duration(summary.runtimePrefillMs)}</span></div>}
   {summary.runtimeDecodeMs!==undefined&&<div className="capability-row"><span>Runtime decode · reported</span><span>{duration(summary.runtimeDecodeMs)}</span></div>}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeLoadMetrics,safeRuntimeMetrics} from '../src/runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,safeRuntimeLoadMetrics,safeRuntimeMetrics} from '../src/runtime-metrics-contract.ts';
 
 test('load metrics retain only supported nonnegative counters and enum values',()=>{
  assert.deepEqual(safeRuntimeLoadMetrics({verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded',secret:'private'}),{verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded'});
@@ -15,6 +15,12 @@ test('generation metrics enforce per-field numeric bounds and keep only bounded 
  });
  assert.deepEqual(safeRuntimeMetrics({runtimePromptTokens:1.5,requestedThreads:0,runtimeThreads:65,runtimeObservedGpuLayers:1025,generationMs:-1,unknown:4}),undefined);
  assert.equal(safeRuntimeMetrics(undefined),undefined);
+});
+
+test('streamed prompt counters require a valid processed/total pair and reject extra data',()=>{
+ assert.deepEqual(safeRuntimeGenerationProgress({promptProcessedTokens:0,promptTotalTokens:10,private:'drop'}),{promptProcessedTokens:0,promptTotalTokens:10});
+ assert.deepEqual(safeRuntimeGenerationProgress({promptProcessedTokens:10,promptTotalTokens:10}),{promptProcessedTokens:10,promptTotalTokens:10});
+ for(const value of [{promptProcessedTokens:-1,promptTotalTokens:10},{promptProcessedTokens:1.5,promptTotalTokens:10},{promptProcessedTokens:11,promptTotalTokens:10},{promptProcessedTokens:1,promptTotalTokens:0},{promptProcessedTokens:1,promptTotalTokens:Infinity},null])assert.equal(safeRuntimeGenerationProgress(value),undefined);
 });
 
 test('runtime route guards accept only canonical backend and fallback enum values',()=>{

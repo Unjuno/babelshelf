@@ -58,7 +58,7 @@ export class PreparedGgufAdapter {
   const epoch=this.epoch,check=()=>{if(signal?.aborted||epoch!==this.epoch)throw Error('Stopped');};check();this.busy=true;
   try{this.onProgress('Counting tokens');const count=await this.runtime.countChatTokens({messages,...this.templateOptions(!!tools),...(tools?{tools,tool_choice:'required'}:{}),...(json?{response_format:{type:'json_object'}}:{})});check();if(!Number.isSafeInteger(count)||count<0)throw Error('Invalid prompt token count');return count;}finally{this.busy=false;}
  }
- async generate(messages,{signal,maxTokens=256,onContent=()=>{},onAnswerPreview=()=>{},json=true,jsonSchema,tools}={}){
+ async generate(messages,{signal,maxTokens=256,onContent=()=>{},onAnswerPreview=()=>{},onGenerationProgress=()=>{},json=true,jsonSchema,tools}={}){
   if(this.busy||!this.runtime||!this.loaded)throw Error('Model not ready');if(!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>this.maxReplyTokens)throw Error('Output budget exceeded');if(!validChatMessages(messages,this.architecture))throw Error('Invalid messages');if(tools!==undefined&&!validNativeTools(tools,this.architecture))throw Error('Invalid native tools');if(tools&&json)throw Error('Native tools cannot use constrained JSON mode');
   signal?.throwIfAborted();this.busy=true;const runtime=this.runtime,epoch=this.epoch,controller=new AbortController();this.controller=controller;const stop=()=>controller.abort();signal?.addEventListener('abort',stop,{once:true});const check=()=>{if(signal?.aborted||controller.signal.aborted||epoch!==this.epoch)throw Error('Stopped');};const start=this.clock();let firstContent=null,firstAnswerPreview=null,text='',reasoning='',usage=null,timings=null,finishReason=null;
   // Only a completed operation in this same runtime may seed reuse. Native
@@ -70,7 +70,7 @@ export class PreparedGgufAdapter {
     check();const choice=chunk.choices?.[0],delta=choice?.delta,content=delta?.content;
     const promptProgress=chunk.prompt_progress;
     if(promptProgress&&Number.isSafeInteger(promptProgress.total)&&promptProgress.total>0&&Number.isSafeInteger(promptProgress.processed)&&promptProgress.processed>=0&&promptProgress.processed<=promptProgress.total&&promptProgress.processed>lastPromptProcessed){
-     lastPromptProcessed=promptProgress.processed;this.onProgress(`Processing input · ${promptProgress.processed}/${promptProgress.total} tokens · ${Math.floor(100*promptProgress.processed/promptProgress.total)}%`);
+     lastPromptProcessed=promptProgress.processed;this.onProgress(`Processing input · ${promptProgress.processed}/${promptProgress.total} tokens · ${Math.floor(100*promptProgress.processed/promptProgress.total)}%`);onGenerationProgress({promptProcessedTokens:promptProgress.processed,promptTotalTokens:promptProgress.total});
     }
     if(typeof delta?.reasoning_content==='string'){
      reasoning+=delta.reasoning_content;

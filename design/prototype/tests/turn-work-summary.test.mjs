@@ -64,6 +64,21 @@ test('failed generation exposes the latest exact input count separately from run
  assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:1,decisionChecks:0,lastCountedPromptTokens:337,generationMs:300000,measuredToolCalls:0});
 });
 
+test('failed generation summary shows only validated streamed prompt progress',()=>{
+ const row=activity('knowledge.answer','2026-01-01T00:00:00.000Z','2026-01-01T00:05:00.000Z','stopped',{inference:{measuredModelCalls:1,lastGenerationProgress:{promptProcessedTokens:1200,promptTotalTokens:4000}}});
+ assert.deepEqual(summarizeTurnWork([row]),{measuredModelCalls:1,decisionChecks:0,lastGenerationProgress:{promptProcessedTokens:1200,promptTotalTokens:4000},measuredToolCalls:0});
+ const malformed=activity('knowledge.answer','2026-01-01T00:00:00.000Z','2026-01-01T00:05:00.000Z','failed',{inference:{lastGenerationProgress:{promptProcessedTokens:9,promptTotalTokens:4}}});
+ assert.equal(summarizeTurnWork([malformed]),null);
+});
+
+test('live progress is visible and a later generation receipt without progress clears it',()=>{
+ const stopped=activity('knowledge.answer','2026-01-01T00:00:00.000Z','2026-01-01T00:05:00.000Z','stopped',{inference:{measuredModelCalls:1,lastGenerationProgress:{promptProcessedTokens:1200,promptTotalTokens:4000}}});
+ const running={schema:1,id:'knowledge.answer-live',tool:'knowledge.answer',input:null,startedAt:'2026-01-01T00:06:00.000Z',status:'running',output:{inference:{measuredModelCalls:1,lastGenerationProgress:{promptProcessedTokens:800,promptTotalTokens:2000}}}};
+ assert.deepEqual(summarizeTurnWork([stopped,running]),{measuredModelCalls:1,decisionChecks:0,lastGenerationProgress:{promptProcessedTokens:800,promptTotalTokens:2000},measuredToolCalls:0});
+ const completed=activity('knowledge.answer','2026-01-01T00:06:00.000Z','2026-01-01T00:06:30.000Z','succeeded',{inference:{measuredModelCalls:1,promptTokens:300,outputTokens:20}});
+ assert.deepEqual(summarizeTurnWork([stopped,completed]),{measuredModelCalls:2,decisionChecks:0,promptTokens:300,outputTokens:20,measuredToolCalls:0});
+});
+
 test('runtime prefill, decode and cache totals are shown only when reported',()=>{
  const rows=[
   activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:{measuredModelCalls:1,runtimePrefillMs:1200,runtimeDecodeMs:500,runtimeCachedTokens:40}}),

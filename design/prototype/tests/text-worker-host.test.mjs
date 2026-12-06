@@ -6,6 +6,11 @@ import {PlannerOutputError} from '../src/planner-error.ts';
 const message=(id,cmd,args={})=>({data:{id,cmd,args}});
 test('worker initialization passes validated app-owned model declarations into its runtime factory',async()=>{let configuration;const out=[],host=createTextWorkerHost(async(_progress,value)=>{configuration=value;return {assets:{}};},m=>out.push(m));await host(message(1,'init',{customModels:[{id:'local-model'}]}));assert.deepEqual(configuration,{customModels:[{id:'local-model'}]});assert.equal(out.at(-1).type,'done');});
 test('load timing survives the worker protocol and isolated client boundary',async()=>{const worker={postMessage(m){void host({data:m});},terminate(){}},client=createIsolatedTextClient(worker),metrics={verificationMs:12,runtimeLoadMs:340,totalLoadMs:352};const host=createTextWorkerHost(async()=>({assets:{local:{filesPresent:true}},load:async()=>metrics}),m=>worker.onmessage({data:m}));await client.init();assert.deepEqual(await client.load('local'),metrics);assert.equal(client.loaded,'local');client.abort();});
+test('bounded generation progress crosses the worker boundary and renews only on valid counters',async()=>{
+ const events=[],worker={postMessage(message){void host({data:message});},terminate(){}},client=createIsolatedTextClient(worker,{generationIdleTimeoutMs:1000}),host=createTextWorkerHost(async()=>({generate:async(_messages,_tokens,_format,_preview,onProgress)=>{onProgress({promptProcessedTokens:2,promptTotalTokens:4});onProgress({promptProcessedTokens:5,promptTotalTokens:4});throw Error('Stopped');}}),message=>worker.onmessage({data:message}));
+ await assert.rejects(client.call('generate',{messages:[]},(type,value)=>events.push({type,value})),/Stopped/);
+ assert.deepEqual(events,[{type:'generation-progress',value:{promptProcessedTokens:2,promptTotalTokens:4}}]);client.abort();
+});
 test('silent model load stops and retires only its worker after the inactivity deadline',async()=>{
  let terminated=0;const sent=[],worker={postMessage(message){sent.push(message);},terminate(){terminated++;}},client=createIsolatedTextClient(worker,{loadTimeoutMs:5000,loadIdleTimeoutMs:1000});
  const pending=client.load('local');await assert.rejects(pending,error=>error.code==='text_model_load_stalled'&&/No model-load progress/.test(error.message));

@@ -367,6 +367,12 @@ test('WebML prose deltas reach cumulative previews before completion and retire 
  emit('text','Hello');emit('text',' world');assert.deepEqual(seen,['Hello','Hello world']);
  finish({text:'Hello world'});assert.equal((await pending).text,'Hello world');emit('text','late');assert.equal(seen.length,2);
 });
+test('registered runtime prompt counters reach the explicit progress callback without exposing raw events',async()=>{
+ const f=setup(),manifest={contextTokens:2048,runtime:{revision:'local'},models:[{id:'local',revision:'local-model'}]},seen=[],backend={manifest,loaded:null,worker:{terminate(){}},async init(){},async load(id){this.loaded=id;},async unload(){this.loaded=null;},abort(){},async call(cmd,_args,events){if(cmd==='generate'){events('generation-progress',{promptProcessedTokens:3,promptTotalTokens:10,private:'drop'});events('generation-progress',{promptProcessedTokens:11,promptTotalTokens:10});return {text:'answer'};}return {};}};
+ const router=new TextEngineRouter(f.webml,undefined,[{id:'local',modelIds:['local'],describe:()=>manifest,create:()=>backend}]);await router.load('local');
+ assert.equal((await router.generate([],undefined,32,'prose',value=>seen.push(value))).text,'answer');
+ assert.deepEqual(seen,[{promptProcessedTokens:3,promptTotalTokens:10}]);
+});
 test('WebML preview retires on stop and failure and never exposes structured text',async()=>{
  for(const mode of ['stop','error','json']){
   const f=setup(),seen=[];await f.router.load('4B');let emit,resolve,reject;

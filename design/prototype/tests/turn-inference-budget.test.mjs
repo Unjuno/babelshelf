@@ -61,6 +61,15 @@ test('late streaming previews are suppressed while a timed-out runtime settles',
  }
 });
 
+test('live progress counters pass through a turn budget only while that generation is active',async()=>{
+ let time=0,expire,emit,finish;const progress=[];
+ const wrapped=createTurnInferenceBudget({maxGenerationTokens:null,maxGenerationMs:1000,now:()=>time,timers:{set(callback){expire=callback;return 1;},clear(){}}}).wrap(engine((_m,_n,_f,_preview,onProgress)=>{emit=onProgress;return new Promise(resolve=>{finish=resolve;});},{stop(){}}));
+ const pending=wrapped.generate([],32,undefined,undefined,value=>progress.push(value));
+ emit({promptProcessedTokens:4,promptTotalTokens:10});time=1001;expire();emit({promptProcessedTokens:5,promptTotalTokens:10});finish({text:'late',outputTokens:1});
+ await assert.rejects(pending,error=>error instanceof TurnInferenceBudgetError&&error.cause==='time');
+ assert.deepEqual(progress,[{promptProcessedTokens:4,promptTotalTokens:10}]);
+});
+
 
 test('a delayed deadline timer still classifies a late runtime rejection by elapsed time',async()=>{
  for(const elapsed of [999,1001]){

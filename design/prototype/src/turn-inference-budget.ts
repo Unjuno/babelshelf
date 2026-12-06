@@ -35,7 +35,7 @@ export function createTurnInferenceBudget(options:{maxGenerationTokens:number|nu
   wrap(engine){
    return new Proxy(engine,{get(target,key){
     if(key==='pin')return ()=>budget.wrap(target.pin?.()??target);
-    if(key==='generate')return async(messages:any[],maxTokens=256,format?:Parameters<TextEngine['generate']>[2],onPreview?:Parameters<TextEngine['generate']>[3])=>{
+    if(key==='generate')return async(messages:any[],maxTokens=256,format?:Parameters<TextEngine['generate']>[2],onPreview?:Parameters<TextEngine['generate']>[3],onProgress?:Parameters<TextEngine['generate']>[4])=>{
     check();
     // All pinned/model views share one sequential generation slot. Otherwise
     // concurrent calls reserve the same remaining budget and overwrite timers.
@@ -52,7 +52,7 @@ export function createTurnInferenceBudget(options:{maxGenerationTokens:number|nu
       // generation still rejects with its authoritative budget error.
       void Promise.resolve((target as TextEngine&{stop?:()=>void|Promise<void>}).stop?.()).catch(()=>{});
      }catch{/* A synchronous stop failure cannot override the timeout. */}},remainingMs);
-     const result=await target.generate(messages,remaining,format,onPreview?preview=>{if(!expired&&(remainingMs===undefined||now()-started<=remainingMs))onPreview(preview);}:undefined);
+     const result=await target.generate(messages,remaining,format,onPreview?preview=>{if(!expired&&(remainingMs===undefined||now()-started<=remainingMs))onPreview(preview);}:undefined,onProgress?progress=>{if(activeGeneration===generation&&!expired&&(remainingMs===undefined||now()-started<=remainingMs))onProgress(progress);}:undefined);
      generationMs+=Math.max(0,now()-started);elapsedRecorded=true;
      const used=result.outputTokens??remaining;if(!Number.isSafeInteger(used)||used<0)throw Error('Invalid generated token count');generatedTokens+=used;tokensRecorded=true;
      checkCompleted({...result.metrics,outputTokens:result.outputTokens??result.metrics?.outputTokens});return {...result,outputTokenLimit:remaining};

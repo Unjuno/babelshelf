@@ -3,7 +3,7 @@ import type {TextBackend} from './text-backend-contract.ts';
 import {nativeOutputRequest} from './native-output-format.ts';
 import {PlannerOutputError} from './planner-error.ts';
 import {combinedTextManifest,onnxTextModels} from './text-model-manifest.ts';
-import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,type RuntimeExecutionBackend,type RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 export type TextBackendRegistration={id:string;modelIds:readonly string[];plannerProtocol?:'json'|'native-tool-calls';describe:(id:string)=>{contextTokens:number;maxOutputTokens?:number;runtime:{revision:string};models:any[]};create:()=>TextBackend};
 type Registered=TextBackendRegistration&{instance:TextBackend|null};
 // Some chat templates accept only one initial system message. Preserve the
@@ -94,16 +94,17 @@ export class TextEngineRouter{
  async unload(){if(this.cleanupFailure)throw this.cleanupFailure;const epoch=this.epoch,old=this.active;this.generationSession++;this.active=null;this.residentIdentity='';this.residentLoadMetrics=undefined;if(old)await this.closeActive(old);this.check(epoch);}
  releaseInactive(selectedModel:string){for(const r of this.registrations)if(!r.modelIds.includes(selectedModel)&&r.instance&&r.instance!==this.active){const old=r.instance;r.instance=null;old.abort();old.worker.terminate();}}
  private nativeArgs(args:any){const {responseTool:_ignored,...rest}=args;return {...rest,...nativeOutputRequest(args.messages,args.format)};}
- generate(messages:any[],events?:any,maxTokens=256,format?:EngineGenerationFormat){
+ generate(messages:any[],events?:any,maxTokens=256,format?:EngineGenerationFormat,onProgress?:(progress:RuntimeGenerationProgress)=>void){
   if(!this.active?.loaded)return Promise.reject(Error('Model not loaded'));
   const args={messages:templateMessages(messages,this.active===this.webml),maxTokens,...(format?{format}:{})},native=this.active===this.webml&&this.nativeStructuredOutput;
   const epoch=this.epoch,session=this.generationSession,backend=this.active;let preview='',finished=false;
   // WebML sends text deltas; the shared UI protocol expects cumulative prose.
   // Keep JSON/tool generation private and retire callbacks on stop/switch/end.
-  const receive=events?(type:string,value:unknown)=>{
+  const receive=events||onProgress?(type:string,value:unknown)=>{
    if(finished||epoch!==this.epoch||session!==this.generationSession||this.active!==backend)return;
-   events(type,value);
-   if(backend===this.webml&&format==='prose'&&type==='text'&&typeof value==='string'&&preview.length<32768){preview=(preview+value).slice(0,32768);events('answer-preview',preview);}
+   if(type==='generation-progress'){const progress=safeRuntimeGenerationProgress(value);if(progress)onProgress?.(progress);return;}
+   events?.(type,value);
+   if(backend===this.webml&&format==='prose'&&type==='text'&&typeof value==='string'&&preview.length<32768){preview=(preview+value).slice(0,32768);events?.('answer-preview',preview);}
   }:undefined;
   return backend.call('generate',native?this.nativeArgs(args):args,receive).then(result=>{
    this.check(epoch);if(session!==this.generationSession||this.active!==backend)throw Error('Stopped');return result;
