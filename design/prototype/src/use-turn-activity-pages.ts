@@ -6,12 +6,13 @@ type ReadPage=(turnId:string,pageNumber:number)=>Promise<TurnActivityPageResult>
 export type TurnActivityPageState='idle'|'loading'|'error';
 
 /** Owns the selected turn's paged activity reads and stale-request fencing. */
-export function useTurnActivityPages(input:{enabled:boolean;turnId:string|null;refreshVersion:number;readPage:ReadPage}){
+export function useTurnActivityPages(input:{enabled:boolean;turnId:string|null;readPage:ReadPage}){
  const [pages,setPagesState]=useState<ActivityPages|null>(null);
  const [state,setState]=useState<TurnActivityPageState>('idle');
+ const [refreshVersion,setRefreshVersion]=useState(0);
  const pagesRef=useRef<ActivityPages|null>(null),loadEpoch=useRef(0);
  const setPages=(value:ActivityPages|null)=>{pagesRef.current=value;setPagesState(value);};
- const {enabled,turnId,refreshVersion,readPage}=input;
+ const {enabled,turnId,readPage}=input;
 
  useEffect(()=>{
   const epoch=++loadEpoch.current;
@@ -40,5 +41,5 @@ export function useTurnActivityPages(input:{enabled:boolean;turnId:string|null;r
    if(epoch===loadEpoch.current)setState('error');
   }
  }
- return {pages,state,loadMore};
+ return {pages,state,loadMore,refresh:()=>setRefreshVersion(value=>value+1)};
 }
