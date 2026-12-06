@@ -7,10 +7,12 @@ import {visionAsset,visionManifest,verifyVisionBytes,verifyVisionStream,visionRu
 test('vision runtime shares a bounded high-performance WebGPU check before its first ONNX session',()=>{
  const worker=fs.readFileSync(new URL('../src/vision-worker.ts',import.meta.url),'utf8');
  const app=fs.readFileSync(new URL('../src/Prototype.tsx',import.meta.url),'utf8');
+ const runtimeWorkflow=fs.readFileSync(new URL('../src/use-product-runtime-assets.ts',import.meta.url),'utf8');
  assert.match(worker,/configureLocalTransformerRuntime\(env,wasmURL,mjsURL\)/);
  assert.match(worker,/requireVisionWebGPU\(/);
  assert.doesNotMatch(worker,/powerPreference:'low-power'/);
- assert.match(app,/async function ensureProductRuntime[\s\S]*?if\(role==='vision'\)await requireVisionWebGPU\([\s\S]*?controller\.signal\);result=await prepareProductRuntimeAssets/,'preparation must check and allow Stop before acquiring runtime assets');
+ assert.match(app,/useProductRuntimeAssets\(\)/);
+ assert.match(runtimeWorkflow,/if\(role==='vision'\)await requireVisionWebGPU\([\s\S]*?controller\.signal\);\s*result=await prepareProductRuntimeAssets/,'preparation must check and allow Stop before acquiring runtime assets');
 });
 
 test('vision runtime resolves only its immutable revision-pinned manifest files',()=>{
