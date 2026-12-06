@@ -333,6 +333,7 @@ export async function coordinateAgentTurn(input:{
    const transaction=isCustom?beginCustomEvidence(host,customEvidence):null;
    let result:unknown;
    try{result=await registry.run(call.tool,call.arguments,transaction?.host??host);}catch(error){if(transaction?.sourceCapacityExceeded())throw new AgentSourceCapacityError();throw error;}
+   if(transaction?.sourceCapacityExceeded())throw new AgentSourceCapacityError();
     if(call.tool==='web.search'&&result&&typeof result==='object'&&!Array.isArray(result)){
      const value=result as Record<string,unknown>,rows=Array.isArray(value.results)?value.results:[],retrievedAt=value.retrievedAt;
      if(value.provider==='RustXNG'&&typeof retrievedAt==='string'){
