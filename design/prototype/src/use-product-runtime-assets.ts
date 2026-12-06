@@ -45,10 +45,6 @@ export function useProductRuntimeAssets(){
   setReady(current=>({...current,[role]:undefined}));
  },[begin]);
 
- const registerAbortController=useCallback((controller:AbortController|null)=>{
-  activeAbort.current=controller;
- },[]);
-
  const cancel=useCallback(()=>{
   const controller=activeAbort.current;
   if(!controller)return false;
@@ -56,8 +52,6 @@ export function useProductRuntimeAssets(){
   controller.abort();
   return true;
  },[]);
-
- const reportProgress=useCallback((value:string)=>setProgress(value),[]);
 
  const ensure=useCallback(async(role:ProductRuntimeRole,acquire:boolean,options:EnsureOptions={}):Promise<void>=>{
   const {onProgress,onPrepared,signal,forceCheck=false}=options;
@@ -104,5 +98,5 @@ export function useProductRuntimeAssets(){
   }
  },[begin,isCurrent]);
 
- return {ready,progress,ensure,verify,invalidate,registerAbortController,cancel,reportProgress};
+ return {ready,progress,ensure,verify,invalidate,cancel};
 }

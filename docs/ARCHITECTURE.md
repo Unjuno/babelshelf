@@ -23,6 +23,8 @@ flowchart TD
   PRODUCT[product entry] --> SW
 ```
 
+Pinned app-runtime assets and Search model assets have separate lifecycle owners: `use-product-runtime-assets.ts` owns runtime readiness, verification, acquisition, cancellation and progress; `use-search-asset-preparation.ts` owns the Search model preparation controller and progress. `preparation-role-assets.ts` only orders and dispatches configured roles. Search progress/cancellation must not flow through product-runtime state.
+
 | Area | Main source | Owns | Must not own |
 |---|---|---|---|
 | Product composition | `design/prototype/product/` | Native app entry, startup recovery, shell styling and build entry | Product rules or alternate persistence |
