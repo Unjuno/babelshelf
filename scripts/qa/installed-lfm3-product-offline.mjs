@@ -70,6 +70,7 @@ try{
  // search, exact-file read, grounded answer and source reference in one turn.
  await input();const compound=await send('Search local Memory for my saved emergency water reserve note, read the exact file, then tell me its exact amount and identifier.');
  assert.match(compound.text,/24|twenty[- ]four/i,'Multi-step answer did not recover the exact saved fact');
+ assert.match(compound.text,new RegExp('(^|[^A-Za-z0-9_-])'+mark+'($|[^A-Za-z0-9_-])'),'Multi-step answer did not preserve the exact saved identifier');
  state=await backup('after-multistep-grounded-answer');const compoundDialogue=state.settings.find(item=>item.key==='ui-v1-dialogue')?.value,compoundRecord=compoundDialogue.turns.at(-1);
  const compoundTools=(compoundRecord.activity??[]).filter(item=>item.status==='succeeded').map(item=>item.tool);
  assert.ok(compoundTools.includes('memory.search'),'Multi-step turn did not execute a successful Memory search');
