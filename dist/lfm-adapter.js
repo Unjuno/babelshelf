@@ -65,7 +65,7 @@ export class PreparedGgufAdapter {
   // token-prefix/checkpoint validation owns compatibility; never cache answers.
   const cachePrompt=this.promptCacheEnabled&&this.promptCacheReady;this.promptCacheReady=false;
   try{check();this.onProgress('Generating');const stream=await runtime.createChatCompletion({messages,...this.templateOptions(!!tools),...(tools?{tools,tool_choice:'required'}:{}),max_tokens:maxTokens,...this.samplingOptions(),seed:0,cache_prompt:cachePrompt,stream:true,...(this.architecture==='lfm3'?{return_progress:true}:{}),return_tokens:true,...(json?{response_format:{type:'json_object'}}:{}),...(jsonSchema?{json_schema:jsonSchema}:{}),abortSignal:controller.signal});
-   const calls=new Map();let lastAnswerPreview='',lastPhase='',lastProgressAt=start,lastPromptProcessed=-1;
+   const calls=new Map();let lastAnswerPreview='',lastPhase='',lastProgressAt=start,lastPromptProcessed=-1,lastReportedMetrics='';
    for await(const chunk of stream){
     check();const choice=chunk.choices?.[0],delta=choice?.delta,content=delta?.content;
     const promptProgress=chunk.prompt_progress;
@@ -109,6 +109,14 @@ export class PreparedGgufAdapter {
     if(preview!==lastAnswerPreview){if(firstAnswerPreview===null&&preview.trim())firstAnswerPreview=this.clock();lastAnswerPreview=preview;onAnswerPreview(preview);}
     if(chunk.usage)usage=chunk.usage;
     if(chunk.timings)timings=chunk.timings;
+    const runtimeMetrics={};
+    const reportedPromptTokens=usage?.prompt_tokens??(Number.isSafeInteger(timings?.prompt_n)&&Number.isSafeInteger(timings?.cache_n)?timings.prompt_n+timings.cache_n:undefined);
+    if(Number.isSafeInteger(reportedPromptTokens)&&reportedPromptTokens>=0)runtimeMetrics.runtimePromptTokens=reportedPromptTokens;
+    if(Number.isSafeInteger(usage?.completion_tokens)&&usage.completion_tokens>=0)runtimeMetrics.outputTokens=usage.completion_tokens;
+    else if(Number.isSafeInteger(timings?.predicted_n)&&timings.predicted_n>=0)runtimeMetrics.outputTokens=timings.predicted_n;
+    if(Number.isSafeInteger(timings?.cache_n)&&timings.cache_n>=0)runtimeMetrics.runtimeCachedTokens=timings.cache_n;
+    for(const [source,target] of [['prompt_ms','runtimePrefillMs'],['predicted_ms','runtimeDecodeMs'],['predicted_per_second','runtimeDecodeTokensPerSecond']])if(typeof timings?.[source]==='number'&&Number.isFinite(timings[source])&&timings[source]>=0)runtimeMetrics[target]=timings[source];
+    if(Object.keys(runtimeMetrics).length){const snapshot=JSON.stringify(runtimeMetrics);if(snapshot!==lastReportedMetrics){lastReportedMetrics=snapshot;onGenerationProgress({runtimeMetrics});}}
    }
   check();this.promptCacheReady=this.promptCacheEnabled;const totalMs=this.clock()-start;const inputTokens=usage?.prompt_tokens??(Number.isSafeInteger(timings?.prompt_n)&&Number.isSafeInteger(timings?.cache_n)?timings.prompt_n+timings.cache_n:timings?.prompt_n??null),outputTokens=usage?.completion_tokens??timings?.predicted_n??null;const toolCalls=[...calls.entries()].sort((a,b)=>a[0]-b[0]).map(([,call])=>{if(!call.name||!call.arguments)throw Error('Incomplete native tool call');let args;try{args=JSON.parse(call.arguments);}catch{throw Error('Invalid native tool arguments');}if(!args||typeof args!=='object'||Array.isArray(args)||Object.getPrototypeOf(args)!==Object.prototype)throw Error('Native tool arguments must be an object');return {id:call.id,name:call.name,arguments:args};});const firstVisible=toolCalls.length?firstAnswerPreview:firstContent;return {text,...(finishReason?{finishReason}:{}), ...(toolCalls.length?{toolCalls,...(reasoning?{assistantContent:'<think>'+reasoning+'</think>'+text}:{})}:{}),firstContentMs:firstVisible===null?null:firstVisible-start,totalMs,inputTokens,outputTokens,tokenCountSource:usage?'usage':timings?'runtime-timings':null,usage,timings,tokensPerSecond:outputTokens!==null&&totalMs>0?outputTokens/(totalMs/1000):null};
   }catch(error){this.promptCacheReady=false;const stopped=signal?.aborted||epoch!==this.epoch||controller.signal.aborted&&error?.code!=='repeated_output';controller.abort();if(stopped)throw Error('Stopped');throw error;}finally{signal?.removeEventListener('abort',stop);if(this.controller===controller)this.controller=null;this.busy=false;}
