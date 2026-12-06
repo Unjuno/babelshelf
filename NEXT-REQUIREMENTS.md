@@ -1,6 +1,6 @@
 # Current requirements and next work
 
-Updated 2026-11-27 JST. This file holds product requirements and next work; the single current GitHub/Site release snapshot and device evidence live at the top of [REMAINING-GATES.md](docs/REMAINING-GATES.md), with detailed dated runs in [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). Do not duplicate release hashes or deployment identifiers here.
+Updated 2026-12-06 JST. This file holds product requirements and next work; the single current GitHub/Site release snapshot and device evidence live at the top of [REMAINING-GATES.md](docs/REMAINING-GATES.md), with detailed dated runs in [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). Do not duplicate release hashes or deployment identifiers here.
 
 ## Read in this order
 
@@ -30,9 +30,9 @@ Connection settings remain Memory-backed. Chat may propose toggling `diagnosticL
 
 ## Next work and limits
 
-### Release-readiness checklist · 2026-11-27 JST
+### Release-readiness checklist · 2026-12-06 JST
 
-The current debugging candidate passed exact-head and post-merge GitHub quality workflows and is published on the existing public Site. Current build, source and deployment identifiers are maintained in [REMAINING-GATES.md](docs/REMAINING-GATES.md); detailed test evidence is in [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). A pinned JSEP/WASM operator fixture executes the reported `GatherBlockQuantized` op, but Muse's complete Q4 graph and integrated Decision/custom-tool path remain unverified. Backup restore passed isolated UI acceptance; Muse's same-profile restore remains open. Synthetic OPFS retention through Update passed, but real-model retention through Repair and constrained Q4 acquisition remain open. Broad search conflict handling, schedule answer validation, 300-second generation behavior and physical-device acceptance remain open. General release remains DO-NOT-SHIP.
+The isolated current PWA candidate passed all local quality stages across two invocations (one stopped at a port conflict; the remaining stages then passed on a dedicated port) and a real pinned Q4 PC Chromium prepare/load/grounded-answer/save/offline-restart flow. It has not yet passed exact-head GitHub CI, been merged, or been published. Current candidate and device evidence are maintained in [REMAINING-GATES.md](docs/REMAINING-GATES.md); detailed run evidence is in [TEST-RESULTS.txt](docs/TEST-RESULTS.txt). Muse's complete Q4 Decision graph and integrated Decision/custom-tool path remain unverified. Muse's same-profile backup/feedback failures, real-model retention through Update/Repair, constrained first acquisition, broad search conflict handling, schedule answer validation, 300-second generation behavior and physical-device acceptance remain open. General release remains DO-NOT-SHIP.
 
 | Priority | Work | State | Evidence needed to close it |
 |---|---|---|---|
