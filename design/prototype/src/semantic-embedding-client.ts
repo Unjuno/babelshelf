@@ -14,7 +14,7 @@ export function createSemanticEmbeddingClient(worker:WorkerLike,{loadTimeoutMs=3
   else if(data.type==='error')request.reject(Error(typeof data.value==='string'?data.value:'Embedding operation failed'));
   else request.reject(Error('Invalid embedding worker response'));
  };
- worker.onerror=worker.onmessageerror=()=>fail(Error('Embedding worker stopped'));
+ worker.onerror=worker.onmessageerror=()=>{fail(Error('Embedding worker stopped'));try{worker.terminate();}catch{}};
  const call=(cmd:string,args:Record<string,unknown>={},progress?:(value:string)=>void)=>{
   if(stopped)return Promise.reject(Error('Embedding worker stopped'));
   return new Promise<any>((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject,progress});try{worker.postMessage({id,cmd,args});}catch(error){pending.delete(id);reject(error);}});
