@@ -86,6 +86,13 @@ test('structured format crosses pinned inference without adding authority and la
  const pending=e.pin().generate(messages,160,'dialogue-plan');await new Promise(r=>setImmediate(r));e.stop();release({text:'{"action":"chat","query":""}'});await assert.rejects(pending,/Stopped/);assert.equal(e.save,undefined);
 });
 
+test('pinned inference forwards only validated runtime progress to its observer',async()=>{
+ const p=fixture(),engine=createTextInference(()=>p),seen=[];
+ p.generate=async(_messages,_max,_format,_preview,onProgress)=>{onProgress({promptProcessedTokens:6,promptTotalTokens:10});onProgress({promptProcessedTokens:11,promptTotalTokens:10});return {text:'ok'};};
+ await engine.pin().generate([{role:'user',content:'hi'}],16,'prose',undefined,value=>seen.push(value));
+ assert.deepEqual(seen,[{promptProcessedTokens:6,promptTotalTokens:10}]);
+});
+
 test('shared generation enforces exact combined context and reuses only same-identity message counts',async()=>{
  const p=fixture();let counts=0,generations=0;p.count=async()=>{counts++;return {prompt_tokens:2000};};p.generate=async()=>{generations++;return {text:'bounded'};};
  const e=createTextInference(()=>p),messages=[{role:'user',content:'exact'}];await e.count(messages);

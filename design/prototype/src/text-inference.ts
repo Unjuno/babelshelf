@@ -1,4 +1,4 @@
-import {safeRuntimeLoadMetrics,safeRuntimeMetrics} from './runtime-metrics-contract.ts';
+import {safeRuntimeGenerationProgress,safeRuntimeLoadMetrics,safeRuntimeMetrics} from './runtime-metrics-contract.ts';
 import type {EngineGenerationFormat,GenerationResult,TextEngine,TextRuntime} from './text-inference-contract.ts';
 // Local inference only. This port has no preparation, network, knowledge or write API.
 import type {RuntimeLoadMetrics} from './runtime-metrics-contract.ts';
@@ -27,7 +27,7 @@ export function createTextInference(read:()=>TextRuntime):TextRuntime{
    manifest,loaded:s.p.loaded,plannerProtocol:s.p.plannerProtocol,get assets(){return read().assets;},pin:()=>bound,
    async load(){throw Error('Pinned inference cannot load a model');},stop:()=>api.stop(),
    async count(messages,format){check(s);const result=await api.count(messages,format);check(s);return result;},
-   async generate(messages,maxTokens,format,onPreview){check(s);const result=await api.generate(messages,maxTokens,format,onPreview);check(s);return result;},
+   async generate(messages,maxTokens,format,onPreview,onProgress){check(s);const result=await api.generate(messages,maxTokens,format,onPreview,onProgress);check(s);return result;},
   };return bound;
  }
  const api:TextRuntime={
@@ -36,13 +36,13 @@ export function createTextInference(read:()=>TextRuntime):TextRuntime{
   async load(model,options){const p=read();checkTextStorageStatus(p.assets,model);if(!p.assets[model]?.filesPresent)throw Error('Model not prepared · Settings');epoch++;countMemo=[];return safeRuntimeLoadMetrics(await p.load(model,options));},
   stop(){epoch++;countMemo=[];read().stop();},
   async count(messages,format){return countSnapshot(snapshot(),structuredClone(messages),format);},
-  async generate(messages,maxTokens=256,format,onPreview){
+  async generate(messages,maxTokens=256,format,onPreview,onProgress){
    if(!Number.isSafeInteger(maxTokens)||maxTokens<1)throw Error('Invalid output budget');
    const s=snapshot(),input=structuredClone(messages),context=s.p.manifest.contextTokens;
    if(!Number.isSafeInteger(context)||context<1)throw Error('Invalid context limit');
    const count=await countSnapshot(s,input,format);check(s);
    if(count.prompt_tokens+maxTokens>context)throw Error('Input exceeds context limit');
-   const result=await s.p.generate(input,maxTokens,format,onPreview?text=>{check(s);onPreview(text);}:undefined);check(s);
+   const result=await s.p.generate(input,maxTokens,format,onPreview?text=>{check(s);onPreview(text);}:undefined,onProgress?value=>{check(s);const progress=safeRuntimeGenerationProgress(value);if(progress)onProgress(progress);}:undefined);check(s);
    if(result?.stopped)throw Error('Stopped');if(!result||typeof result.text!=='string')throw Error('Invalid generation result');
    const finishReason=result.finishReason;
    const outputTokens=result.outputTokens;

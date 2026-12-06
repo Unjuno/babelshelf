@@ -167,6 +167,7 @@ const contractTypeOwners=new Map([
  ['SavedDeviceDiagnosticReport','device-test-contract.ts'],
  ['RuntimeLoadMetrics','runtime-metrics-contract.ts'],
  ['RuntimeGenerationMetrics','runtime-metrics-contract.ts'],
+ ['RuntimeGenerationProgress','runtime-metrics-contract.ts'],
  ['RuntimeExecutionBackend','runtime-metrics-contract.ts'],
  ['RuntimeGpuFallbackReason','runtime-metrics-contract.ts'],
  ['RunStatus','task-run-contract.ts'],
@@ -227,7 +228,7 @@ for(const file of files){
  if(['preference-records.ts','active-tool-registry.ts','builtin-tool-preferences.ts','harness-profile-review.ts'].includes(path.basename(file))&&graph.get(file)?.includes(path.join(sourceRoot,'agent-loop.ts')))throw Error(`Configuration and preference modules must not depend on the agent-loop execution module: ${path.relative(sourceRoot,file)}`);
 }
  for(const file of files)if(/\bexport\s+(?:async\s+)?function\s+saveReviewedTranscript\s*\(/.test(sourceByFile.get(file)))throw Error(`Obsolete Transcript save workflow remains in ${path.relative(sourceRoot,file)}`);
-for(const [name,owner] of [['requestNamesWorkingFile','dialogue-request.ts'],['requestNamesEarlierDialogue','dialogue-request.ts'],['planningContextForInputs','dialogue-context-projection.ts'],['readOfflineRestartMarker','device-diagnostic-storage.ts'],['writeOfflineRestartMarker','device-diagnostic-storage.ts'],['clearOfflineRestartMarker','device-diagnostic-storage.ts'],['claimOfflineRestartAttempt','device-diagnostic-storage.ts'],['readSavedDeviceTestReport','device-diagnostic-storage.ts'],['writeSavedDeviceTestReport','device-diagnostic-storage.ts'],['clearSavedDeviceTestReport','device-diagnostic-storage.ts'],['safeRuntimeMetrics','runtime-metrics-contract.ts'],['safeRuntimeLoadMetrics','runtime-metrics-contract.ts'],['saveReviewedMedia','reviewed-media-save.ts'],['decisionBackendConstraintForModel','decision-backend.ts']]){
+for(const [name,owner] of [['requestNamesWorkingFile','dialogue-request.ts'],['requestNamesEarlierDialogue','dialogue-request.ts'],['planningContextForInputs','dialogue-context-projection.ts'],['readOfflineRestartMarker','device-diagnostic-storage.ts'],['writeOfflineRestartMarker','device-diagnostic-storage.ts'],['clearOfflineRestartMarker','device-diagnostic-storage.ts'],['claimOfflineRestartAttempt','device-diagnostic-storage.ts'],['readSavedDeviceTestReport','device-diagnostic-storage.ts'],['writeSavedDeviceTestReport','device-diagnostic-storage.ts'],['clearSavedDeviceTestReport','device-diagnostic-storage.ts'],['safeRuntimeMetrics','runtime-metrics-contract.ts'],['safeRuntimeLoadMetrics','runtime-metrics-contract.ts'],['safeRuntimeGenerationProgress','runtime-metrics-contract.ts'],['saveReviewedMedia','reviewed-media-save.ts'],['decisionBackendConstraintForModel','decision-backend.ts']]){
  const declarations=[];
   for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\bexport\\s+(?:async\\s+)?function\\s+${name}(?:<[^>]+>)?\\s*\\(`,'g')))declarations.push(file);}
  if(declarations.length!==1||declarations[0]!==path.join(sourceRoot,owner))throw Error(`${name} must have one implementation in ${owner}`);

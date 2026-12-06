@@ -1,6 +1,6 @@
 import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
-import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress} from './runtime-metrics-contract.ts';
 import type {RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
 import {TurnInferenceBudgetError} from './turn-inference-budget.ts';
 
@@ -35,8 +35,9 @@ function recordGenerationMetrics(usage:InferenceMeasurements,metrics:RuntimeGene
  }
 }
 function recordFailedGenerationMeasurements(usage:InferenceMeasurements,error:unknown){
- if(!(error instanceof TurnInferenceBudgetError)||!error.runtimeMetrics)return;
+ if(!(error instanceof TurnInferenceBudgetError)||!error.runtimeMetrics)return false;
  recordGenerationMetrics(usage,error.runtimeMetrics,error.runtimeMetrics.outputTokens);
+ return true;
 }
 /** Capture bounded inference measurements without retaining generated content.
  * Observers receive a cumulative snapshot after each generation call. */
@@ -50,13 +51,16 @@ export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>
   if(property==='generate'){
    const generate=Reflect.get(target,property,target) as TextRuntime['generate'];
    return async(...args:Parameters<TextRuntime['generate']>)=>{
-    const started=performance.now();usage.measuredModelCalls++;
+    const started=performance.now();usage.measuredModelCalls++;delete usage.lastGenerationProgress;
+    const onProgress=args[4],callArgs:Parameters<TextRuntime['generate']>=[...args];
+    callArgs[4]=(value:unknown)=>{const progress=safeRuntimeGenerationProgress(value);if(!progress)return;usage.lastGenerationProgress=progress;notify();try{if(typeof onProgress==='function')onProgress(progress);}catch{/* Progress observers cannot change inference results. */}};
     try{
-     const result=await generate.apply(target,args);
+     const result=await generate.apply(target,callArgs);
      recordGenerationMeasurements(usage,result);
+     delete usage.lastGenerationProgress;
      return result;
     }catch(error){
-     recordFailedGenerationMeasurements(usage,error);
+     if(recordFailedGenerationMeasurements(usage,error))delete usage.lastGenerationProgress;
      throw error;
     }finally{usage.generationWallMs=addMeasurement(usage.generationWallMs,performance.now()-started);notify();}
    };

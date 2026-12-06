@@ -16,6 +16,14 @@ export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefin
 }
 
 export type RuntimeGenerationMetrics={countMs?:number;visibleTextTtftMs?:number;generationMs?:number;outputTokens?:number;generationTokensPerSecond?:number;runtimeTtftMs?:number;runtimePrefillMs?:number;runtimeDecodeMs?:number;runtimeDecodeTokensPerSecond?:number;runtimePromptTokens?:number;runtimeCachedTokens?:number;requestedThreads?:number;runtimeThreads?:number;runtimeObservedGpuLayers?:number;runtimeObservedGpuTotalLayers?:number;executionBackend?:RuntimeExecutionBackend;gpuFallbackReason?:RuntimeGpuFallbackReason;decodePipelineDepth?:number;memoryBefore?:Record<string,number>;memoryAfter?:Record<string,number>};
+/** Validated prompt-processing counters emitted while a supported runtime is streaming. */
+export type RuntimeGenerationProgress={promptProcessedTokens:number;promptTotalTokens:number};
+export function safeRuntimeGenerationProgress(value:unknown):RuntimeGenerationProgress|undefined{
+ if(!value||typeof value!=='object'||Array.isArray(value))return;
+ const source=value as Record<string,unknown>,processed=source.promptProcessedTokens,total=source.promptTotalTokens;
+ if(!Number.isSafeInteger(processed)||Number(processed)<0||!Number.isSafeInteger(total)||Number(total)<1||Number(processed)>Number(total))return;
+ return {promptProcessedTokens:Number(processed),promptTotalTokens:Number(total)};
+}
 const metricNames=['countMs','visibleTextTtftMs','generationMs','outputTokens','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
 function safeMetricMap(value:unknown):Record<string,number>|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
