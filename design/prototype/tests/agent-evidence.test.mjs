@@ -16,6 +16,8 @@ test('tool projections keep exact bounded excerpts and canonical source identity
 
 test('terminal answers reject internal citation labels and implementation details but preserve requested or literal source text',()=>{
  const evidence=[{label:'S1',noteId:'note-1',revision:1,start:0,end:28,quote:'The meeting is Monday at 10.'}];
+ const insufficient=bindSourceLabelAnswer({status:'insufficient_evidence',answer:'The excerpts do not resolve this.',sources:['S1']},evidence);
+ assert.equal(insufficient.status,'insufficient_evidence');assert.deepEqual(insufficient.sources,[]);
  assert.throws(()=>bindSourceLabelAnswer({status:'answered',answer:'S1 says the meeting is Monday at 10.',sources:['S1']},evidence),/internal source label/i);
  assert.throws(()=>bindSourceLabelAnswer({status:'answered',answer:'The meeting is Monday at 10. See S1.',sources:['S1']},evidence),/internal source label/i);
  assert.equal(bindSourceLabelAnswer({status:'answered',answer:'The meeting is Monday at 10.',sources:['S1']},evidence).answer,'The meeting is Monday at 10.');
@@ -317,5 +319,5 @@ test('repeated citation markers use the selected source order and preserve origi
  assert.deepEqual(result.sources.map(ref=>[ref.noteId,ref.quote]),[['note-1','BLUEBERRY'],['note-0','QUOKKA']]);
  assert.throws(()=>bindRetriedSourceLabels({...row,answer:'S1 and S3 disagree.'},evidence,''),/internal source label/);
  assert.throws(()=>bindRetriedSourceLabels({...row,sources:['S1','S3']},evidence,''),/Invalid answer or sources/);
- assert.throws(()=>bindRetriedSourceLabels({...row,status:'insufficient_evidence'},evidence,''),/cannot carry citations/);
+ const insufficient=bindRetriedSourceLabels({...row,status:'insufficient_evidence'},evidence,'');assert.equal(insufficient.status,'insufficient_evidence');assert.deepEqual(insufficient.sources,[]);
 });

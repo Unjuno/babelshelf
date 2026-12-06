@@ -108,7 +108,9 @@ export function bindMixedSourceLabelAnswer(raw:unknown,evidence:readonly Labelle
  }
  if(hasInternalImplementationLeak(value.answer,options.userText??'',sources))throw new InternalImplementationLeakError();
  if(value.status==='insufficient_evidence'){
-  if(sources.length||webSources.length)throw Error('Insufficient evidence cannot carry citations');
+  // A refusal can mention which excerpts it checked, but those references are
+  // not citations to claims in the refusal. The caller keeps them in the
+  // checked-source projection and never promotes them into answer sources.
   return {answer:value.answer.trim(),sources:[],status:'insufficient_evidence'};
  }
  if(!selectedLabels.length&&(evidence.length||webEvidence.length))throw Error('Invalid answer or sources');

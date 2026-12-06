@@ -43,6 +43,11 @@ function outputLimited(result:GenerationResult,budget:number){
  if(['stop','eos_token'].includes(result.finishReason??''))return false;
  return result.outputTokens!==undefined&&result.outputTokens>=(result.outputTokenLimit??budget);
 }
+function conflictingEvidence(question:string,evidence:readonly SourceRef[]):SourceRef[]|undefined{
+ try{checkAnswerConsistency(question,'',[],evidence);}
+ catch(error){if(error instanceof ConflictingSourceValuesError){const labelled=evidence.map((ref,index)=>({...ref,label:'S'+(index+1)})),labels=error.sourceIndices.map(index=>labelled[index]?.label).filter((label):label is string=>!!label);return labels.length?bindEvidenceLabels(labels,labelled):undefined;}}
+ return undefined;
+}
 function checkRepeatedOutput(text:string){
  // A real 9B run filled its budget with one punctuation character. Continuing
  // that output consumed more inference without producing an answer.
@@ -224,7 +229,8 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   const fresh=await store.all();check();
   if(workingFile)workingFileNote(fresh,workingFile);
   if(!validateGroundingRefs(fresh,hits).ok)throw Error('Source changed · retry');
-  return {...parsed,...(request.reply.webSources?.length?{webSources:request.reply.webSources as WebCitation[]} :{}),...(parsed.status==='insufficient_evidence'?{checkedSources:bindEvidenceLabels(labelled.map(ref=>ref.label),labelled)}:{}),model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision}};
+  const conflictSources=parsed.status==='insufficient_evidence'?conflictingEvidence(question,hits):undefined;
+  return {...parsed,...(request.reply.webSources?.length?{webSources:request.reply.webSources as WebCitation[]} :{}),...(parsed.status==='insufficient_evidence'?{checkedSources:bindEvidenceLabels(labelled.map(ref=>ref.label),labelled)}:{}),...(conflictSources?.length?{conflictSources}:{}),model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision}};
  }
  if(mode==='answer'&&!workingFile&&!inputReadings.length&&hits.length===1){
   const exact=exactMinutesBefore(question,hits[0].quote);
@@ -504,6 +510,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   if(inputReadings.length)readingEvidence(current,inputReadings,query);if(workingFile)workingFileNote(current,workingFile);
   if(!validateGroundingRefs(current,parsed.status==='insufficient_evidence'?evidence:parsed.sources).ok)throw Error('Source changed · retry');
  }
+ const conflictSources=parsed.status==='insufficient_evidence'?conflictingEvidence(question,evidence):undefined;
  check();
- return {answer:parsed.answer,sources:parsed.sources,...(replyTokens<requestedReplyTokens?{answerBudget:{requestedTokens:requestedReplyTokens,allocatedTokens:replyTokens,reason:'required-evidence' as const}}:{}),...(parsed.status==='insufficient_evidence'?{status:parsed.status,checkedSources:bindLabels(evidence.map(ref=>ref.label))}:{}),...(recovery?{recovery}:{}),...(recovery==='verbatim-source'&&recoveryReason?{recoveryReason}:{}),model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision},...(inference.measuredModelCalls?{inference}:{})};
+ return {answer:parsed.answer,sources:parsed.sources,...(replyTokens<requestedReplyTokens?{answerBudget:{requestedTokens:requestedReplyTokens,allocatedTokens:replyTokens,reason:'required-evidence' as const}}:{}),...(parsed.status==='insufficient_evidence'?{status:parsed.status,checkedSources:bindLabels(evidence.map(ref=>ref.label))}:{}),...(conflictSources?.length?{conflictSources}:{}),...(recovery?{recovery}:{}),...(recovery==='verbatim-source'&&recoveryReason?{recoveryReason}:{}),model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision},...(inference.measuredModelCalls?{inference}:{})};
 }

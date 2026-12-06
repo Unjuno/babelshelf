@@ -1072,7 +1072,7 @@ test('insufficient-evidence replies complete once, but cannot cite facts or bypa
  const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},generate:async()=>{calls++;return {text:JSON.stringify(response)};}};
  const store={all:async()=>changed?[reviseNote(note,{body:'集合時刻は10時。'},1)]:[note],search:async()=>[ref]},request={model:'test',question:'集合時刻は？',scope:{kind:'knowledge'}};
  const result=await groundedAnswer({store,engine:runtime},request);assert.equal(result.status,'insufficient_evidence');assert.equal(result.answer,response.answer);assert.deepEqual(result.sources,[]);assert.deepEqual(result.checkedSources,[ref]);assert.equal(calls,1);
- response.sources=['S1'];await assert.rejects(groundedAnswer({store,engine:runtime},request),/Insufficient evidence cannot carry citations/);
+ response.sources=['S1'];const checkedOnly=await groundedAnswer({store,engine:runtime},request);assert.equal(checkedOnly.status,'insufficient_evidence');assert.deepEqual(checkedOnly.sources,[]);assert.deepEqual(checkedOnly.checkedSources,[ref]);
  response.sources=[];runtime.generate=async()=>{changed=true;return {text:JSON.stringify(response)};};await assert.rejects(groundedAnswer({store,engine:runtime},request),/Source changed/);
 });
 test('label repair never accepts another label or a changed selected source',async()=>{
@@ -2101,9 +2101,10 @@ test('native terminal replies bind only shown successful sources and use answer-
  assert.deepEqual(schema.properties.reply.properties.sources.items.enum,['S1']);
  assert.equal(schema.properties.reply.properties.sources.maxItems,1);
  const validReply=structuredClone(reply);
- for(reply of [{...validReply,sources:['S2']},{...validReply,sources:['S1','S1']},{...validReply,sources:[]},{...validReply,status:'insufficient_evidence'},{...validReply,unexpected:true}]){
+ for(reply of [{...validReply,sources:['S2']},{...validReply,sources:['S1','S1']},{...validReply,sources:[]},{...validReply,unexpected:true}]){
   await assert.rejects(planDialogue(engine,'Compare saved notes and save.',context,[],{allowedTools:[],history}),/Invalid answer or sources/);
  }
+ reply={...validReply,status:'insufficient_evidence'};const refused=await planDialogue(engine,'Compare saved notes and save.',context,[],{allowedTools:[],history});assert.equal(refused.action,'answer');assert.equal(refused.reply.status,'insufficient_evidence');assert.equal(refused.body,undefined);
  reply=validReply;
  for(const unavailable of [{...history[0],error:{code:'tool_execution'}},{...history[0],resultOmitted:'Context limit'},{...history[0],result:[{...ref,groundingEligible:false}]}]){
   await assert.rejects(planDialogue(engine,'Compare saved notes and save.',context,[],{allowedTools:[],history:[unavailable]}),error=>error.diagnostic.reason==='terminal reply sources');
@@ -2584,6 +2585,14 @@ test('conflicting selected excerpts remain inspectable when the model repeats a 
  const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},generate:async()=>{calls++;return {text:JSON.stringify({status:'answered',answer:'ALPHA',sources:['S1']})};}};
  const result=await groundedAnswer({store:{all:async()=>notes,search:async()=>refs},engine:runtime},{model:'test',question:'What is the launch code?',query:'launch code',mode:'answer',scope:{kind:'knowledge'}});
  assert.equal(calls,2);assert.equal(result.status,'insufficient_evidence');assert.equal(result.conflictSources.length,2);assert.deepEqual(result.conflictSources.map(x=>x.quote),refs.map(x=>x.quote));assert.equal(result.sources.length,0);
+});
+
+test('insufficient replies with selected conflicting labels show checked excerpts without citations',async()=>{
+ const notes=['QUOKKA','BLUEBERRY'].map((value,index)=>createNote({path:`Notes/insufficient-conflict-${index}.md`,body:`The secret word for this test is ${value}.`}));
+ const refs=notes.map(note=>({noteId:note.id,revision:1,start:0,end:note.revisions[0].body.length,quote:note.revisions[0].body}));
+ const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},generate:async()=>({text:JSON.stringify({status:'insufficient_evidence',answer:'The notes disagree, so I cannot choose one.',sources:['S1','S2']})})};
+ const result=await groundedAnswer({store:{all:async()=>notes,search:async()=>refs},engine:runtime},{model:'test',question:'What is the secret word? Tell me if the notes disagree.',query:'secret word',mode:'answer',scope:{kind:'knowledge'}});
+ assert.equal(result.status,'insufficient_evidence');assert.deepEqual(result.sources,[]);assert.deepEqual(result.checkedSources,refs);assert.deepEqual(result.conflictSources,refs);
 });
 
 test('conflict review excludes unrelated excerpts and rejects sources removed during repair',async()=>{
