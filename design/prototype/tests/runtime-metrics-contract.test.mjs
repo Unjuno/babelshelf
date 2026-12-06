@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {safeRuntimeLoadMetrics,safeRuntimeMetrics} from '../src/runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeLoadMetrics,safeRuntimeMetrics} from '../src/runtime-metrics-contract.ts';
 
 test('load metrics retain only supported nonnegative counters and enum values',()=>{
  assert.deepEqual(safeRuntimeLoadMetrics({verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded',secret:'private'}),{verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded'});
@@ -15,4 +15,16 @@ test('generation metrics enforce per-field numeric bounds and keep only bounded 
  });
  assert.deepEqual(safeRuntimeMetrics({runtimePromptTokens:1.5,requestedThreads:0,runtimeThreads:65,runtimeObservedGpuLayers:1025,generationMs:-1,unknown:4}),undefined);
  assert.equal(safeRuntimeMetrics(undefined),undefined);
+});
+
+test('runtime route guards accept only canonical backend and fallback enum values',()=>{
+ assert.equal(isRuntimeExecutionBackend('webgpu'),true);
+ assert.equal(isRuntimeExecutionBackend('cpu-wasm'),true);
+ assert.equal(isRuntimeExecutionBackend('mixed'),false);
+ assert.equal(isRuntimeExecutionBackend('remote'),false);
+ assert.equal(isRuntimeGpuFallbackReason('webgpu-unavailable'),true);
+ assert.equal(isRuntimeGpuFallbackReason('webgpu-model-load-failed'),true);
+ assert.equal(isRuntimeGpuFallbackReason('webgpu-no-layers-offloaded'),true);
+ assert.equal(isRuntimeGpuFallbackReason('mixed'),false);
+ assert.equal(isRuntimeGpuFallbackReason('raw error'),false);
 });

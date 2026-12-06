@@ -1,5 +1,7 @@
 export type RuntimeExecutionBackend='webgpu'|'cpu-wasm';
 export type RuntimeGpuFallbackReason='webgpu-unavailable'|'webgpu-model-load-failed'|'webgpu-no-layers-offloaded';
+export function isRuntimeExecutionBackend(value:unknown):value is RuntimeExecutionBackend{return value==='webgpu'||value==='cpu-wasm';}
+export function isRuntimeGpuFallbackReason(value:unknown):value is RuntimeGpuFallbackReason{return value==='webgpu-unavailable'||value==='webgpu-model-load-failed'||value==='webgpu-no-layers-offloaded';}
 export type RuntimeLoadMetrics={verificationMs?:number;importMs?:number;runtimeLoadMs?:number;totalLoadMs?:number;runtimeModuleReused?:boolean;executionBackend?:RuntimeExecutionBackend;runtimeVariant?:'standard'|'compatibility';gpuFallbackReason?:RuntimeGpuFallbackReason};
 /** Optional worker-reported load phases only; never adapter identity or raw output. */
 export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefined{
@@ -7,9 +9,9 @@ export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefin
  const source=value as Record<string,unknown>,result:RuntimeLoadMetrics={};
  for(const key of ['verificationMs','importMs','runtimeLoadMs','totalLoadMs'] as const){const n=source[key];if(typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER)result[key]=n;}
  if(typeof source.runtimeModuleReused==='boolean')result.runtimeModuleReused=source.runtimeModuleReused;
- if(source.executionBackend==='webgpu'||source.executionBackend==='cpu-wasm')result.executionBackend=source.executionBackend;
+ if(isRuntimeExecutionBackend(source.executionBackend))result.executionBackend=source.executionBackend;
  if(source.runtimeVariant==='standard'||source.runtimeVariant==='compatibility')result.runtimeVariant=source.runtimeVariant;
- if(source.gpuFallbackReason==='webgpu-unavailable'||source.gpuFallbackReason==='webgpu-model-load-failed'||source.gpuFallbackReason==='webgpu-no-layers-offloaded')result.gpuFallbackReason=source.gpuFallbackReason;
+ if(isRuntimeGpuFallbackReason(source.gpuFallbackReason))result.gpuFallbackReason=source.gpuFallbackReason;
  return Object.keys(result).length?result:undefined;
 }
 
@@ -26,8 +28,8 @@ export function safeRuntimeMetrics(value:unknown):RuntimeGenerationMetrics|undef
  const source=value as Record<string,unknown>,result:RuntimeGenerationMetrics={};
  for(const key of metricNames){const number=source[key];if(typeof number==='number'&&Number.isFinite(number)&&number>=0&&number<=Number.MAX_SAFE_INTEGER)(result as Record<string,unknown>)[key]=number;}
  for(const key of ['runtimePromptTokens','runtimeCachedTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){const number=source[key],thread=key==='requestedThreads'||key==='runtimeThreads',gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';if(typeof number==='number'&&Number.isSafeInteger(number)&&number>=(thread?1:0)&&number<=(thread?64:gpu?1024:Number.MAX_SAFE_INTEGER))result[key]=number;}
- if(source.executionBackend==='webgpu'||source.executionBackend==='cpu-wasm')result.executionBackend=source.executionBackend;
- if(source.gpuFallbackReason==='webgpu-unavailable'||source.gpuFallbackReason==='webgpu-model-load-failed'||source.gpuFallbackReason==='webgpu-no-layers-offloaded')result.gpuFallbackReason=source.gpuFallbackReason;
+ if(isRuntimeExecutionBackend(source.executionBackend))result.executionBackend=source.executionBackend;
+ if(isRuntimeGpuFallbackReason(source.gpuFallbackReason))result.gpuFallbackReason=source.gpuFallbackReason;
  const memoryBefore=safeMetricMap(source.memoryBefore),memoryAfter=safeMetricMap(source.memoryAfter);
  if(memoryBefore)result.memoryBefore=memoryBefore;if(memoryAfter)result.memoryAfter=memoryAfter;
  return Object.keys(result).length?result:undefined;

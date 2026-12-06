@@ -1,5 +1,6 @@
 import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 
 export function addMeasurement(total:number|undefined,value:unknown,integer=false){
  if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>Number.MAX_SAFE_INTEGER||integer&&!Number.isSafeInteger(value))return total;
@@ -14,12 +15,12 @@ export function recordGenerationMeasurements(usage:InferenceMeasurements,result:
   if(total!==undefined)usage[key]=total;
  }
  const backend=result.metrics?.executionBackend;
- if(backend==='webgpu'||backend==='cpu-wasm'){
+ if(isRuntimeExecutionBackend(backend)){
   if(usage.executionBackend===undefined)usage.executionBackend=backend;
   else if(usage.executionBackend!==backend)usage.executionBackend='mixed';
  }
  const fallback=result.metrics?.gpuFallbackReason;
- if(fallback==='webgpu-unavailable'||fallback==='webgpu-model-load-failed'||fallback==='webgpu-no-layers-offloaded'){
+ if(isRuntimeGpuFallbackReason(fallback)){
   if(usage.gpuFallbackReason===undefined)usage.gpuFallbackReason=fallback;
   else if(usage.gpuFallbackReason!==fallback)usage.gpuFallbackReason='mixed';
  }
