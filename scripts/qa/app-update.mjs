@@ -26,8 +26,10 @@ function generation(number,feedbackEndpoint,remote=[]){
  let workerId=0;
  reg.addEventListener('updatefound',()=>{const worker=reg.installing,id=++workerId;window.events.push({worker:id,event:'found',state:worker?.state});worker?.addEventListener('statechange',()=>window.events.push({worker:id,event:'state',state:worker.state}));});
  </script>`;
- const files=new Map([['/index.html',html],['/refresh.js',helper],['/payload.txt',`verified generation ${number}`]]);
- const worker=productWorker({build,feedbackEndpoint,files:[...files].map(([path,body])=>({path:'.'+path,bytes:Buffer.byteLength(body),sha256:hash(body)})),remote});
+ const archive=Buffer.from(`license source archive generation ${number}`),archiveTransport='/source-'+hash(archive)+'.bin';
+ const files=new Map([['/index.html',html],['/refresh.js',helper],['/payload.txt',`verified generation ${number}`],['/licenses/source.tar.gz',archive],[archiveTransport,archive]]);
+ const manifestFiles=[...files].filter(([path])=>path!==archiveTransport).map(([path,body])=>({path:'.'+path,bytes:Buffer.byteLength(body),sha256:hash(body),...(path==='/licenses/source.tar.gz'?{downloadPath:'.'+archiveTransport}:{})}));
+ const worker=productWorker({build,feedbackEndpoint,files:manifestFiles,remote});
  // Model an already-installed predecessor that routes its own script through
  // the app cache and therefore blocks direct update diagnostics.
  const legacyWorker=number===1?worker.replace(/\s*\/\/ Keep the registration script[\s\S]*?return;\n/,''):worker;
@@ -58,6 +60,9 @@ test('one explicit refresh installs, activates and reopens a verified generation
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(()=>navigator.serviceWorker.controller&&window.update);
   assert.equal(await page.evaluate(()=>window.activeBuild()),versions[0].build);
+  const archivedNotice=await page.evaluate(async()=>{const response=await fetch('./licenses/source.tar.gz');return {status:response.status,body:await response.text()};});
+  assert.deepEqual(archivedNotice,{status:200,body:'license source archive generation 1'});
+  assert.ok(requests.some(request=>request.path==='/source-'+hash(Buffer.from('license source archive generation 1'))+'.bin'),'service worker must fetch the content-addressed transport alias');
   const blockedScript=await page.evaluate(async()=>{const response=await fetch('./sw.js',{cache:'no-store'});return {status:response.status,body:await response.text()};});
   assert.equal(blockedScript.status,503,'legacy worker must reproduce its blocked direct script request');
   await page.evaluate(async()=>{

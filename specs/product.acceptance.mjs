@@ -7,6 +7,13 @@ test('the pinned LFM3 model license is included separately in the offline app',a
  const inventory=JSON.parse(await fs.readFile('design/prototype/src/generated/package-notices.json','utf8'));
  assert.ok(inventory.bundledNotices.includes(file));
 });
+test('bundled source archives use a content-addressed binary transport',async()=>{
+ const manifest=JSON.parse(await fs.readFile(root+'build.json','utf8'));
+ const archive=manifest.files.find(file=>file.path==='./licenses/mediabunny-1.61.6-source.tar.gz');
+ assert.ok(archive);assert.equal(archive.downloadPath,'./asset-'+archive.sha256+'.bin');
+ const original=await fs.readFile(root+archive.path.slice(2)),transport=await fs.readFile(root+archive.downloadPath.slice(2));
+ assert.deepEqual(transport,original);assert.equal(transport.length,archive.bytes);assert.equal(createHash('sha256').update(transport).digest('hex'),archive.sha256);
+});
 test('paged search worker is part of the verified offline shell',async()=>{
  const manifest=JSON.parse(await fs.readFile(root+'build.json','utf8'));
  const workers=manifest.files.filter(file=>/^\.\/assets\/search-worker-.*\.js$/.test(file.path));

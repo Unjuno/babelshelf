@@ -8,7 +8,7 @@ test('initial preparation does not present a partial asset estimate as a maximum
  await page.getByRole('button',{name:'Initial setup',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Initial preparation'});
  await expect(dialog.getByText(/Estimated assets · .* MB/)).toBeVisible();
- await expect(dialog.getByText('Extra runtime space may be needed.',{exact:true})).toBeVisible();
+ await expect(dialog.getByText("Storage is a browser estimate, not a capacity guarantee. Completed model download ranges stay on this device if the browser's storage limit interrupts setup.",{exact:true})).toBeVisible();
  await expect(dialog.getByRole('switch',{name:'Allow model downloads'})).not.toBeChecked();
 });
 
