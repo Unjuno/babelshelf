@@ -4,7 +4,7 @@ Updated 2026-12-07. This document describes current ownership and runnable produ
 
 Instruction ownership follows the same boundaries: the repository `AGENTS.md` owns task execution, data safety and delivery; `PRODUCT-SPEC.md`, this map, `NEXT-REQUIREMENTS.md` and `REMAINING-GATES.md` own product behavior, code/state ownership, current implementation constraints and release evidence. The nested `design/prototype/AGENTS.md` is limited to shared mobile preview/runtime contracts and links back to those canonical sources; it is not a second product specification.
 
-## Source-verified module map · 2026-12-06
+## Source-verified module map · 2026-12-07
 
 This map was checked against current TypeScript/JavaScript imports and the product entry. It is a responsibility map, not a claim that every boundary is already enforced.
 
