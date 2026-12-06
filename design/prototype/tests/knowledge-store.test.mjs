@@ -7,7 +7,7 @@ import {initialPreferenceNotes} from '../src/preference-records.ts';
 import {readFile} from 'node:fs/promises';
 import {stripTypeScriptTypes} from 'node:module';
 
-const knowledgeHookSource=(await readFile(new URL('../src/useKnowledge.ts',import.meta.url),'utf8')).replace(/^import .*\r?\n/gm,'').replace('export const knowledge=new KnowledgeStore();','').replace('export function useKnowledge','function useKnowledge');
+const knowledgeHookSource=(await readFile(new URL('../src/useKnowledge.ts',import.meta.url),'utf8')).replace(/^import .*\r?\n/gm,'').replace('export function useKnowledge','function useKnowledge');
 function knowledgeHookProbe(store){
  const slots=[],effects=[];let cursor=0;
  const useRef=value=>{const i=cursor++;return slots[i]??(slots[i]={current:value});};

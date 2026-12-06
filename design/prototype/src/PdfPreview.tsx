@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {knowledge} from './useKnowledge';
+import {knowledge} from './knowledge-runtime.ts';
 import {verifyProductRuntimeAssets} from './product-runtime-assets';
 import {prepareOriginal,type OriginalAsset} from './original-assets';
 import type {OriginalRef} from './original-ref-contract';

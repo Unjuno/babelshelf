@@ -1,7 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
-import {KnowledgeStore} from './knowledge-store';
+import {knowledge} from './knowledge-runtime.ts';
 import type {NoteView} from './knowledge-contract';
-export const knowledge=new KnowledgeStore();
 export function useKnowledge(defaults:NoteView[]){
  const [notes,render]=useState(defaults),[ready,setReady]=useState(false),[pending,setPending]=useState(false),[error,setError]=useState('');
  const current=useRef(notes),queue=useRef(Promise.resolve()),count=useRef(0),lastWrite=useRef(Promise.resolve());

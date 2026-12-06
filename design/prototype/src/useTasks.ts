@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {knowledge} from './useKnowledge';
+import {knowledge} from './knowledge-runtime.ts';
 import type {NoteView} from './knowledge-contract';
 import {parseTask,taskRunView,noticeView,taskDefinition} from './task-records';
 import type {NoticeData,Task} from './task-record-contract.ts';
