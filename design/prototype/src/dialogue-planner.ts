@@ -521,11 +521,17 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
   if(originalNote&&parsedReply!.status==='insufficient_evidence')invalid('terminal reply scope');
   if(!replySources.length&&!replyWebSources.length&&!originalNote&&!conversationReply&&!operationalEvidence&&(!agent?.history.length||parsedReply!.status!=='insufficient_evidence'))invalid('terminal reply scope');
   if(!originalNote)terminalReply=parsedReply!;
-  const {reply,...plan}=value;
-  if(value.action==='capture'&&Object.hasOwn(plan,'body'))invalid('competing terminal bodies');
-  // Complete native answers already contain the response and bound evidence.
-  // They do not need a second model-authored retrieval query to be displayed.
-  value=value.action==='capture'?{...plan,body:parsedReply!.answer}:{...plan,query:plan.query===undefined?'':plan.query};
+  if(value.action==='capture'&&parsedReply!.status==='insufficient_evidence'){
+   // A refusal is a final answer, never a note body. Preserve it through the
+   // normal answer projection so the user can review the evidence gap.
+   value={action:'answer',query:question,reply:parsedReply!};
+  }else{
+   const {reply,...plan}=value;
+   if(value.action==='capture'&&Object.hasOwn(plan,'body'))invalid('competing terminal bodies');
+   // Complete native answers already contain the response and bound evidence.
+   // They do not need a second model-authored retrieval query to be displayed.
+   value=value.action==='capture'?{...plan,body:parsedReply!.answer}:{...plan,query:plan.query===undefined?'':plan.query};
+  }
  }
  if(!validHarnessAction(value.action))invalid('action');
  // Some small models echo the edit catalog's allowed target list instead of
