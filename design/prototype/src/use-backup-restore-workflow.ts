@@ -109,9 +109,8 @@ export function useBackupRestoreWorkflow(ports: Ports) {
   }
 
   const cancelFileSelection = useCallback(() => {
+    if (operationLock.current) return;
     setPickerStatus('No backup selected · nothing changed');
-    operationLock.current = false;
-    setBusy(false);
   }, []);
 
   async function restore(mode: RestoreMode = 'strict') {

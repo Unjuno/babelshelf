@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { makePendingNoteReview, validatePendingNoteReview, type PendingNoteDraft, type PendingNoteReview } from './pending-note-review.ts';
 
 type Ports = {
@@ -14,8 +14,17 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   const draftRef = useRef<PendingNoteDraft | null>(null);
   const writeQueue = useRef(Promise.resolve());
   const writeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readEpoch = useRef(0);
+
+  useEffect(() => () => {
+    if (writeTimer.current) {
+      clearTimeout(writeTimer.current);
+      writeTimer.current = null;
+    }
+  }, []);
 
   function adoptSaved(value: unknown) {
+    readEpoch.current += 1;
     setRaw(value);
     if (value === undefined) {
       reviewRef.current = null;
@@ -39,12 +48,14 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   }
 
   async function refresh() {
+    const epoch = ++readEpoch.current;
     try {
       const value = await read();
+      if (readEpoch.current !== epoch) return reviewRef.current ?? value;
       adoptSaved(value);
       return value;
     } catch (cause) {
-      setError('Could not read saved note');
+      if (readEpoch.current === epoch) setError('Could not read saved note');
       throw cause;
     }
   }
@@ -54,6 +65,7 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   }
 
   async function flush() {
+    readEpoch.current += 1;
     if (writeTimer.current) {
       clearTimeout(writeTimer.current);
       writeTimer.current = null;
@@ -77,6 +89,7 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   function updateDraft(patch: Partial<PendingNoteDraft>) {
     const current = draftRef.current;
     if (!current) return;
+    readEpoch.current += 1;
     const next = { ...current, ...structuredClone(patch) };
     for (const key of ['dialogueCopy', 'dialogueCopyCoverage'] as const) {
       if (Object.hasOwn(patch, key) && patch[key] === undefined) delete (next as any)[key];
@@ -90,6 +103,7 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   }
 
   async function replace(expected: unknown, next: PendingNoteReview) {
+    readEpoch.current += 1;
     const saved = await update(expected, next);
     reviewRef.current = saved;
     draftRef.current = structuredClone(saved.note);
