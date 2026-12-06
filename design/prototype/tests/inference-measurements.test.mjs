@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {observeInference} from '../src/inference-measurements.ts';
+import {createTurnInferenceBudget,TurnInferenceBudgetError} from '../src/turn-inference-budget.ts';
 
 test('failed generation retains the exact input count and elapsed attempt without inventing runtime usage',async()=>{
  const usage={measuredModelCalls:0},snapshots=[];
@@ -29,4 +30,30 @@ test('a failed token count explicitly invalidates an earlier input count',async(
  assert.equal((await observed.count([{}])).prompt_tokens,50);
  await assert.rejects(observed.count([]),/count failed/);
  assert.equal(usage.lastCountedPromptTokens,null);
+});
+
+test('a completed result rejected by the turn budget keeps only sanitized runtime metrics',async()=>{
+ const usage={measuredModelCalls:0},snapshots=[];
+ const runtime={
+  async count(){return {prompt_tokens:420};},
+  async generate(){return {text:'private generated text',outputTokens:300,metrics:{runtimePromptTokens:420,runtimePrefillMs:1250,runtimeDecodeMs:800,runtimeCachedTokens:200,executionBackend:'webgpu',privateField:'must not persist'} };},
+ };
+ const budgeted=createTurnInferenceBudget({maxGenerationTokens:256,maxGenerationMs:null}).wrap(runtime);
+ const observed=observeInference(budgeted,usage,value=>snapshots.push(value));
+ await assert.rejects(observed.generate([]),error=>{
+  assert.ok(error instanceof TurnInferenceBudgetError);
+  assert.equal(error.cause,'tokens');
+  assert.deepEqual(error.runtimeMetrics,{runtimePromptTokens:420,runtimePrefillMs:1250,runtimeDecodeMs:800,runtimeCachedTokens:200,executionBackend:'webgpu',outputTokens:300});
+  return true;
+ });
+ assert.equal(usage.measuredModelCalls,1);
+ assert.equal(usage.promptTokens,420);
+ assert.equal(usage.outputTokens,300);
+ assert.equal(usage.runtimePrefillMs,1250);
+ assert.equal(usage.runtimeDecodeMs,800);
+ assert.equal(usage.runtimeCachedTokens,200);
+ assert.equal(usage.executionBackend,'webgpu');
+ assert.equal(snapshots.at(-1).outputTokens,300);
+ assert.equal('text' in snapshots.at(-1),false);
+ assert.equal('privateField' in snapshots.at(-1),false);
 });
