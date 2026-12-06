@@ -331,6 +331,13 @@ test('bounded CPU runtime thread and prompt counters survive saved performance r
  persistReport(storage,JSON.stringify(value));assert.equal(readSavedDeviceTestReport(storage).modelGeneration.runtimeMetrics.runtimeThreads,4);
 });
 
+test('verified execution route and GPU fallback survive saved model test reports',()=>{
+ const storage=memoryStorage(),metrics={executionBackend:'webgpu',gpuFallbackReason:'webgpu-no-layers-offloaded',runtimeObservedGpuLayers:0,runtimeObservedGpuTotalLayers:24};
+ const value={schema:1,createdAt:new Date().toISOString(),checks:[],modelGeneration:{status:'pass',model:'lfm3',modelRevision:'rev',runtimeRevision:'runtime',testMode:'performance',runtimeMetrics:metrics}};
+ persistReport(storage,JSON.stringify(value));assert.deepEqual(readSavedDeviceTestReport(storage).modelGeneration.runtimeMetrics,metrics);
+ for(const invalid of [{executionBackend:'native'},{gpuFallbackReason:'unknown'}])assert.throws(()=>persistReport(storage,JSON.stringify({...value,modelGeneration:{...value.modelGeneration,runtimeMetrics:invalid}})),/Invalid/);
+});
+
 test('selected-model quantization survives the local device report and rejects oversized values',async()=>{
  const storage=memoryStorage(),report=await runDeviceDiagnostics({selectedModel:'lfm3-1.7b-q8-0',selectedModelQuantization:'Q8_0',modelFilesPresent:true,storage,indexedDB:null,cacheStorage:null,gpu:null});
  assert.equal(report.selectedModel.quantization,'Q8_0');persistReport(storage,formatDeviceDiagnosticReport(report));assert.equal(readSavedDeviceTestReport(storage).selectedModel.quantization,'Q8_0');
