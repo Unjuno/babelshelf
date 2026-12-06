@@ -167,6 +167,8 @@ const contractTypeOwners=new Map([
  ['SavedDeviceDiagnosticReport','device-test-contract.ts'],
  ['RuntimeLoadMetrics','runtime-metrics-contract.ts'],
  ['RuntimeGenerationMetrics','runtime-metrics-contract.ts'],
+ ['RuntimeExecutionBackend','runtime-metrics-contract.ts'],
+ ['RuntimeGpuFallbackReason','runtime-metrics-contract.ts'],
  ['RunStatus','task-run-contract.ts'],
  ['RunDiagnostic','task-run-contract.ts'],
  ['RunAttemptReceipt','task-run-contract.ts'],
