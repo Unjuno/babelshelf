@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectAgentToolResult,projectAgentActivityInput,projectAgentActivityResult,agentEvidenceFromCalls,agentAnswerEvidenceFromCalls,agentCalculationsFromCalls,agentSearchEvidenceFromHost,agentReadEvidenceFromHost,observeCustomToolHost,bindSourceLabelAnswer,bindRetriedSourceLabels} from '../src/agent-evidence.ts';
+import {projectAgentToolResult,projectAgentActivityInput,projectAgentActivityResult,agentEvidenceFromCalls,agentAnswerEvidenceFromCalls,agentCalculationsFromCalls,agentSearchEvidenceFromHost,agentReadEvidenceFromHost,observeCustomToolHost,beginCustomEvidence,bindSourceLabelAnswer,bindRetriedSourceLabels} from '../src/agent-evidence.ts';
+import {AgentSourceCapacityError} from '../src/agent-loop.ts';
 import {AgentToolResultTooLargeError} from '../src/agent-tool-errors.ts';
 
 test('tool projections keep exact bounded excerpts and canonical source identity',()=>{
@@ -216,6 +217,14 @@ test('only actual host search and resolve callbacks feed the custom evidence sid
  assert.deepEqual(await host.search('query'),searchResult);assert.deepEqual(await host.resolve('Notes/r.md'),readResult);
  assert.deepEqual(observed,[...agentSearchEvidenceFromHost(searchResult),...agentReadEvidenceFromHost(readResult)]);
 });
+
+test('custom tool source overflow remains typed across the isolated runtime boundary',async()=>{
+ const rows=Array.from({length:65},(_,index)=>({noteId:`source-${index}`,revision:1,start:0,end:5,quote:'valid',title:`Notes/${index}.md`}));
+ const transaction=beginCustomEvidence({search:async()=>rows,resolve:async()=>[],check(){},signal:undefined},[]);
+ await assert.rejects(transaction.host.search('all'),AgentSourceCapacityError);
+ assert.equal(transaction.sourceCapacityExceeded(),true);
+ assert.deepEqual(transaction.observed(),[],'the over-capacity operation does not commit any source evidence');
+});
 import {agentCorrectionTarget} from '../src/agent-correction-target.ts';
 
 test('correction discovery accepts only one exact successful built-in reference, never custom prose or invented paths',()=>{
@@ -266,7 +275,7 @@ test('custom tool observations commit only when the invocation succeeds and do n
  const host={check(){},search:async()=>[],resolve:async query=>notes.filter(note=>note.id===query)};
  const failed=beginCustomEvidence(host,[]);await failed.host.resolve('id0');
  const next=beginCustomEvidence(host,[]);await next.host.resolve('id1');assert.deepEqual(next.commit().map(ref=>ref.noteId),['id1']);
- const staged=beginCustomEvidence(host,[]);for(const note of notes)await staged.host.resolve(note.id);
+ const staged=beginCustomEvidence(host,[]);for(const note of notes.slice(0,64))await staged.host.resolve(note.id);await assert.rejects(staged.host.resolve(notes[64].id),/Context limit.*sources/);
  assert.throws(()=>staged.commit(),/Context limit.*sources/);
 });
 

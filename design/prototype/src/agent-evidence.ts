@@ -166,16 +166,21 @@ export function agentReadEvidenceFromHost(records:unknown):SourceRef[]{
  }));
 }
 /** Observe only canonical host capability results while returning the same data to the isolated package. */
-export function observeCustomToolHost(host:ToolHost,observe:(refs:SourceRef[])=>void):ToolHost{
+export function observeCustomToolHost(host:ToolHost,observe:(refs:SourceRef[])=>void,onFailure?:(error:unknown)=>void):ToolHost{
  return {...host,
-  async search(query,signal){const result=await host.search(query,signal);observe(agentSearchEvidenceFromHost(result));return result;},
-  async resolve(query,signal){const result=await host.resolve(query,signal);observe(agentReadEvidenceFromHost(result));return result;},
+  async search(query,signal){const result=await host.search(query,signal);try{observe(agentSearchEvidenceFromHost(result));}catch(error){onFailure?.(error);throw error;}return result;},
+  async resolve(query,signal){const result=await host.resolve(query,signal);try{observe(agentReadEvidenceFromHost(result));}catch(error){onFailure?.(error);throw error;}return result;},
  };
 }
 /** Observations from a failed tool invocation must not become answer evidence. */
 export function beginCustomEvidence(host:ToolHost,existing:readonly SourceRef[]){
- const staged:SourceRef[]=[];
- return {host:observeCustomToolHost(host,refs=>{staged.push(...refs);}),observed:()=>sourceCoverage(staged),commit:()=>sourceCoverage([...existing,...staged])};
+ const staged:SourceRef[]=[];let sourceCapacityExceeded=false;
+ const observe=(refs:SourceRef[])=>{
+  if(sourceCapacityExceeded)throw new AgentSourceCapacityError();
+  staged.push(...refs);
+  try{sourceCoverage(staged);}catch(error){if(error instanceof AgentSourceCapacityError)sourceCapacityExceeded=true;throw error;}
+ };
+ return {host:observeCustomToolHost(host,observe,error=>{if(error instanceof AgentSourceCapacityError)sourceCapacityExceeded=true;}),observed:()=>sourceCoverage(staged),commit:()=>sourceCoverage([...existing,...staged]),sourceCapacityExceeded:()=>sourceCapacityExceeded};
 }
 export function checkedCalculation(value:unknown):AgentCalculation{
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid calculation result');

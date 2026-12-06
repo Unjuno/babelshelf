@@ -8,7 +8,7 @@ import type {DialoguePlan} from './dialogue-planner.ts';
 import {listMemoryEntries,resolveToolNotes} from './tools/tool-host.ts';
 import {SYSTEM_FOLDERS} from './memory-paths.ts';
 import type {ToolPackage} from './tools/tool-registry.ts';
-import {AgentToolExecutionError,AgentToolInputError,AgentSearchSnapshotChangedError,type AgentToolCall,type AgentToolResult,type AgentToolCapability} from './agent-loop.ts';
+import {AgentToolExecutionError,AgentToolInputError,AgentSearchSnapshotChangedError,AgentSourceCapacityError,type AgentToolCall,type AgentToolResult,type AgentToolCapability} from './agent-loop.ts';
 import {SearchSnapshotChangedError} from './file-discovery.ts';
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import {validateToolArguments,type ToolInputSchema} from './tools/tool-input.ts';
@@ -330,8 +330,10 @@ export async function coordinateAgentTurn(input:{
      sources:input.records?async(id,revision,signal)=>{const records=await input.records!(signal);signal?.throwIfAborted();return noteSourceMetadata(records,id,revision);}:undefined,
      check:input.check,signal:input.signal,
     };
-    const transaction=isCustom?beginCustomEvidence(host,customEvidence):null;
-    const result=await registry.run(call.tool,call.arguments,transaction?.host??host);
+   const transaction=isCustom?beginCustomEvidence(host,customEvidence):null;
+   let result:unknown;
+   try{result=await registry.run(call.tool,call.arguments,transaction?.host??host);}catch(error){if(transaction?.sourceCapacityExceeded())throw new AgentSourceCapacityError();throw error;}
+   if(transaction?.sourceCapacityExceeded())throw new AgentSourceCapacityError();
     if(call.tool==='web.search'&&result&&typeof result==='object'&&!Array.isArray(result)){
      const value=result as Record<string,unknown>,rows=Array.isArray(value.results)?value.results:[],retrievedAt=value.retrievedAt;
      if(value.provider==='RustXNG'&&typeof retrievedAt==='string'){
@@ -345,7 +347,7 @@ export async function coordinateAgentTurn(input:{
     }
     if(transaction){input.check();pendingCustomCommit=transaction.commit;pendingCustomSources=transaction.observed;}
     return result;
-   }catch(error){if(error instanceof Error&&error.message==='Stopped')throw error;if(input.signal.aborted){input.check();throw Error('Stopped');}if(error instanceof AgentToolResultTooLargeError||error instanceof AgentSearchSnapshotChangedError)throw error;throw new AgentToolExecutionError(call.tool,error);}
+   }catch(error){if(error instanceof Error&&error.message==='Stopped')throw error;if(input.signal.aborted){input.check();throw Error('Stopped');}if(error instanceof AgentToolResultTooLargeError||error instanceof AgentSearchSnapshotChangedError||error instanceof AgentSourceCapacityError)throw error;throw new AgentToolExecutionError(call.tool,error);}
   },
  });
  const sourceCalls=loop.calls.filter(call=>call.tool==='memory.sources');
