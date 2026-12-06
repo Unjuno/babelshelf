@@ -129,19 +129,19 @@ test('prepared adapter timing reaches the shared inference result without raw ru
  const f=fixture();await f.runtime.load('local');
  f.adapter.generate=async()=>({text:'hello',outputTokens:2,firstContentMs:900,totalMs:1000,tokensPerSecond:2,usage:{private:'must not escape'},timings:{private:'must not escape'}});
  const result=await f.runtime.generate([],16,'prose');
- assert.deepEqual(result.metrics,{visibleTextTtftMs:900,generationMs:1000,generationTokensPerSecond:2});
+ assert.deepEqual(result.metrics,{visibleTextTtftMs:900,generationMs:1000,generationTokensPerSecond:2,executionBackend:'cpu-wasm'});
  assert.equal(result.outputTokens,2);assert.equal(result.usage,undefined);assert.equal(result.timings,undefined);
  f.adapter.generate=async()=>({text:'hello',firstContentMs:null,totalMs:NaN,tokensPerSecond:-1});
- assert.equal((await f.runtime.generate([],16,'prose')).metrics,undefined);
+ assert.deepEqual((await f.runtime.generate([],16,'prose')).metrics,{executionBackend:'cpu-wasm'});
 });
-test('prepared runtime separates native prompt/decode timing and reported threads without exposing metadata',async()=>{
- const f=fixture();await f.runtime.load('local');
- f.adapter.info={requestedThreads:4,activeThreads:1,actualGpuLayers:24,totalModelLayers:28,gpuLayerEvidence:'runtime-offload-log',context:{private:'hidden'},template:'hidden'};
+test('prepared runtime separates native prompt/decode timing and reports the verified GPU route without exposing metadata',async()=>{
+ const f=fixture();f.adapter.info={requestedThreads:4,activeThreads:1,actualGpuLayers:24,totalModelLayers:28,gpuLayerEvidence:'runtime-offload-log',context:{private:'hidden'},template:'hidden'};
+ const runtime=createLfmTextRuntime({adapter:f.adapter,manifest:f.manifest,backend:'webgpu',readFile:async()=>f.file,readAssets:()=>({local:{filesPresent:true}})});await runtime.load('local');
  f.adapter.generate=async()=>({text:'hello',inputTokens:120,timings:{prompt_ms:900,predicted_ms:80,predicted_per_second:25,prompt_n:120,cache_n:0,private:'hidden'}});
- assert.deepEqual((await f.runtime.generate([],16,'prose')).metrics,{runtimePrefillMs:900,runtimeDecodeMs:80,runtimeDecodeTokensPerSecond:25,runtimePromptTokens:120,runtimeCachedTokens:0,requestedThreads:4,runtimeThreads:1,runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28});
+ assert.deepEqual((await runtime.generate([],16,'prose')).metrics,{runtimePrefillMs:900,runtimeDecodeMs:80,runtimeDecodeTokensPerSecond:25,runtimePromptTokens:120,runtimeCachedTokens:0,requestedThreads:4,runtimeThreads:1,runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28,executionBackend:'webgpu'});
  f.adapter.info={requestedThreads:0,activeThreads:2.5};
  f.adapter.generate=async()=>({text:'hello',timings:{prompt_ms:-1,predicted_ms:NaN,predicted_per_second:Infinity,prompt_n:1.5,cache_n:-1}});
- assert.equal((await f.runtime.generate([],16,'prose')).metrics,undefined);
+ assert.deepEqual((await runtime.generate([],16,'prose')).metrics,{executionBackend:'webgpu'});
 });
 
 test('runtime manifest adopts the loaded model context for counting and generation budgets',async()=>{

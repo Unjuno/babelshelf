@@ -13,6 +13,20 @@ export function recordGenerationMeasurements(usage:InferenceMeasurements,result:
   const total=addMeasurement(usage[key],result.metrics?.[key],key==='runtimeCachedTokens');
   if(total!==undefined)usage[key]=total;
  }
+ const backend=result.metrics?.executionBackend;
+ if(backend==='webgpu'||backend==='cpu-wasm'){
+  if(usage.executionBackend===undefined)usage.executionBackend=backend;
+  else if(usage.executionBackend!==backend)usage.executionBackend='mixed';
+ }
+ const fallback=result.metrics?.gpuFallbackReason;
+ if(fallback==='webgpu-unavailable'||fallback==='webgpu-model-load-failed'||fallback==='webgpu-no-layers-offloaded'){
+  if(usage.gpuFallbackReason===undefined)usage.gpuFallbackReason=fallback;
+  else if(usage.gpuFallbackReason!==fallback)usage.gpuFallbackReason='mixed';
+ }
+ for(const key of ['runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){
+  const value=result.metrics?.[key];if(typeof value!=='number'||!Number.isSafeInteger(value)||value<0)continue;
+  if(usage[key]===undefined)usage[key]=value;else if(usage[key]!==value)usage[key]=null;
+ }
 }
 /** Capture bounded inference measurements without retaining generated content.
  * Observers receive a cumulative snapshot after each generation call. */

@@ -101,6 +101,7 @@ export function createTurnActivityTracer(ports:{check:()=>void;readActivities:()
  const safeValue=(value:unknown,key=''):Json=>{
   if(value===null||typeof value==='boolean'||typeof value==='number'&&Number.isFinite(value))return value as Json;
   if(typeof value==='string'){
+   if(key==='executionBackend'&&(value==='webgpu'||value==='cpu-wasm')||key==='gpuFallbackReason'&&(value==='webgpu-unavailable'||value==='webgpu-model-load-failed'||value==='webgpu-no-layers-offloaded'))return value;
    if(safeStringKeys.has(key)&&value.length<=160&&/^[\p{L}\p{N} ._:/-]*$/u.test(value))return value;
    return {textBytes:new TextEncoder().encode(value).byteLength};
   }

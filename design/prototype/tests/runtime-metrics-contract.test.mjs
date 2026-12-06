@@ -10,8 +10,8 @@ test('load metrics retain only supported nonnegative counters and enum values',(
 
 test('generation metrics enforce per-field numeric bounds and keep only bounded memory counters',()=>{
  const memoryBefore={rss:100,invalid:-1,'bad key':5},memoryAfter=Object.fromEntries(Array.from({length:18},(_,index)=>[`v${index}`,index]));
- assert.deepEqual(safeRuntimeMetrics({countMs:1.5,outputTokens:6,runtimePromptTokens:9,requestedThreads:4,runtimeObservedGpuLayers:12,decodePipelineDepth:2,memoryBefore,memoryAfter,privatePrompt:'secret'}),{
-  countMs:1.5,outputTokens:6,runtimePromptTokens:9,requestedThreads:4,runtimeObservedGpuLayers:12,decodePipelineDepth:2,memoryBefore:{rss:100},memoryAfter:Object.fromEntries(Object.entries(memoryAfter).slice(0,16))
+ assert.deepEqual(safeRuntimeMetrics({countMs:1.5,outputTokens:6,runtimePromptTokens:9,requestedThreads:4,runtimeObservedGpuLayers:12,runtimeObservedGpuTotalLayers:28,executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable',decodePipelineDepth:2,memoryBefore,memoryAfter,privatePrompt:'secret'}),{
+  countMs:1.5,outputTokens:6,runtimePromptTokens:9,requestedThreads:4,runtimeObservedGpuLayers:12,runtimeObservedGpuTotalLayers:28,executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable',decodePipelineDepth:2,memoryBefore:{rss:100},memoryAfter:Object.fromEntries(Object.entries(memoryAfter).slice(0,16))
  });
  assert.deepEqual(safeRuntimeMetrics({runtimePromptTokens:1.5,requestedThreads:0,runtimeThreads:65,runtimeObservedGpuLayers:1025,generationMs:-1,unknown:4}),undefined);
  assert.equal(safeRuntimeMetrics(undefined),undefined);

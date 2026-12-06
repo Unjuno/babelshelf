@@ -44,7 +44,7 @@ export function plannerScope(context:DialogueContext,inputs=false,question=''):P
  return {inputs,file:!!planning.currentFile,current:!!planning.currentResult,historyCount,assistantIndices:[...assistantIndices]};
 }
 export type AgentPlannerHistoryEntry={tool:string;arguments:Record<string,unknown>;result?:unknown;resultOmitted?:string;batchId?:string;assistantContent?:string;error?:{code:'invalid_tool_input'|'tool_execution'|'search_snapshot_changed'|'result_too_large'|'no_progress_loop'|'batch_not_executed'|'tool_limit'}};
-const plannerMetricNames=['visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const;
+const plannerMetricNames=['visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers','executionBackend','gpuFallbackReason'] as const;
 export type PlannerInferenceMetrics={measuredModelCalls:number;promptTokens:number;maxOutputTokens:number;countMs:number;generationWallMs:number;outputTokens?:number}&Pick<RuntimeGenerationMetrics,typeof plannerMetricNames[number]>;
 export type AgentPlannerContext={allowedTools:readonly AgentToolCapability[];history:readonly AgentPlannerHistoryEntry[];dispatchedToolCalls?:number;observedSources?:ReadonlyMap<number,readonly SourceRef[]>;observedWebSources?:ReadonlyMap<number,readonly WebSnapshot[]>;maxToolCalls?:number|null;userGuidance?:string;replyStyle?:ReplyStyle;queryRejected?:boolean;targetRejected?:boolean;historySelectorRejected?:boolean;deferredToolRejected?:boolean;nativeCallRejected?:boolean|'mixed-final'|'source-label-leak'|'implementation-leak';onPreview?:(text:string)=>void;onInference?:(metrics:PlannerInferenceMetrics)=>void};
 function plannerVisibleTools(agent:AgentPlannerContext|undefined){
@@ -474,7 +474,12 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
  inference.generationWallMs=performance.now()-generationStart;
  if(typeof generated.outputTokens==='number'&&Number.isSafeInteger(generated.outputTokens)&&generated.outputTokens>=0)inference.outputTokens=generated.outputTokens;
  const metrics=safeRuntimeMetrics(generated.metrics);
- for(const key of plannerMetricNames){const value=metrics?.[key];if(value!==undefined)inference[key]=value;}
+ for(const key of plannerMetricNames){
+  const value=metrics?.[key];if(value===undefined)continue;
+  if(key==='executionBackend'){if(value==='webgpu'||value==='cpu-wasm')inference.executionBackend=value;continue;}
+  if(key==='gpuFallbackReason'){if(value==='webgpu-unavailable'||value==='webgpu-model-load-failed'||value==='webgpu-no-layers-offloaded')inference.gpuFallbackReason=value;continue;}
+  if(typeof value==='number')inference[key]=value;
+ }
  agent?.onInference?.({...inference});
  if(generated.stopped)throw Error('Stopped');
  const invalid=(reason:string,message='Invalid model action'):never=>{throw new PlannerOutputError(message,generated.text,reason);};
