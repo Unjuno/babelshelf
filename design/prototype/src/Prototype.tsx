@@ -306,9 +306,9 @@ export default function Prototype() {
   const [partialModelDiscardBusy,setPartialModelDiscardBusy]=useState(false);
   const [sheet,setSheetState]=useState<'ocr-reading'|'ocr-review'|'ocr-model'|'ocr-library'|'ocr-language'|'speech-language'|'vision-model'|'vision-library'|'vision-result'|'processing-history'|'pdf-reading'|'pdf-review'|'transcript'|'correction'|'voice'|'history'|'schedule'|'file'|'folder'|'tool-package'|'tool-test'|'source'|'activity'|'operation'|'initial-preparation'|'custom-model'|'custom-decision-model'|'custom-speech-model'|'custom-vision-model'|'text-model'|'decision-model'|'item-actions'|'delete'|'trash'|'rename'|'notification'|'attachment'|'attachment-source'|'speech-model'|'speech-library'|'schedule-repeat'|'text-library'|'decision-library'|'huggingface'|'restore-backup'|'restore-defaults'|'model-sets'|'model-set-review'|'model-set-save'|'harness-profile'|'task-actions'|'executions'|'execution'|'conversations'|'app-update'|'model-prepare'|null>(null);const toastQueue=useToastQueue();const noticeQueue=toastQueue.notices;const notice=toastQueue.active?.text??'';const toastElement=useRef<HTMLDivElement|null>(null),[toastHeight,setToastHeight]=useState(0);const activityMinimized=useRef(false);
  const [sheetError,setSheetError]=useState('');
- const [activityPageVersion,setActivityPageVersion]=useState(0);
+
  const readActivityPage=useCallback((turnId:string,pageNumber:number)=>knowledge.turnActivityPage(turnId,pageNumber),[]);
- const {pages:pagedActivity,state:pagedActivityState,loadMore:loadMoreActivity}=useTurnActivityPages({enabled:sheet==='activity',turnId:activityTurn,refreshVersion:activityPageVersion,readPage:readActivityPage});
+ const {pages:pagedActivity,state:pagedActivityState,loadMore:loadMoreActivity,refresh:refreshActivityPages}=useTurnActivityPages({enabled:sheet==='activity',turnId:activityTurn,readPage:readActivityPage});
  const sourceReturn=useRef<'execution'|null>(null),attachmentReturn=useRef<'source'|null>(null);
  useEffect(()=>{if(!storageReady||sheet==='correction')return;let alive=true;const read=()=>{if(correctionLock.current)return;void knowledge.getState<unknown>(PENDING_CORRECTION_STATE).then(value=>{if(alive)adoptSavedReview(value);}).catch(()=>{if(alive)setPendingCorrectionError('Could not read saved review');});};read();window.addEventListener('focus',read);return()=>{alive=false;window.removeEventListener('focus',read);};},[storageReady,sheet]);
  useEffect(()=>{if(!storageReady||sheet==='file')return;let alive=true;const read=()=>{if(alive)void refreshSavedNoteReview().catch(()=>{});};read();window.addEventListener('focus',read);return()=>{alive=false;window.removeEventListener('focus',read);};},[storageReady,sheet]);
@@ -1077,7 +1077,7 @@ export default function Prototype() {
    adopt:(next,sent)=>{storedDialogue.current=next;dialogue.current=next;sent.forEach(a=>liveAttachments.current.set(a.id,a));renderDialogue(next);},
    consume:text=>{composerSnapshot.current={text:composerSnapshot.current.text===text?'':composerSnapshot.current.text,attachments:[]};setDraft(current=>current===text?'':current);setAttachments([]);keyboard.hide();},
    composer:()=>composerSnapshot.current,restore:recovered=>{setDraft(recovered.text);setAttachments(recovered.attachments);toast('Unfinished prompt restored for editing');},
-   toast,failure:setDialogueError,openNote,startToolPackageFromChat,activityChanged:()=>setActivityPageVersion(value=>value+1),showWebCitations:(turnId,citations)=>setWebCitations(current=>({...current,[turnId]:[...citations]})),
+   toast,failure:setDialogueError,openNote,startToolPackageFromChat,activityChanged:refreshActivityPages,showWebCitations:(turnId,citations)=>setWebCitations(current=>({...current,[turnId]:[...citations]})),
    reviewSchedule:(task,id)=>editSchedule(undefined,task,id),
    chooseCorrectionTarget:options=>correctionTargetChoice.choose(options,run.signal),
    reviewSourcedCalculation:candidate=>sourcedCalculationReview.review(candidate,run.signal),

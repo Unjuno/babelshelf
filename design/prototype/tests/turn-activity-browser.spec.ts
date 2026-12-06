@@ -1,6 +1,15 @@
 import {expect,test} from '@playwright/test';
 import {startActivity,finishActivity} from '../src/harness-activity.ts';
 
+test('the activity page owner refreshes the newest loaded page',async({page})=>{
+ await page.goto('/tests/turn-activity-pages-fixture.html');
+ const loaded=page.getByLabel('Loaded activity receipts');
+ await expect(loaded).toContainText('receipt-16');await expect(loaded).not.toContainText('receipt-17');
+ await page.getByRole('button',{name:'Load more'}).click();await expect(loaded).toContainText('receipt-17');
+ await page.getByRole('button',{name:'Add receipt'}).click();await expect(loaded).not.toContainText('receipt-18');
+ await page.getByRole('button',{name:'Refresh activity'}).click();await expect(loaded).toContainText('receipt-18');
+});
+
 test('activity sheet excludes unmeasured model calls from its saved work summary',async({page})=>{
  const plan=finishActivity(startActivity('dialogue.plan',{}),{output:{inference:{promptTokens:120,outputTokens:15,countMs:5.5,generationWallMs:700.2,runtimePrefillMs:110,runtimeDecodeMs:210,runtimeCachedTokens:10,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}});
  const modelLoad=finishActivity(startActivity('model.load',{}),{output:{metrics:{executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}});
