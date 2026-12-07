@@ -15,20 +15,26 @@ env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/visio
 env.useBrowserCache=false;env.useFSCache=false;env.useCustomCache=true;
 configureLocalTransformerRuntime(env,wasmURL,mjsURL);
 
-let processor:any=null,model:any=null,busy=false;
+let processor:any=null,model:any=null,loadedKey='',busy=false;
 let activeModelId='lfm25-vl-450m',activeIdentity:VisionModelIdentity={model:visionManifest.id,revision:visionManifest.revision,runtime:visionManifest.runtime},activeCustomModel:CustomVisionModel|undefined;
 const visionDtype={embed_tokens:'q4f16',decoder_model_merged:'q4f16',vision_encoder:'q4f16'} as const;
 const progressText=(value:any)=>typeof value==='string'?value:value?.status==='progress'?`${value.file??'Vision model'} · ${Math.round(value.progress??0)}%`:value?.status??'Loading vision model';
 const ready=()=>activeCustomModel?customVisionReady(activeCustomModel):visionReady();
 const localRuntimeResponse=(path:string)=>activeCustomModel&&String(path).includes('/vision-model/'+activeCustomModel.id+'/')?customVisionRuntimeResponse(String(path),[activeCustomModel],(asset,custom)=>readCustomVisionFile(custom,asset,new AbortController().signal)):visionRuntimeResponse(String(path));
 env.customCache={match:async(path:any)=>localRuntimeResponse(String(path)),put:async()=>{throw Error('Use explicit vision preparation');}};
+async function unload(){const old=model;model=null;processor=null;loadedKey='';if(old&&typeof old.dispose==='function')await old.dispose();}
 async function load(progress:(value:string)=>void){
- if(model&&processor)return;
+ const key=`${activeModelId}@${activeIdentity.revision}`;
+ if(model&&processor&&loadedKey===key)return;
+ if(model||processor)await unload();
  if(!await ready())throw Error('Vision model not prepared');
  await requireVisionWebGPU((self.navigator as Navigator&{gpu?:{requestAdapter:(options?:{powerPreference?:'low-power'|'high-performance'})=>Promise<unknown|null>}}).gpu);progress('Loading local vision model');
  const options={revision:activeIdentity.revision,local_files_only:true,progress_callback:(value:any)=>progress(progressText(value))};
- processor=await AutoProcessor.from_pretrained(activeModelId,options);
- model=await AutoModelForImageTextToText.from_pretrained(activeModelId,{...options,device:'webgpu',dtype:visionDtype});
+ try{
+  processor=await AutoProcessor.from_pretrained(activeModelId,options);
+  model=await AutoModelForImageTextToText.from_pretrained(activeModelId,{...options,device:'webgpu',dtype:visionDtype});
+  loadedKey=key;
+ }catch(error){await unload();throw error;}
 }
 
 async function describe(imageBlob:Blob,prompt:string,progress:(text:string)=>void){

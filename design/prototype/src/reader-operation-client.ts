@@ -47,7 +47,7 @@ export class ReaderOperationClient {
   if(this.worker&&this.workerFactory!==factory){this.worker.terminate();this.worker=null;}
   if(!this.worker){
    const worker=factory();this.worker=worker;this.workerFactory=factory;
-   worker.onerror=()=>{
+   worker.onerror=worker.onmessageerror=()=>{
     if(this.worker!==worker)return;
     const current=this.pending;if(current)this.finish(current,undefined,Error(`${this.label} runtime failed`));
    };
