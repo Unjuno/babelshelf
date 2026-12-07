@@ -20,13 +20,26 @@ export function createSemanticIndexStore({name=DATABASE}:{name?:string}={}){
  let databasePromise:Promise<IDBDatabase>|undefined,closed=false;
  const database=()=>{
   if(closed)return Promise.reject(Error('Semantic index store closed'));
-  if(!databasePromise)databasePromise=new Promise<IDBDatabase>((resolve,reject)=>{
-   const open=indexedDB.open(name,1);let blocked=false;
-   open.onupgradeneeded=()=>{const db=open.result;if(!db.objectStoreNames.contains(STORE)){const store=db.createObjectStore(STORE,{keyPath:'key'});store.createIndex('by-source','sourceKey',{unique:false});store.createIndex('by-model','modelRevision',{unique:false});}};
-   open.onsuccess=()=>{const db=open.result;if(blocked){db.close();return;}db.onversionchange=()=>db.close();resolve(db);};
-   open.onerror=()=>reject(open.error??Error('Semantic index database unavailable'));
-   open.onblocked=()=>{blocked=true;reject(Error('Semantic index database upgrade blocked'));};
-  }).catch(error=>{databasePromise=undefined;throw error;});
+  if(!databasePromise){
+   const current=new Promise<IDBDatabase>((resolve,reject)=>{
+    const open=indexedDB.open(name,1);let blocked=false;
+    const clear=()=>{if(databasePromise===current)databasePromise=undefined;};
+    open.onupgradeneeded=()=>{
+     try{const db=open.result;if(!db.objectStoreNames.contains(STORE)){const store=db.createObjectStore(STORE,{keyPath:'key'});store.createIndex('by-source','sourceKey',{unique:false});store.createIndex('by-model','modelRevision',{unique:false});}}
+     catch(error){try{open.transaction?.abort();}catch{}reject(error);}
+    };
+    open.onsuccess=()=>{
+     const db=open.result;
+     if(blocked||closed){db.close();if(closed)reject(Error('Semantic index store closed'));return;}
+     db.onversionchange=()=>{clear();db.close();};
+     db.addEventListener?.('close',clear,{once:true});
+     resolve(db);
+    };
+    open.onerror=()=>reject(open.error??Error('Semantic index database unavailable'));
+    open.onblocked=()=>{blocked=true;reject(Error('Semantic index database upgrade blocked'));};
+   }).catch(error=>{if(databasePromise===current)databasePromise=undefined;throw error;});
+   databasePromise=current;
+  }
   return databasePromise!;
  };
  const abortWithSignal=(transaction:IDBTransaction,signal?:AbortSignal)=>{

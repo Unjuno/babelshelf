@@ -38,8 +38,8 @@
     },
     {
       "path": "./engine.js",
-      "bytes": 4195,
-      "sha256": "2b5c22a0bda360222bdfbd6c459bb97342073e1f6bc270d6db14801e62c24ab4"
+      "bytes": 4740,
+      "sha256": "0e914137139f661ea97a01fa1718c0343caaf03479f846053407a0f920989707"
     },
     {
       "path": "./files.js",
@@ -189,7 +189,7 @@
     {
       "path": "./sw.js",
       "bytes": 1866,
-      "sha256": "d4c1c4bd34fd14ef88e719fe9e2af38de5a07ec05ec916e7d51259b51169eca0"
+      "sha256": "d2c78a9a8c691ca67e03f7610aa337861c74ce9418f6fa04fc26d4c08573fba9"
     },
     {
       "path": "./ui.js",
