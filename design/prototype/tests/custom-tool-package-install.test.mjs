@@ -13,7 +13,7 @@ function setup({folders=[],extra=[]}={}){
  let notes=[...structuredClone(initialPreferenceNotes).filter(note=>!replaced.has(note.id)),...extra],folderPaths=[...folders],writes=[];
  const saver=createReviewedFileSaver();
  return {saver,writes,get notes(){return notes;},set folderPaths(value){folderPaths=value;},async install(id='user.lookup'){
-  return installCustomToolPackage({files,id,saver,settleWrites:async()=>writes.push('settle'),refreshSnapshot:async()=>{writes.push('snapshot');return notes;},readFolders:async()=>{writes.push('folders');return folderPaths;},setNotes:value=>{writes.push('set');notes=value;},flush:async()=>writes.push('flush')});
+  return installCustomToolPackage({files,id,saver,settleWrites:async()=>writes.push('settle'),refreshSnapshot:async()=>{writes.push('snapshot');return notes;},readFolders:async()=>{writes.push('folders');return folderPaths;},setNotes:change=>{writes.push('set');notes=typeof change==='function'?change(notes):change;},flush:async()=>writes.push('flush')});
  }};
 }
 
@@ -41,7 +41,7 @@ test('package namespace collision checks include case-insensitive files, descend
 test('profile activation failure does not publish package files',async()=>{
  const app=setup({extra:[{id:'settings-harness',path:'Settings/harness.md',body:'broken',version:1,history:[],managed:true}]});
  await assert.rejects(app.install(),/Use one JSON block/);
- assert.deepEqual(app.writes,['settle','snapshot','folders']);
+ assert.deepEqual(app.writes,['settle','snapshot','folders','set']);
  assert.equal(app.notes.some(note=>note.path==='Tools/user.lookup/SKILL.md'),false);
 });
 

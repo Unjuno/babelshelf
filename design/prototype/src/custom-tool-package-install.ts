@@ -10,7 +10,7 @@ type InstallOptions={
  saver:Pick<ReviewedFileSaver,'save'>;
  settleWrites:()=>Promise<void>;
  refreshSnapshot:()=>Promise<NoteView[]>;
- setNotes:(notes:NoteView[])=>void;
+ setNotes:(change:NoteView[]|((notes:NoteView[])=>NoteView[]))=>void;
  flush:()=>Promise<void>;
 };
 
@@ -24,8 +24,7 @@ export async function installCustomToolPackage(options:InstallOptions){
   const occupied=current.some(note=>note.path.toLowerCase()===key||note.path.toLowerCase().startsWith(key+'/'))||folders.some(path=>path.toLowerCase()===key||path.toLowerCase().startsWith(key+'/'));
   if(occupied)throw Error('Tool folder already exists · choose another ID');
   const created:NoteView[]=options.files.map(file=>({id:crypto.randomUUID(),path:file.path,body:file.body,version:1,history:[],kind:'original',sources:[]}));
-  const next=addToolToActiveProfile([...current,...created],options.id);
-  options.setNotes(next);
+  options.setNotes(latest=>addToolToActiveProfile([...latest,...created],options.id));
   await options.flush();
   return created[0];
  },async()=>{});
