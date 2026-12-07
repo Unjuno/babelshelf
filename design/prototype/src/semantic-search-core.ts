@@ -61,8 +61,12 @@ export function rankSemanticVectors(query:readonly number[]|Float32Array,records
  for(const record of records){
   if(!isRecord(record))continue;const candidate=record as unknown as SemanticVectorRecord;
   if(candidate.modelRevision!==modelRevision||typeof candidate.noteId!=='string'||!candidate.noteId||candidate.noteId.length>512||!Number.isSafeInteger(candidate.revision)||candidate.revision<1||!Number.isSafeInteger(candidate.start)||candidate.start<0||!Number.isSafeInteger(candidate.end)||candidate.end<=candidate.start||candidate.quote!==undefined&&(typeof candidate.quote!=='string'||!candidate.quote.trim()||candidate.quote.length!==candidate.end-candidate.start)||candidate.end-candidate.start>4096)continue;
-  const vector=normalize(candidate.vector);if(!vector)continue;
-  let cosine=0;for(let i=0;i<normalizedQuery.length;i++)cosine+=normalizedQuery[i]*vector[i];
+  const rawVector=candidate.vector;
+  if((!Array.isArray(rawVector)&&!(rawVector instanceof Float32Array))||rawVector.length!==normalizedQuery.length)continue;
+  let dot=0,magnitude=0,valid=true;
+  for(let i=0;i<normalizedQuery.length;i++){const value=rawVector[i];if(typeof value!=='number'||!Number.isFinite(value)){valid=false;break;}dot+=normalizedQuery[i]*value;magnitude+=value*value;}
+  if(!valid||!Number.isFinite(magnitude)||magnitude<=0)continue;
+  const cosine=dot/Math.sqrt(magnitude);
   const score=Math.max(0,Math.min(1,cosine));if(score>0)ranked.push({noteId:candidate.noteId,revision:candidate.revision,start:candidate.start,end:candidate.end,...(candidate.quote!==undefined?{quote:candidate.quote}:{}),score});
  }
  const ordered=ranked.sort((a,b)=>b.score-a.score||a.noteId.localeCompare(b.noteId)||a.start-b.start),best=ordered[0]?.score;
