@@ -26,9 +26,10 @@ ort.env.wasm.wasmPaths={wasm:wasmURL,mjs:mjsURL};ort.env.wasm.proxy=false;ort.en
 let controller:AbortController|undefined,busy=false,session:ort.InferenceSession|null=null,tok:PreTrainedTokenizer|null=null,config:any,device:'webgpu'|'wasm'='wasm',activeModel:ReturnType<typeof decisionModelDescriptor>|undefined;
 const check=()=>{if(controller?.signal.aborted)throw Error('Stopped');};
 const i64=(values:number[],dims:number[])=>new ort.Tensor('int64',BigInt64Array.from(values,BigInt),dims);
+const matchesActiveModel=(descriptor:ReturnType<typeof decisionModelDescriptor>)=>!!activeModel&&activeModel.id===descriptor.id&&activeModel.revision===descriptor.revision;
 async function unload(){const old=session;session=null;tok=null;config=undefined;activeModel=undefined;if(old)await old.release();}
 async function load(model:string|CustomDecisionModel,progress:(s:string)=>void){
- const descriptor=decisionModelDescriptor(model);if(session&&tok&&activeModel?.id===descriptor.id)return {prepared:true,loaded:true,device,model:descriptor.id,revision:descriptor.revision};if(session)await unload();
+ const descriptor=decisionModelDescriptor(model);if(session&&tok&&matchesActiveModel(descriptor))return {prepared:true,loaded:true,device,model:descriptor.id,revision:descriptor.revision};if(session)await unload();
  const files=new Map<string,File>();for(const pin of descriptor.files){check();files.set(pin.path,descriptor.custom?await readCustomDecisionFile(model as CustomDecisionModel,pin.path,controller!.signal,progress):await readDecisionFile(pin.path,controller!.signal,progress));}check();
  const parsed=JSON.parse(await files.get('config.json')!.text());if(parsed.model_type!=='d1_omni'||parsed.max_length!==descriptor.contextTokens)throw Error('Decision model config incompatible');
  const tokenizer=new PreTrainedTokenizer(JSON.parse(await files.get('tokenizer.json')!.text()),JSON.parse(await files.get('tokenizer_config.json')!.text()));check();
@@ -48,11 +49,11 @@ self.onmessage=async({data})=>{
  if(data.type==='abort'){controller?.abort();return;}if(busy){self.postMessage({id:data.id,error:'Decision model busy'});return;}busy=true;controller=new AbortController();
  const progress=(text:string)=>self.postMessage({id:data.id,progress:text});
  try{let value:any;
-  if(data.type==='status')value={...await decisionStatus(controller.signal,progress,data.model??decisionManifest.id),loaded:!!session&&activeModel?.id===decisionModelDescriptor(data.model??decisionManifest.id).id,...(session?{device,model:activeModel?.id}:{})};
+  if(data.type==='status'){const requested=decisionModelDescriptor(data.model??decisionManifest.id);value={...await decisionStatus(controller.signal,progress,data.model??decisionManifest.id),loaded:!!session&&matchesActiveModel(requested),...(session?{device,model:activeModel?.id}:{})};}
   else if(data.type==='prepare')value=await prepareDecision(data.allowNetwork===true,controller.signal,progress,networkFetch,data.model??decisionManifest.id,data.localFiles);
   else if(data.type==='load')value=await load(data.model??decisionManifest.id,progress);
   else if(data.type==='unload'){await unload();value={loaded:false};}
-  else if(data.type==='classify'){const requested=decisionModelDescriptor(data.model??decisionManifest.id);if(activeModel?.id!==requested.id)throw Error('Selected Decision model is not loaded');value=await classify(data.state,data.question);}
+  else if(data.type==='classify'){const requested=decisionModelDescriptor(data.model??decisionManifest.id);if(!matchesActiveModel(requested))throw Error('Selected Decision model is not loaded');value=await classify(data.state,data.question);}
   else throw Error('Unknown decision operation');check();self.postMessage({id:data.id,value});
  }catch(e){self.postMessage({id:data.id,error:controller.signal.aborted?'Stopped':(e as Error).message,...(!controller.signal.aborted&&e instanceof DecisionContextError?{code:e.code}:{})});}finally{busy=false;controller=undefined;}
 };
