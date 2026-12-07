@@ -23,6 +23,12 @@ test('streamed prompt counters require a valid processed/total pair and reject e
  for(const value of [{promptProcessedTokens:-1,promptTotalTokens:10},{promptProcessedTokens:1.5,promptTotalTokens:10},{promptProcessedTokens:11,promptTotalTokens:10},{promptProcessedTokens:1,promptTotalTokens:0},{promptProcessedTokens:1,promptTotalTokens:Infinity},null])assert.equal(safeRuntimeGenerationProgress(value),undefined);
 });
 
+test('streamed runtime timings are validated and can arrive without prompt counters',()=>{
+ assert.deepEqual(safeRuntimeGenerationProgress({runtimeMetrics:{runtimePrefillMs:12,runtimeDecodeMs:34,runtimeCachedTokens:8,outputTokens:5,executionBackend:'webgpu',private:'drop'}}),{runtimeMetrics:{runtimePrefillMs:12,runtimeDecodeMs:34,runtimeCachedTokens:8,outputTokens:5}});
+ assert.deepEqual(safeRuntimeGenerationProgress({promptProcessedTokens:4,promptTotalTokens:8,runtimeMetrics:{runtimeDecodeMs:40}}),{promptProcessedTokens:4,promptTotalTokens:8,runtimeMetrics:{runtimeDecodeMs:40}});
+ assert.equal(safeRuntimeGenerationProgress({runtimeMetrics:{runtimeDecodeMs:-1,private:'drop'}}),undefined);
+});
+
 test('runtime route guards accept only canonical backend and fallback enum values',()=>{
  assert.equal(isRuntimeExecutionBackend('webgpu'),true);
  assert.equal(isRuntimeExecutionBackend('cpu-wasm'),true);

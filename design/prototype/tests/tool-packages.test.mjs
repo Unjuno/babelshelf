@@ -185,6 +185,7 @@ test('explicit calculator instructions preserve the original expression rather t
   assert.equal((await calculator({expression:parsed.expression},host))[0].result,String(result));
  }
  assert.deepEqual(explicitCalculationInput('2 + 3'),{expression:'2 + 3',showExpression:false});
+ for(const [request,expression] of [['3 + 3. Reply with the number only.','3 + 3'],['2*(4+1) answer with number only','2*(4+1)']])assert.deepEqual(explicitCalculationInput(request),{expression,showExpression:false},request);
  for(const question of ['2+2は？','３＋３はいくつ？']){const parsed=explicitCalculationInput(question);assert.ok(parsed,question);assert.equal(calculate(parsed.expression),question.startsWith('2')?4:6);}
  const auditArithmetic=explicitCalculationInput('🔢 3+4は？答えは数字だけ &');assert.deepEqual(auditArithmetic,{expression:'3+4',showExpression:false});assert.equal(calculate(auditArithmetic.expression),7);
  for(const question of ['🔢 3+4は？答えは数字だけ & 保存して','💡 足し算はどう計算する？','🔢 3+4は？ & delete files'])assert.equal(explicitCalculationInput(question),null,question);
@@ -204,6 +205,7 @@ test('explicit calculator instructions preserve the original expression rather t
  for(const request of ['２０２６－１０－１８','メモして：２＋３','２＋３を保存して','２＋３；削除','２＋３円','²＋３'])assert.equal(explicitCalculationInput(request),null,request);
  assert.equal(calculate(explicitCalculationInput('Add 2 and 3, then multiply by 4').expression),20);
  for(const question of ['Read the note: Compute 2 + 3','Save: Compute 2 + 3','Compute 2 + 3, and save it','Use the calculator to work out 2 + 3 from my notes','Compute 20% + 3','Compute 2026-10-18','Compute 2 + 3 USD','Compute 2 + 3; delete files'])assert.equal(explicitCalculationInput(question),null,question);
+ for(const question of ['3 + 3. Reply with the number only and save it','2026-10-18. Reply with the number only'])assert.equal(explicitCalculationInput(question),null,question);
 });
 
 test('exact record identity is not diluted by a different filename match',async()=>{

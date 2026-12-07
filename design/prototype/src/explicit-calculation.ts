@@ -51,6 +51,11 @@ export function explicitCalculationInput(text:string):{expression:string;showExp
  const iconStripped=input.trim().replace(/^\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\s*/u,'');
  const numberOnly=iconStripped.match(/^(?:please\s+)?(?:use\s+(?:the\s+)?calculator\s+to\s+)?(?:calculate|compute|evaluate|work\s+out)\s+([\d\s.+\-*/()×÷−eE]+?)\s*&\s*(?:answer|reply)\s+with\s+(?:the\s+)?(?:number|result|answer)\s+only[.!?]?$/i);
  if(numberOnly){const expression=orderedCalculationInput('Calculate '+numberOnly[1].trim());return expression===null?null:{expression,showExpression:false};}
+ // A complete expression followed only by an output-format directive is still
+ // an exact local calculation request. Keep the directive grammar terminal so
+ // requests that add a save/delete or other action cannot be truncated here.
+ const bareNumberOnly=iconStripped.match(/^([\d\s.+\-*/()×÷−eE]+?)(?:[.!?])?\s+(?:please\s+)?(?:answer|reply)\s+with\s+(?:the\s+)?(?:number|numeric answer|result)\s+only[.!?]?$/i);
+ if(bareNumberOnly){const expression=calculatorInput(bareNumberOnly[1].trim());return expression===null?null:{expression,showExpression:false};}
  const wrapped=iconStripped.match(/^(?:please\s+)?(?:use\s+(?:the\s+)?calculator\s+to\s+)?(?:calculate|compute|evaluate|work\s+out)\s+([\d\s.+\-*/()×÷−eE]+?)(?:,\s*(?:and\s+)?(?:give|return|show)\s+(?:just|only)\s+(?:the\s+)?(?:result|answer))?[.!?]?$/i);
  if(!wrapped)return null;
  const expression=orderedCalculationInput('Calculate '+wrapped[1].trim());

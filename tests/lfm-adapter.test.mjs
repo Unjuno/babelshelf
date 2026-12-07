@@ -12,6 +12,16 @@ test('LFM3 forwards advancing prefill progress and bounded counters without trea
  assert.deepEqual(counters,[{promptProcessedTokens:0,promptTotalTokens:4000},{promptProcessedTokens:128,promptTotalTokens:4000},{promptProcessedTokens:256,promptTotalTokens:4000}]);
 });
 
+test('LFM adapter forwards cumulative stream timings before an incomplete generation fails',async()=>{
+ const progress=[],adapter=new PreparedGgufAdapter({Wllama:class{},paths:{default:'wasm'},compat:{wasm:'compat',worker:{code:''}},models:[],architecture:'lfm3'});
+ adapter.loaded='local';adapter.runtime={createChatCompletion:async()=> (async function*(){
+  yield {choices:[{delta:{content:'partial'}}],timings:{prompt_n:80,cache_n:20,prompt_ms:450,predicted_n:3,predicted_ms:900,predicted_per_second:3.3}};
+  throw Error('stream interrupted');
+ })()};
+ await assert.rejects(adapter.generate([{role:'user',content:'fixture'}],{json:false,maxTokens:16,onGenerationProgress:value=>progress.push(value)}),/stream interrupted/);
+ assert.deepEqual(progress,[{runtimeMetrics:{runtimePromptTokens:100,outputTokens:3,runtimeCachedTokens:20,runtimePrefillMs:450,runtimeDecodeMs:900,runtimeDecodeTokensPerSecond:3.3}}]);
+});
+
 test('native transport accepts the configured catalog plus scoped final actions with one shared bound',async()=>{
  const {MAX_NATIVE_TOOL_DEFINITIONS}=await import('../dist/lfm-adapter.js');
  const adapter=new PreparedGgufAdapter({Wllama:class{},paths:{default:'wasm'},compat:{wasm:'compat',worker:{code:''}},models:[],architecture:'lfm3'}),seen=[];
