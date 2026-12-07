@@ -47,6 +47,7 @@ test('source approval is atomic when the paired instructions change through Memo
  await page.getByRole('menuitem',{name:'Settings'}).click();await openSettingsItem(page,'Tools');
  await page.getByRole('button',{name:'Create tool package'}).click();
  await page.getByRole('button',{name:'Save files'}).click();
+ await expect(page.getByText(/Tool saved · ready in/)).toBeVisible();
  // Construct an inert proposal through the production API; this test does not
  // stand in for model generation. The UI below changes the real paired record.
  const proposal=await page.evaluate(async()=>{

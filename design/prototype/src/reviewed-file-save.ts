@@ -7,3 +7,4 @@ export function createReviewedFileSaver(){
   finally{busy=false;}
  }};
 }
+export type ReviewedFileSaver=ReturnType<typeof createReviewedFileSaver>;
