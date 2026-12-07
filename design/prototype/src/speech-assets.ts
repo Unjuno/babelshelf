@@ -15,7 +15,7 @@ export function speechFile(path:string):Asset|undefined {
 }
 export function verifySpeechBytes(file:Asset,bytes:Uint8Array){if(bytes.length!==file.bytes||new SHA256().update(bytes).hex()!==file.sha256)throw Error('Speech asset verification failed');return bytes;}
 const key=(model:typeof manifest,f:Asset)=>new URL('/asr-model/'+model.id+'/'+f.path,globalThis.location.origin).href;
-export async function speechAssetResponse(path:string,customModels:readonly CustomSpeechModel[]=[]){
+export async function speechAssetResponse(path:string){
  const location=speechLocation(path);if(!location)return new Response('Unknown local asset',{status:404});
  const {model,file}=location;
  const response=await (await caches.open(cacheName(model))).match(key(model,file));
