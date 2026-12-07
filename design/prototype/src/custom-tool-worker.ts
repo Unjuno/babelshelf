@@ -2,7 +2,7 @@ import {newAsyncRuntime,type QuickJSAsyncRuntime,type QuickJSAsyncContext,type Q
 import {isCustomToolCapability} from './custom-tool-types.ts';
 
 type Capability='memory.search'|'memory.list'|'memory.read'|'math.calculate'|'math.calculate.decimal'|'time.now';
-type Incoming={type:'run';code:string;input:unknown;capabilities:Capability[];timeoutMs:number;memoryLimitBytes:number}|{type:'capability-result';requestId:number;value:unknown}|{type:'capability-error';requestId:number;message:string};
+type Incoming={type:'run';code:string;input:unknown;capabilities:Capability[];timeoutMs:number;memoryLimitBytes:number;maxResultBytes?:number}|{type:'capability-result';requestId:number;value:unknown}|{type:'capability-error';requestId:number;message:string};
 type Pending={resolve:(value:unknown)=>void;reject:(error:Error)=>void};
 const workerScope=globalThis as typeof globalThis&{onmessage:((event:MessageEvent<Incoming>)=>void)|null;postMessage:(message:unknown)=>void};
 let active=false,nextRequest=0,context:QuickJSAsyncContext|undefined,capabilityWaitDepth=0,capabilityWaitStarted=0,activeDeadline:{value:number}|undefined;
@@ -33,6 +33,7 @@ function hostCapability(name:Capability,enabled:boolean):QuickJSHandle|undefined
 async function run(message:Extract<Incoming,{type:'run'}>){
  if(active){workerScope.postMessage({type:'error',message:'Custom tool worker is already running'});return;}
  active=true;
+ const resultLimit=message.maxResultBytes??8_000;
  const deadline={value:Number.POSITIVE_INFINITY};
  activeDeadline=deadline;
  let runtime:QuickJSAsyncRuntime|undefined;
@@ -59,7 +60,7 @@ async function run(message:Extract<Incoming,{type:'run'}>){
   if(evaluated.error){const detail=String(context.dump(evaluated.error)?.message??'Custom tool failed');evaluated.error.dispose();throw Error(detail);}
   const output=evaluated.value;let json:unknown;try{json=context.dump(output);}finally{output.dispose();}
   if(typeof json!=='string')throw Error('Custom tool must return a JSON value');
-  workerScope.postMessage({type:'result',value:JSON.parse(checkedJson(JSON.parse(json),8_000,'Custom tool result'))});
+  workerScope.postMessage({type:'result',value:JSON.parse(checkedJson(JSON.parse(json),resultLimit,'Custom tool result'))});
  }catch(error){const messageText=String((error as Error)?.message??error);workerScope.postMessage({type:'error',message:!executing?'Custom tool runtime could not start':/interrupted/i.test(messageText)||Date.now()>=deadline.value?'Custom tool time limit exceeded':/out of memory|memory limit/i.test(messageText)?'Custom tool memory limit exceeded':messageText.slice(0,240)});}
  finally{
   // Release async host functions while their runtime callback registry still
@@ -74,7 +75,8 @@ workerScope.onmessage=event=>{
  const message=event.data;
  if(!message||typeof message!=='object')return;
  if(message.type==='run'){
-  if(typeof message.code!=='string'||message.code.length>32_000||!Number.isSafeInteger(message.timeoutMs)||message.timeoutMs<10||message.timeoutMs>1000||!Number.isSafeInteger(message.memoryLimitBytes)||message.memoryLimitBytes<1024*1024||message.memoryLimitBytes>32*1024*1024||!Array.isArray(message.capabilities)||!message.capabilities.every(isCustomToolCapability)){workerScope.postMessage({type:'error',message:'Invalid custom tool run request'});return;}
+  const resultLimit=message.maxResultBytes??8_000;
+  if(typeof message.code!=='string'||encoder.encode(message.code).byteLength>32_000||!Number.isSafeInteger(message.timeoutMs)||message.timeoutMs<10||message.timeoutMs>1000||!Number.isSafeInteger(message.memoryLimitBytes)||message.memoryLimitBytes<1024*1024||message.memoryLimitBytes>32*1024*1024||!Number.isSafeInteger(resultLimit)||resultLimit<64||resultLimit>8_000||!Array.isArray(message.capabilities)||!message.capabilities.every(isCustomToolCapability)){workerScope.postMessage({type:'error',message:'Invalid custom tool run request'});return;}
   void run(message as Extract<Incoming,{type:'run'}>);
  }else if(message.type==='capability-result'||message.type==='capability-error'){
   const request=pending.get(message.requestId);if(!request)return;pending.delete(message.requestId);

@@ -29,7 +29,7 @@ function workerError(error:ErrorEvent|string):string{
  const message=typeof error==='string'?error:String(error.message||'');
  return safeWorkerFailure(message);
 }
-const safeWorkerFailures=new Set(['Custom tool runtime could not start','Custom tool worker is already running','Invalid custom tool run request','Custom tool time limit exceeded','Custom tool memory limit exceeded','Tool entry must be a function','Custom tool must return a JSON value','Custom tool result is not JSON data','Custom tool result exceeds its size limit']);
+const safeWorkerFailures=new Set(['Custom tool runtime could not start','Custom tool worker is already running','Invalid custom tool run request','Custom tool time limit exceeded','Custom tool memory limit exceeded','Tool entry must be a function','Tool entry must be synchronous','Custom tool must return a JSON value','Custom tool result is not JSON data','Custom tool result exceeds its size limit']);
 function safeWorkerFailure(message:unknown):string{
  const value=typeof message==='string'?message:'';
  // User code and host capability errors can contain note excerpts or prompt data.
@@ -49,7 +49,7 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
  return new Promise((resolve,reject)=>{
   const worker=new Worker(new URL('./custom-tool-worker.ts',import.meta.url),{type:'module',name:'BabelShelf custom tool'});
   const capabilityAbort=new AbortController(),stopFromCaller=()=>finish(Error('Stopped'));
-  let settled=false,executing=false,inFlightCapabilities=0,capabilityWaitConsumed=0,capabilityWaitStarted=0;
+  let settled=false,executing=false,inFlightCapabilities=0,capabilityWaitConsumed=0,capabilityWaitStarted=0,cpuPhaseStarted=0,cpuConsumed=0;
   const requests=new Map<number,Promise<void>>();
   const finish=(error?:Error,value?:unknown)=>{if(settled)return;settled=true;clearTimeout(timer);options.signal?.removeEventListener('abort',stopFromCaller);if(!capabilityAbort.signal.aborted)capabilityAbort.abort();worker.terminate();if(error)reject(error);else resolve(value);};
   // Bound cold WASM startup separately, then begin the strict wall clock only
@@ -62,7 +62,7 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
    const message=event.data as WorkerReply;
    if((message as any)?.type==='debug')return;
    if(!message||typeof message!=='object')return finish(Error('Invalid custom tool worker message'));
-   if(message.type==='running'){executing=true;clearTimeout(timer);timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),timeoutMs+200);return;}
+   if(message.type==='running'){executing=true;cpuPhaseStarted=Date.now();clearTimeout(timer);timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),timeoutMs+200);return;}
    if(message.type==='error'){const messageText=safeWorkerFailure(message.message);return finish(messageText==='Custom tool result exceeds its size limit'?new AgentToolResultTooLargeError(messageText):Error(messageText));}
    if(message.type==='result'){
     try{const valueJson=encodeJson(message.value,resultBytes,'Custom tool result');finish(undefined,JSON.parse(valueJson));}catch(error){const message=error instanceof Error?error.message:'';finish(message==='Custom tool result exceeds its size limit'?new AgentToolResultTooLargeError(message):error instanceof Error?error:Error('Invalid custom tool result'));}
@@ -75,7 +75,11 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
     if(requests.has(message.requestId))return finish(Error('Duplicate custom tool capability request'));
     if(requests.size>=maxCapabilityCalls)return finish(Error('Custom tool capability call limit exceeded'));
     if(inFlightCapabilities>=maxConcurrentCapabilityCalls)return finish(Error('Custom tool concurrent capability limit exceeded'));
-    if(inFlightCapabilities++===0){capabilityWaitStarted=Date.now();clearTimeout(timer);timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),Math.max(0,maxCapabilityWaitMs-capabilityWaitConsumed)+200);}
+    if(inFlightCapabilities++===0){
+     if(cpuPhaseStarted>0){cpuConsumed+=Math.max(0,Date.now()-cpuPhaseStarted);cpuPhaseStarted=0;}
+     if(capabilityWaitConsumed>=maxCapabilityWaitMs)return finish(Error('Custom tool time limit exceeded'));
+     capabilityWaitStarted=Date.now();clearTimeout(timer);timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),Math.max(1,maxCapabilityWaitMs-capabilityWaitConsumed)+200);
+    }
     const operation=Promise.resolve().then(()=>{
      if(message.capability==='time.now')return (callback as ()=>unknown)();
      if(message.capability==='math.calculate'||message.capability==='math.calculate.decimal')return (callback as (expression:string)=>unknown)(message.query);
@@ -88,10 +92,19 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
     }).then(value=>{
      if(settled)return;
      const json=encodeJson(value,maxCapabilityResultBytes,'Memory capability result');worker.postMessage({type:'capability-result',requestId:message.requestId,value:JSON.parse(json)});
-    }).catch(()=>{if(!settled)worker.postMessage({type:'capability-error',requestId:message.requestId,message:message.capability==='math.calculate'||message.capability==='math.calculate.decimal'?'Calculation capability failed':message.capability==='time.now'?'Clock capability failed':'Memory capability failed'});}).finally(()=>{inFlightCapabilities--;if(inFlightCapabilities===0){capabilityWaitConsumed+=Date.now()-capabilityWaitStarted;clearTimeout(timer);if(!settled)timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),timeoutMs+200);}});
+    }).catch(()=>{if(!settled)worker.postMessage({type:'capability-error',requestId:message.requestId,message:message.capability==='math.calculate'||message.capability==='math.calculate.decimal'?'Calculation capability failed':message.capability==='time.now'?'Clock capability failed':'Memory capability failed'});}).finally(()=>{
+     inFlightCapabilities--;
+     if(inFlightCapabilities===0){
+      capabilityWaitConsumed+=Math.max(0,Date.now()-capabilityWaitStarted);clearTimeout(timer);
+      if(!settled){
+       if(cpuConsumed>=timeoutMs)finish(Error('Custom tool time limit exceeded'));
+       else{cpuPhaseStarted=Date.now();timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),Math.max(1,timeoutMs-cpuConsumed)+200);}
+      }
+     }
+    });
     requests.set(message.requestId,operation);
    }
   };
-  worker.postMessage({type:'run',code,input:JSON.parse(inputJson),capabilities:[...options.capabilities],timeoutMs,memoryLimitBytes});
+  worker.postMessage({type:'run',code,input:JSON.parse(inputJson),capabilities:[...options.capabilities],timeoutMs,memoryLimitBytes,...(options.maxResultBytes!==undefined?{maxResultBytes:resultBytes}:{})});
  });
 }
