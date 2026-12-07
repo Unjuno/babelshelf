@@ -56,7 +56,7 @@ export async function executeDeviceModelTest(input:DeviceModelTestRunInput):Prom
  const fullCycle=mode==='full-cycle',profile=deviceModelTestProfile(mode),warmProfile=fullCycle?deviceWarmModelTestProfile():null;
  const controller=new AbortController(),signal=controller.signal;
  input.onStart(controller,fullCycle?'Checking model files…':'Loading selected model…');
- let loadMetrics:RuntimeLoadMetrics|undefined,inputTokens:number|undefined,loadedByTest=false,loadDurationMs=0,durationMs=0,outputTokens:number|undefined,answerCharacters=0,runtimeMetrics:RuntimeGenerationMetrics|undefined;
+ let loadMetrics:RuntimeLoadMetrics|undefined,inputTokens:number|undefined,residentLoaded=input.loadedAtStart,loadedByTest=false,loadDurationMs=0,durationMs=0,outputTokens:number|undefined,answerCharacters=0,runtimeMetrics:RuntimeGenerationMetrics|undefined;
  let assetState:'reused'|'prepared'|'not-run'='not-run',preparationDurationMs=0,downloadedBytes:number|undefined,expectedModelBytes:number|undefined,runtimePreparationDurationMs=0,runtimeBytesRead:number|undefined,runtimeDownloadedBytes:number|undefined,modelStartToFirstTextMs:number|undefined,warmDurationMs:number|undefined,warmOutputTokens:number|undefined,warmTokensPerSecond:number|undefined,warmRuntimeMetrics:RuntimeGenerationMetrics|undefined,testContextTokens:number|undefined;
  let failure:unknown=null,failureStage:DeviceModelTestFailureStage='runtime-setup',stage:DeviceModelTestFailureStage='runtime-setup';
 
@@ -65,7 +65,7 @@ export async function executeDeviceModelTest(input:DeviceModelTestRunInput):Prom
    try{
     if(fullCycle){
      if(Number.isSafeInteger(input.descriptor.bytes)&&input.descriptor.bytes!>0)expectedModelBytes=input.descriptor.bytes;
-     if(input.loadedAtStart){input.setStage('Unloading current model…');await runtime.unload();}
+     if(residentLoaded){input.setStage('Unloading current model…');await runtime.unload();residentLoaded=false;}
      await prepareFullCycleAssets(async()=>{
       stage='model-preparation';const started=(input.now??performance.now.bind(performance))();
       try{
@@ -98,7 +98,7 @@ export async function executeDeviceModelTest(input:DeviceModelTestRunInput):Prom
      });
     }
 
-    if(!input.loadedAtStart){
+    if(!residentLoaded){
      stage='runtime-setup';if(!fullCycle&&input.role)await runtime.ensureProductRuntime(input.role,false);
      stage='model-load';input.setStage('Loading model…');input.setAssetAction('model.load');const started=(input.now??performance.now.bind(performance))(),compactContext=input.identity.engine==='wllama-lfm3'&&Number.isSafeInteger(input.descriptor.contextTokens)?Math.min(8192,input.descriptor.contextTokens!):undefined;
      testContextTokens=compactContext??input.descriptor.contextTokens;
@@ -134,7 +134,7 @@ export async function executeDeviceModelTest(input:DeviceModelTestRunInput):Prom
   const testContext=Number.isSafeInteger(testContextTokens)?testContextTokens:undefined;
   report.modelGeneration={
    status:failure?(stopped?'stopped':'fail'):'pass',testMode:mode,quantization:input.identity.quantization,workload:profile.workload,maxOutputTokens:profile.maxTokens,
-   loadState:loadedByTest?'loaded-for-test':input.loadedAtStart?'already-loaded':'not-loaded',
+   loadState:loadedByTest?'loaded-for-test':residentLoaded?'already-loaded':'not-loaded',
    ...(testContext!==undefined?{testContextTokens:testContext}:{}),
    ...(input.identity.engine==='wllama-lfm3'&&Number.isSafeInteger(input.descriptor.contextTokens)?{configuredContextTokens:input.descriptor.contextTokens}:{}),
    ...(fullCycle?{assetState,...(expectedModelBytes!==undefined?{expectedModelBytes}:{}),...(downloadedBytes!==undefined?{downloadedBytes}:{}),...(preparationDurationMs?{preparationDurationMs}:{}),...(runtimePreparationDurationMs?{runtimePreparationDurationMs}:{}),...(runtimeBytesRead!==undefined?{runtimeBytesRead}:{}),...(runtimeDownloadedBytes!==undefined?{runtimeDownloadedBytes}:{}),...(modelStartToFirstTextMs!==undefined?{modelStartToFirstTextMs}:{}),...(warmDurationMs!==undefined?{warmDurationMs}:{}),...(warmOutputTokens!==undefined?{warmOutputTokens}:{}),...(warmTokensPerSecond!==undefined?{warmTokensPerSecond}:{}),...(warmRuntimeMetrics?{warmRuntimeMetrics}:{})}:{}),
