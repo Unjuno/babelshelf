@@ -58,15 +58,16 @@ self.onmessage=async({data})=>{
    const manifest=getOnnxTextManifest(args.model),store=stores.get(args.model);if(!manifest||!store)throw Error('Unknown model');
    if(model&&selected?.id!==manifest.id)throw Error('Unload previous text model first');
    if(!model){
-    selected=manifest;
-    progress('Verifying text model');
-    const config=JSON.parse(await(await store.read('config.json',operationController.signal)).text());
-    if(config.model_type!==manifest.architecture||!config.architectures?.includes(manifest.architecture==='qwen2'?'Qwen2ForCausalLM':'LlamaForCausalLM'))throw Error('Text model config incompatible');
-    const execution=transformerLoadOptions(manifest);
-    progress('Loading · '+(execution.device==='webgpu'?'WebGPU':'WASM'));
-    tokenizer=await AutoTokenizer.from_pretrained(manifest.id,{local_files_only:true,revision:manifest.revision});check();
-    try{model=await AutoModelForCausalLM.from_pretrained(manifest.id,{local_files_only:true,revision:manifest.revision,...execution});check();}
-    catch(error){await unload();throw error;}
+    try{
+     selected=manifest;
+     progress('Verifying text model');
+     const config=JSON.parse(await(await store.read('config.json',operationController.signal)).text());
+     if(config.model_type!==manifest.architecture||!config.architectures?.includes(manifest.architecture==='qwen2'?'Qwen2ForCausalLM':'LlamaForCausalLM'))throw Error('Text model config incompatible');
+     const execution=transformerLoadOptions(manifest);
+     progress('Loading · '+(execution.device==='webgpu'?'WebGPU':'WASM'));
+     tokenizer=await AutoTokenizer.from_pretrained(manifest.id,{local_files_only:true,revision:manifest.revision});check();
+     model=await AutoModelForCausalLM.from_pretrained(manifest.id,{local_files_only:true,revision:manifest.revision,...execution});check();
+    }catch(error){await unload();throw error;}
    }value=true;
   }else if(data.cmd==='unload'){await unload();value=true;}
   else if(data.cmd==='count'){value={prompt_tokens:encode(args.messages,own).tokens};}
