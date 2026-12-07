@@ -6,8 +6,12 @@ type Runtime=Awaited<ReturnType<KnowledgeStore['createSemanticSearchRuntime']>>;
 export function createSemanticSearchSession(create:()=>Promise<Runtime>){
  let runtime:Promise<Runtime>|null=null;
  return {
-  get(){return runtime??=create().catch(error=>{runtime=null;throw error;});},
-  async close(){const current=runtime;runtime=null;if(current)await(await current).close();},
+  get(){
+   if(runtime)return runtime;
+   const pending=create().catch(error=>{if(runtime===pending)runtime=null;throw error;});
+   return runtime=pending;
+  },
+  async close(){const current=runtime;runtime=null;const instance=current?await current.catch(()=>null):null;if(instance)await instance.close();},
  };
 }
 

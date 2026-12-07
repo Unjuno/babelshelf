@@ -51,16 +51,17 @@ export function originalText(asset:OriginalAsset,bytes=readOriginal(asset)):{sta
  if(bytes.length>MAX_TEXT_BYTES)return {status:'Text too large'};
  try{const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(text.includes('\0'))throw Error();return {status:'Text available',text};}catch{return {status:'Read failed'};}
 }
-export function originalNote(asset:OriginalAsset){
- const decoded=originalText(asset),base=asset.name.replace(/\.[^.]*$/,'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/[. ]+$/g,'').slice(0,96)||'Original',path=memoryFilePath('Attachments',base+'-'+asset.id.slice(0,8)),note=createNote({path,title:asset.name,body:decoded.text??''});
+function originalNoteWithBytes(asset:OriginalAsset,bytes?:Uint8Array){
+ const decoded=originalText(asset,bytes),base=asset.name.replace(/\.[^.]*$/,'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/[. ]+$/g,'').slice(0,96)||'Original',path=memoryFilePath('Attachments',base+'-'+asset.id.slice(0,8)),note=createNote({path,title:asset.name,body:decoded.text??''});
  return {...note,id:asset.id,originalAsset:originalRef(asset),importedFrom:{name:asset.name,bytes:asset.bytes},...(decoded.text!==undefined?{attachmentText:{assetId:asset.id,assetRevision:1,sha256:asset.sha256,processor:'utf-8-textdecoder-v1',status:'complete',start:0,end:asset.bytes,unit:'bytes',noteRevision:1}}:{})};
 }
+export function originalNote(asset:OriginalAsset){return originalNoteWithBytes(asset);}
 export function validateOriginalLinks(notes:any[],settings:{key:string;value:any}[],runs:{key:string;value:any}[]){
- const map=new Map<string,OriginalAsset>();for(const {key,value} of runs)if(key.startsWith('ui-v1-original-')||value?.type==='original-asset'){readOriginal(value);if(key!==originalKey(value.id))throw Error('Original storage identity invalid');map.set(value.id,value);}
+ const map=new Map<string,OriginalAsset>(),verifiedBytes=new Map<string,Uint8Array>();for(const {key,value} of runs)if(key.startsWith('ui-v1-original-')||value?.type==='original-asset'){const bytes=readOriginal(value);if(key!==originalKey(value.id))throw Error('Original storage identity invalid');map.set(value.id,value);verifiedBytes.set(value.id,bytes);}
  for(const asset of map.values())if(!notes.some(n=>n.id===asset.id&&n.originalAsset?.id===asset.id))throw Error('Original note unavailable');
  const check=(ref:OriginalRef)=>{const asset=map.get(ref?.id);if(!asset)throw Error('Original unavailable');if(ref.revision!==1||asset.sha256!==ref.sha256)throw Error('Original reference invalid');return asset;};
  for(const n of notes)if(n.originalAsset){const asset=check(n.originalAsset);if(n.id!==asset.id)throw Error('Original note identity invalid');
-  const original=originalNote(asset);if(JSON.stringify(n.attachmentText)!==JSON.stringify(original.attachmentText)||n.revisions[0].body!==original.revisions[0].body)throw Error('Original text provenance invalid');
+  const original=originalNoteWithBytes(asset,verifiedBytes.get(asset.id));if(JSON.stringify(n.attachmentText)!==JSON.stringify(original.attachmentText)||n.revisions[0].body!==original.revisions[0].body)throw Error('Original text provenance invalid');
  }
  for(const {key,value} of settings)if(key==='ui-v1-dialogue'||key.startsWith('ui-v1-conversation:'))for(const turn of value.turns??[])for(const a of turn.attachments??[])if(a.asset){const original=check(a.asset);if(a.id!==original.id||a.name!==original.name||a.kind!==original.kind)throw Error('Attachment identity invalid');}
 }
