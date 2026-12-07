@@ -79,6 +79,11 @@ test('live progress is visible and a later generation receipt without progress c
  assert.deepEqual(summarizeTurnWork([stopped,completed]),{measuredModelCalls:2,decisionChecks:0,promptTokens:300,outputTokens:20,measuredToolCalls:0});
 });
 
+test('running activity projects the latest validated Wllama timings for the current attempt',()=>{
+ const rows=[activity('knowledge.answer','2026-01-01T00:00:00.000Z',null,'running',{inference:{measuredModelCalls:1,lastGenerationProgress:{runtimeMetrics:{runtimePrefillMs:1200,runtimeDecodeMs:800,runtimeCachedTokens:64,outputTokens:12}}}})];
+ assert.deepEqual(summarizeTurnWork(rows).lastGenerationProgress,{runtimeMetrics:{runtimePrefillMs:1200,runtimeDecodeMs:800,runtimeCachedTokens:64,outputTokens:12}});
+});
+
 test('runtime prefill, decode and cache totals are shown only when reported',()=>{
  const rows=[
   activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:{measuredModelCalls:1,runtimePrefillMs:1200,runtimeDecodeMs:500,runtimeCachedTokens:40}}),

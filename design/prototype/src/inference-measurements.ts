@@ -39,6 +39,12 @@ function recordFailedGenerationMeasurements(usage:InferenceMeasurements,error:un
  recordGenerationMetrics(usage,error.runtimeMetrics,error.runtimeMetrics.outputTokens);
  return true;
 }
+function recordInterruptedGenerationMeasurements(usage:InferenceMeasurements){
+ const metrics=usage.lastGenerationProgress?.runtimeMetrics;
+ if(!metrics)return;
+ recordGenerationMetrics(usage,metrics);
+ delete usage.lastGenerationProgress;
+}
 /** Capture bounded inference measurements without retaining generated content.
  * Observers receive a cumulative snapshot after each generation call. */
 export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>(runtime:T,usage:InferenceMeasurements,onInference?:(metrics:Readonly<InferenceMeasurements>)=>void):T{
@@ -53,7 +59,7 @@ export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>
    return async(...args:Parameters<TextRuntime['generate']>)=>{
     const started=performance.now();usage.measuredModelCalls++;delete usage.lastGenerationProgress;
     const onProgress=args[4],callArgs:Parameters<TextRuntime['generate']>=[...args];
-    callArgs[4]=(value:unknown)=>{const progress=safeRuntimeGenerationProgress(value);if(!progress)return;usage.lastGenerationProgress=progress;notify();try{if(typeof onProgress==='function')onProgress(progress);}catch{/* Progress observers cannot change inference results. */}};
+    callArgs[4]=(value:unknown)=>{const progress=safeRuntimeGenerationProgress(value);if(!progress)return;const previous=usage.lastGenerationProgress;usage.lastGenerationProgress={...(progress.promptProcessedTokens!==undefined?{promptProcessedTokens:progress.promptProcessedTokens,promptTotalTokens:progress.promptTotalTokens}:previous?.promptProcessedTokens!==undefined?{promptProcessedTokens:previous.promptProcessedTokens,promptTotalTokens:previous.promptTotalTokens}:{}),...(progress.runtimeMetrics||previous?.runtimeMetrics?{runtimeMetrics:{...previous?.runtimeMetrics,...progress.runtimeMetrics}}:{})};notify();try{if(typeof onProgress==='function')onProgress(progress);}catch{/* Progress observers cannot change inference results. */}};
     try{
      const result=await generate.apply(target,callArgs);
      recordGenerationMeasurements(usage,result);
@@ -61,6 +67,7 @@ export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>
      return result;
     }catch(error){
      if(recordFailedGenerationMeasurements(usage,error))delete usage.lastGenerationProgress;
+     else recordInterruptedGenerationMeasurements(usage);
      throw error;
     }finally{usage.generationWallMs=addMeasurement(usage.generationWallMs,performance.now()-started);notify();}
    };
