@@ -93,7 +93,7 @@ import {CUSTOM_TOOL_CAPABILITIES} from './custom-tool-types';
 import {ToolImportReview} from './ToolImportReview';
 import {ToolPackageDraftSheet} from './ToolPackageDraftSheet';
 import {useToolPackageAuthoring} from './use-tool-package-authoring.ts';
-import {addToolToActiveProfile,hasLegacyStandardDefault,prepareHarnessProfileChange,prepareLegacyStandardReview,prepareToolLimitReview} from './harness-profile-review';
+import {hasLegacyStandardDefault,prepareHarnessProfileChange,prepareLegacyStandardReview,prepareToolLimitReview} from './harness-profile-review';
 import {HarnessProfileReview,profileToolsLabel} from './HarnessProfileReview';
 import {BuiltinToolSettings} from './BuiltinToolSettings';
 import {setBuiltinToolEnabled} from './builtin-tool-preferences';
@@ -1159,20 +1159,14 @@ export default function Prototype() {
  async function openToolTest(id:string){keyboard.hide();try{await flushStorage();const [{toolTestSources},{inspectCustomToolPackage}]=await Promise.all([import('./custom-tool-test'),import('./custom-tool-package')]);const sources=toolTestSources(await knowledge.views(),id),pkg=await inspectCustomToolPackage(sources);setToolTest({pkg,sources});setSheet('tool-test');}catch(error){toast((error as Error).message||'Tool files unavailable');}}
  function startToolPackage(){setToolImportReview(null);setCreationError('');keyboard.hide();setSheet('tool-package');}
  function startToolPackageFromChat(idea:string){startToolPackage();if(toolPackageDirty){toast('Draft kept · save or discard it first');return;}updateToolPackageDraft({idea});}
- async function persistToolPackageFiles(files:{path:string;body:string}[],id:string){return fileSaver.current.save(async()=>{
-  await settleKnowledgeWrites({metadata:true});const before=await refreshSnapshot(),folder=`Tools/${id}`,key=folder.toLowerCase();
-  if(before.some(note=>note.path.toLowerCase()===key||note.path.toLowerCase().startsWith(key+'/'))||allFolders.some(path=>path.toLowerCase()===key||path.toLowerCase().startsWith(key+'/')))throw Error('Tool folder already exists · choose another ID');
-  const created:Note[]=files.map(file=>({id:crypto.randomUUID(),path:file.path,body:file.body,version:1,history:[],kind:'original',sources:[]}));
-  setNotes(current=>addToolToActiveProfile([...current,...created],id));await flushStorage();return created[0];
- },async()=>{});}
  async function saveToolPackage(){
   if(fileSaver.current.busy||!storageReady)return;if(!metadataReady)return toast('Saving');setCreationError('');setFileSaving(true);
   try{
-   const {createCustomToolPackageFiles,inspectCustomToolPackage}=await import('./custom-tool-package.ts');
+   const {createCustomToolPackageFiles,inspectCustomToolPackage}=await import('./custom-tool-package.ts'),{installCustomToolPackage}=await import('./custom-tool-package-install.ts');
    let inputSchema:unknown;try{inputSchema=JSON.parse(toolPackageInputSchema);}catch{throw Error('Input schema must be valid JSON');}
    const files=createCustomToolPackageFiles({id:toolPackageId.trim(),title:toolPackageTitle,instructions:toolPackageInstructions,code:toolPackageCode,capabilities:toolPackageCapabilities,inputSchema});
    await inspectCustomToolPackage(files);
-   const id=toolPackageId.trim(),result=await persistToolPackageFiles(files,id);
+   const id=toolPackageId.trim(),result=await installCustomToolPackage({...toolPackageInstallPorts,files,id});
    if(!result)return;clearToolPackageDraft();await refreshStorage();setSheet(null);navigate('memory');openNote(result.note.id,result.note.path);toast('Tool saved · ready in '+activeHarnessProfile.label);
   }catch(error){try{await refreshStorage();}catch{}setCreationError((error as Error).message);}
   finally{setFileSaving(false);}
@@ -1191,9 +1185,9 @@ export default function Prototype() {
  async function confirmToolImport(){
   const review=toolImportReview;if(!review||fileSaver.current.busy||!storageReady)return;if(!metadataReady)return toast('Saving');setCreationError('');setFileSaving(true);
   try{
-   const {inspectCustomToolPackage}=await import('./custom-tool-package.ts'),verified=await inspectCustomToolPackage(review.files);
+   const {inspectCustomToolPackage}=await import('./custom-tool-package.ts'),{installCustomToolPackage}=await import('./custom-tool-package-install.ts'),verified=await inspectCustomToolPackage(review.files);
    if(verified.sha256!==review.pkg.sha256)throw Error('Tool package changed · select the files again');
-   const result=await persistToolPackageFiles(review.files,verified.id);if(!result)return;setToolImportReview(null);await refreshStorage();setSheet(null,true);navigate('memory');openNote(result.note.id,result.note.path);toast('Tool imported · ready in '+activeHarnessProfile.label);
+   const result=await installCustomToolPackage({...toolPackageInstallPorts,files:review.files,id:verified.id});if(!result)return;setToolImportReview(null);await refreshStorage();setSheet(null,true);navigate('memory');openNote(result.note.id,result.note.path);toast('Tool imported · ready in '+activeHarnessProfile.label);
   }catch(error){try{await refreshStorage();}catch{}setCreationError((error as Error).message||'Tool package could not be imported');}
   finally{setFileSaving(false);}
  }
@@ -1226,6 +1220,7 @@ export default function Prototype() {
  const visible=notes.filter(n=>normalizeSearchText(n.path+' '+n.body).includes(memoryQuery));
  const semanticRows=semanticMemoryHits.filter(hit=>!visible.some(note=>note.id===hit.noteId));
  const allFolders=[...new Set([...SYSTEM_FOLDERS,...extraFolders,...notes.map(n=>n.path.split('/').slice(0,-1).join('/'))].flatMap(path=>path?path.split('/').map((_,i,a)=>a.slice(0,i+1).join('/')):[]))].sort((a,b)=>{const ai=SYSTEM_FOLDERS.indexOf(a),bi=SYSTEM_FOLDERS.indexOf(b);return (ai<0?5:ai)-(bi<0?5:bi)||a.localeCompare(b);});
+ const toolPackageInstallPorts={saver:fileSaver.current,settleWrites:()=>settleKnowledgeWrites({metadata:true}),refreshSnapshot,readFolders:async()=>await knowledge.getState<string[]>('folders')??[],setNotes,flush:flushStorage};
  const crumbs=memoryBreadcrumbs(memoryScope,activeFolder);
  const folderEntries=memoryFolderEntries(memoryScope,activeFolder,allFolders);
  const scopedNotes=visible.filter(n=>memoryNoteMatchesScope(memoryScope,activeFolder,n.path,memoryQuery));
