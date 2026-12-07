@@ -94,7 +94,7 @@ export async function parseStateBackup(text:string):Promise<StatePayload>{
   // or wrapper with unrecognized state bypass schema-2 validation through the
   // legacy parser, even if its checksum is internally consistent.
   if(!exactObjectKeys(pack,['format','payload','sha256'])||!exactObjectKeys(pack.payload,['createdAt','notes','schema'])||typeof pack.payload.createdAt!=='string')throw Error('Backup verification failed · legacy backup contains unsupported state');
-  const legacy=await parseBackup(text);if(legacy.notes.some((n:any)=>n.originalAsset||n.mediaSource||n.transcription||n.pdfText||n.ocrText))throw Error('Originals require state backup');return legacy;
+  const legacy=await parseBackup(text);if(legacy.notes.some((n:any)=>n.originalAsset||n.mediaSource||n.transcription||n.pdfText||n.ocrText||n.visionText))throw Error('Originals require state backup');return legacy;
  }
  if(!exactObjectKeys(pack,['format','payload','sha256'])||pack.format!=='mobile-local-brainpack'||pack.payload?.schema!==2||!exactObjectKeys(pack.payload,['createdAt','excluded','notes','runs','schema','settings','undefinedPaths'])||pack.sha256!==stateHash(pack.payload)||typeof pack.payload.createdAt!=='string'||!equal(pack.payload.excluded,excluded))throw Error('Backup verification failed · unsupported backup fields');
  // JSON.parse owns this graph; restoring optional values cannot mutate caller data.
@@ -125,7 +125,7 @@ export function planStateRestore(current:StateSnapshot,incoming:StatePayload,mod
  writes.notes=writes.notes.map(guardRestoredNote);
  if(mode==='new-only'){
   const changedNotes=new Set(conflicts.filter(c=>c.store==='notes').map(c=>c.key));
-  if(conflicts.some(c=>c.store==='settings'&&c.key==='ui-v1-dialogue')&&writes.runs.some(entry=>['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(entry.value?.type)))throw Error('New activity depends on a conflicting conversation');
+  if(conflicts.some(c=>c.store==='settings'&&(c.key==='ui-v1-dialogue'||isConversationDialogueKey(c.key)))&&writes.runs.some(entry=>['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(entry.value?.type)))throw Error('New activity depends on a conflicting conversation');
   for(const entry of writes.settings)if(entry.key==='ui-v1-trash'&&entry.value.some((batch:any)=>batch.notes.some((note:any)=>changedNotes.has(note.id))))throw Error('New recovery data depends on conflicting records');
   for(const entry of writes.runs)if(entry.value?.type==='note-correction'&&changedNotes.has(entry.value.noteId))throw Error('New correction depends on conflicting records');
   for(const note of writes.notes.filter(n=>n.ui?.recordType==='execution'))for(const revision of note.revisions){

@@ -27,6 +27,6 @@ export async function recognizeRaster(bytes:Uint8Array,width:number,height:numbe
   await call('load',{options:{corePath:coreURL,lstmOnly:true,logging:false}});await call('loadLanguage',{langs,options:{cacheMethod:'none',gzip:true}});await call('initialize',{langs:language,oem:1,config:{}});await call('setParameters',{params:{tessedit_pageseg_mode:'3'}});const result=await call('recognize',{image:bytes,options:{},output:{text:true,blocks:true}});signal.throwIfAborted();
   if(typeof result.text!=='string'||result.text.length>100000||result.text.includes('\0')||/[\uD800-\uDFFF]/u.test(result.text)||!(Array.isArray(result.blocks)||result.blocks===null&&!result.text.trim()))throw Error('Invalid OCR result');
   return {text:result.text,regions:ocrRegions(result.text,result.blocks??[],width,height),ocr:{processor:ocrManifest.processor,language,modelFiles:ocrModelPins(language),width,height}};
- }finally{if(timer)clearTimeout(timer);signal.removeEventListener('abort',abort);worker?.terminate();urls.forEach(url=>URL.revokeObjectURL(url));await lease.release();}
- }catch(error){await lease.release();throw error;}
+ }finally{if(timer)clearTimeout(timer);signal.removeEventListener('abort',abort);worker?.terminate();urls.forEach(url=>URL.revokeObjectURL(url));}
+ }finally{await lease.release();}
 }
