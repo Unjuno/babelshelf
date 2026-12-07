@@ -1,6 +1,6 @@
 ## Current PWA completion status · 2026-12-07 JST
 
-Latest GitHub `main` is `235a19c3fc806000c64f328cde6054f92bd31060` (PR #359, A385 evidence). Candidate commit `cf4ecd2` is on `codex/pwa-release-main-2026-12-07` / draft PR #360. The exact candidate passed `npm run test:quality` on build `0a378e2103e90f40` (173 assets), including Node, architecture, Chromium/WebKit UI, backup/restore, update/recovery, storage-startup, offline-process and standalone installed-PWA checks. This is PC browser automation, not physical-device acceptance.
+Latest GitHub `main` is `235a19c3fc806000c64f328cde6054f92bd31060` (PR #359, A385 evidence). Product candidate source commit `671b7d2e` is on `codex/pwa-release-main-2026-12-07` / draft PR #360. The exact candidate passed `npm run test:quality` on build `0a378e2103e90f40` (173 assets), including Node, architecture, Chromium/WebKit UI, backup/restore, update/recovery, storage-startup, offline-process and standalone installed-PWA checks. This is PC browser automation, not physical-device acceptance.
 
 2026-12-07 · Pre-rebase candidate build `0bb2dcd1dc4b35cb` added recognition of a terminal number-only answer directive after a complete arithmetic expression, routing `3 + 3. Reply with the number only.` to the local calculator instead of Memory search. Unit tests cover the accepted grammar and reject appended actions/date-like text. The exact prompt passed offline in a real-Q4 profile, with a persisted successful History row and `Calculator · 3 + 3` / answer `6` execution detail. This closes only this exact schedule route.
 
