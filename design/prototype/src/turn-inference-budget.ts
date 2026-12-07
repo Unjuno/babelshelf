@@ -44,7 +44,7 @@ export function createTurnInferenceBudget(options:{maxGenerationTokens:number|nu
     if(!Number.isSafeInteger(remaining)||remaining<1)throw new TurnInferenceBudgetError('tokens');
     const started=now(),remainingMs=maxGenerationMs===null?undefined:maxGenerationMs-generationMs;
     if(remainingMs!==undefined&&remainingMs<=0)throw new TurnInferenceBudgetError('time');
-    active=true;expired=false;const generation=++generationSequence;activeGeneration=generation;let elapsedRecorded=false,tokensRecorded=false,timer:unknown;
+    active=true;expired=false;const generation=++generationSequence;activeGeneration=generation;let elapsedRecorded=false,tokensRecorded=false,timer:unknown,latestRuntimeMetrics:RuntimeGenerationMetrics|undefined;
     try{
      if(remainingMs!==undefined)timer=timers.set(()=>{if(activeGeneration!==generation)return;expired=true;try{
       // Stop may return a promise (e.g. a worker-disposal handshake). A rejected
@@ -52,7 +52,7 @@ export function createTurnInferenceBudget(options:{maxGenerationTokens:number|nu
       // generation still rejects with its authoritative budget error.
       void Promise.resolve((target as TextEngine&{stop?:()=>void|Promise<void>}).stop?.()).catch(()=>{});
      }catch{/* A synchronous stop failure cannot override the timeout. */}},remainingMs);
-     const result=await target.generate(messages,remaining,format,onPreview?preview=>{if(!expired&&(remainingMs===undefined||now()-started<=remainingMs))onPreview(preview);}:undefined,onProgress?progress=>{if(activeGeneration===generation&&!expired&&(remainingMs===undefined||now()-started<=remainingMs))onProgress(progress);}:undefined);
+     const result=await target.generate(messages,remaining,format,onPreview?preview=>{if(!expired&&(remainingMs===undefined||now()-started<=remainingMs))onPreview(preview);}:undefined,progress=>{if(activeGeneration!==generation||expired||remainingMs!==undefined&&now()-started>remainingMs)return;if(progress?.runtimeMetrics)latestRuntimeMetrics={...latestRuntimeMetrics,...progress.runtimeMetrics};onProgress?.(progress);});
      generationMs+=Math.max(0,now()-started);elapsedRecorded=true;
      const used=result.outputTokens??remaining;if(!Number.isSafeInteger(used)||used<0)throw Error('Invalid generated token count');generatedTokens+=used;tokensRecorded=true;
      checkCompleted({...result.metrics,outputTokens:result.outputTokens??result.metrics?.outputTokens});return {...result,outputTokenLimit:remaining};
@@ -61,7 +61,7 @@ export function createTurnInferenceBudget(options:{maxGenerationTokens:number|nu
      // A failed attempt still consumed compute. If token usage was not returned,
      // reserve the requested allowance so a retry cannot evade the cap.
      if(!tokensRecorded)generatedTokens+=remaining;
-     if(expired||maxGenerationMs!==null&&generationMs>maxGenerationMs)throw new TurnInferenceBudgetError('time',error instanceof TurnInferenceBudgetError?error.runtimeMetrics:undefined);
+     if(expired||maxGenerationMs!==null&&generationMs>maxGenerationMs)throw new TurnInferenceBudgetError('time',error instanceof TurnInferenceBudgetError?error.runtimeMetrics:latestRuntimeMetrics);
      throw error;
     }finally{active=false;if(activeGeneration===generation)activeGeneration=0;if(timer!==undefined)timers.clear(timer);}
     };
