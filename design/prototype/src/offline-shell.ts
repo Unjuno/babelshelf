@@ -9,6 +9,7 @@ export async function checkOfflineAppShell(worker:Pick<ServiceWorker,'postMessag
   const finish=(value:'ready'|'missing'|'unknown')=>{if(done)return;done=true;clearTimeout(timer);channel.port1.close();channel.port2.close();resolve(value);};
   const timer=setTimeout(()=>finish('unknown'),Math.max(0,timeoutMs));
   channel.port1.onmessage=event=>finish(event.data?.status==='ready'?'ready':event.data?.status==='missing'?'missing':'unknown');
+  channel.port1.onmessageerror=()=>finish('unknown');
   try{worker.postMessage({type:'check-app-shell'},[channel.port2]);}catch{finish('unknown');}
  });
 }
@@ -27,11 +28,12 @@ export async function repairOfflineAppShell(worker:Pick<ServiceWorker,'postMessa
   const finish=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);channel.port1.close();channel.port2.close();error?reject(error):resolve();};
   const timer=setTimeout(()=>{try{worker.postMessage({type:'cancel-app-shell-repair',operationId});}catch{}finish(Error('App repair timed out · retry'));},Math.max(0,timeoutMs));
   channel.port1.onmessage=event=>finish(event.data?.status==='ready'?undefined:Error(event.data?.status==='offline'?'Select Online to repair app':event.data?.status==='disconnected'?'Connect to repair offline app':'App repair failed · update app or retry'));
+  channel.port1.onmessageerror=()=>finish(Error('App repair failed · update app or retry'));
   try{worker.postMessage({type:'repair-app-shell',operationId,localOnly:!online},[channel.port2]);}catch{finish(Error('App repair unavailable · update app'));}
  });
 }
 export function subscribeOfflineShell(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};}
-function report(next:OfflineShellStatus){status=next;for(const listener of listeners)listener();}
+function report(next:OfflineShellStatus){status=next;for(const listener of [...listeners])try{listener();}catch{}}
 let initialization=0,stopObserving:(()=>void)|null=null;
 // Installed describes worker lifecycle only, never model readiness or durable
 // offline certification. Failed updates do not invalidate an existing worker.
@@ -64,10 +66,11 @@ export async function initializeOfflineShell(container:ServiceWorkerContainer|un
 export async function prepareOfflineAppShell(container:ServiceWorkerContainer|undefined,online:boolean,timeoutMs=120000):Promise<void>{
  if(!container)throw Error('Offline app unavailable');
  if(!online)throw Error('Connect to prepare offline app');
+ const deadline=Date.now()+Math.max(0,timeoutMs),remaining=()=>Math.max(0,deadline-Date.now());
  await initializeOfflineShell(container,true);
- await waitForOfflineShellInstallation(timeoutMs);
+ await waitForOfflineShellInstallation(remaining());
  if(!container.controller)await new Promise<void>((resolve,reject)=>{
-  let done=false;const timer=setTimeout(()=>finish(Error('Offline app is not controlling this page · reopen app')),Math.max(0,timeoutMs));
+  let done=false;const timer=setTimeout(()=>finish(Error('Offline app is not controlling this page · reopen app')),remaining());
   const finish=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);container.removeEventListener('controllerchange',changed);error?reject(error):resolve();};
   const changed=()=>{if(container.controller)finish();};
   container.addEventListener('controllerchange',changed);changed();
@@ -131,11 +134,13 @@ export async function refreshAppVersion(registration:ServiceWorkerRegistration,c
 // on the server. Keep it in opt-in diagnostics so a stale client is visible.
 export async function activeAppBuild(container:Pick<ServiceWorkerContainer,'controller'>,timeoutMs=2000):Promise<string>{
  const worker=container.controller;if(!worker)return 'Unavailable';
+ if(typeof MessageChannel==='undefined')return 'Unknown';
  return new Promise(resolve=>{
   const channel=new MessageChannel();let settled=false;
   const finish=(value:string)=>{if(settled)return;settled=true;clearTimeout(timer);channel.port1.close();channel.port2.close();resolve(value);};
-  const timer=setTimeout(()=>finish('Unknown'),timeoutMs);
+  const timer=setTimeout(()=>finish('Unknown'),Math.max(0,timeoutMs));
   channel.port1.onmessage=event=>finish(typeof event.data?.build==='string'&&/^[a-f0-9]{16}$/.test(event.data.build)?event.data.build:'Unknown');
+  channel.port1.onmessageerror=()=>finish('Unknown');
   try{worker.postMessage('build',[channel.port2]);}catch{finish('Unknown');}
  });
 }
@@ -143,12 +148,13 @@ export async function activeAppBuild(container:Pick<ServiceWorkerContainer,'cont
 // Called only after the canonical Offline preference commits. Acknowledgement
 // distinguishes enforcement by this controller from an old/uncontrolled page.
 export async function enforceOfflineNetwork(worker:Pick<ServiceWorker,'postMessage'>|null|undefined,timeoutMs=5000):Promise<boolean>{
- if(!worker)return false;
+ if(!worker||typeof MessageChannel==='undefined')return false;
  return new Promise(resolve=>{
   const channel=new MessageChannel();let settled=false;
   const finish=(value:boolean)=>{if(settled)return;settled=true;clearTimeout(timer);channel.port1.close();channel.port2.close();resolve(value);};
-  const timer=setTimeout(()=>finish(false),timeoutMs);
+  const timer=setTimeout(()=>finish(false),Math.max(0,timeoutMs));
   channel.port1.onmessage=event=>finish(event.data?.offline===true);
+  channel.port1.onmessageerror=()=>finish(false);
   try{worker.postMessage({type:'network-offline'},[channel.port2]);}catch{finish(false);}
  });
 }
