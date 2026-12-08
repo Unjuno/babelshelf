@@ -1,6 +1,6 @@
 import {cleanReasoningMarkup,dialogueAnswerMessages,groundedAnswer,type GroundedAnswerDependencies} from './grounded-answer.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
-import type {TextRuntime} from './text-inference-contract.ts';
+import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
 import type {RunDiagnostic} from './task-run-contract.ts';
 import type {ReplyStyle} from './reply-style-contract.ts';
 import {observeInference} from './inference-measurements.ts';
@@ -46,8 +46,13 @@ function scheduledProse(text:string,question:string){
  }
  const requestedLabels=new Set(question.match(/\bS\d+\b/gu)??[]);
  if([...(answer.match(/\bS\d+\b/gu)??[])].some(label=>!requestedLabels.has(label)))return {answer:'',reason:'internal-source-label',candidate:raw};
- if(hasInternalImplementationLeak(answer,'',[]))return {answer:'',reason:'internal-implementation-leak',candidate:raw};
+ if(hasInternalImplementationLeak(answer,question,[]))return {answer:'',reason:'internal-implementation-leak',candidate:raw};
  return {answer,reason:'',candidate:raw};
+}
+function scheduledOutputLimited(result:GenerationResult,budget:number){
+ if(['length','max_tokens','max_new_tokens'].includes(result.finishReason??''))return true;
+ if(['stop','eos_token'].includes(result.finishReason??''))return false;
+ return result.outputTokens!==undefined&&result.outputTokens>=(result.outputTokenLimit??budget);
 }
 async function scheduledConversation(engine:TextRuntime,input:{question:string;model:string;signal:AbortSignal;replyStyle:ReplyStyle;userGuidance:string}){
  const {question,model,signal,replyStyle,userGuidance}=input,check=()=>{if(signal.aborted)throw Error('Stopped');},manifest=engine.manifest,modelInfo={id:model,revision:manifest.models.find(item=>item.id===model)?.revision,runtime:manifest.runtime.revision};
@@ -60,7 +65,7 @@ async function scheduledConversation(engine:TextRuntime,input:{question:string;m
    check();const messages=makeMessages(attempt>0),count=await measured.count(messages,'prose');check();
    if(!Number.isSafeInteger(count.prompt_tokens)||count.prompt_tokens<0)throw Error('Invalid token count');
    const budget=Math.min(manifest.maxOutputTokens??256,manifest.contextTokens-count.prompt_tokens);if(budget<1)throw Error('Response exceeded model context limit');
-   const result=await measured.generate(messages,budget,'prose');check();if(result.stopped)throw Error('Stopped');candidate=result.text.slice(0,4000);
+   const result=await measured.generate(messages,budget,'prose');check();if(result.stopped)throw Error('Stopped');candidate=result.text.slice(0,4000);if(scheduledOutputLimited(result,budget))throw Error('Response exceeded model output limit');
    const parsed=scheduledProse(result.text,question);
     if(parsed.answer&&!isSchedulePromptEcho(parsed.answer,question))return {answer:parsed.answer,sources:[],model:modelInfo,inference};
    const reason=parsed.reason||'prompt-echo';
