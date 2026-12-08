@@ -72,14 +72,16 @@ export function validateDialogue(value:unknown):Dialogue{
  if(s?.schema!==1||(!Number.isSafeInteger(s.revision)||s.revision<0)||!Array.isArray(s.turns)||s.turns.some(t=>typeof t.id!=='string'||typeof t.user!=='string'||t.answer!==undefined&&typeof t.answer!=='string'||t.status!==undefined&&typeof t.status!=='string')||new Set(s.turns.map(t=>t.id)).size!==s.turns.length)throw Error('Conversation data invalid');
  if(s.compaction&&(!Number.isInteger(s.compaction.through)||s.compaction.through<0||s.compaction.through>s.turns.length||typeof s.compaction.summary!=='string'))throw Error('Conversation summary invalid');for(const turn of s.turns){if(turn.activity!==undefined)validateActivity(turn.activity);if(turn.files!==undefined)validateFileResults(turn.files);if(turn.sourceMetadataGuards!==undefined&&(!Array.isArray(turn.sourceMetadataGuards)||!turn.sourceMetadataGuards.every(isSourceMetadataGuard)))throw Error('Conversation source metadata invalid');}if(s.currentResult!==undefined&&(!s.currentResult||Object.keys(s.currentResult).some(k=>k!=='turnId')||typeof s.currentResult.turnId!=='string'||!s.turns.some(t=>t.id===s.currentResult!.turnId&&t.answer?.trim())))throw Error('Conversation current result invalid');if(s.currentFile!==undefined)validateWorkingFile(s.currentFile);return s;
 }
+const graphemeSegmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 export function focusExcerpt(text:string,question:string,limit:number){
+ const safeLimit=Math.max(2,limit);
  let normalized='';const originalOffsets:number[]=[];
- for(const part of new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(text)){const value=part.segment.normalize('NFKC').toLocaleLowerCase();normalized+=value;for(let i=0;i<value.length;i++)originalOffsets.push(part.index);}
+ for(const part of graphemeSegmenter.segment(text)){const value=part.segment.normalize('NFKC').toLocaleLowerCase();normalized+=value;for(let i=0;i<value.length;i++)originalOffsets.push(part.index);}
  const q=question.normalize('NFKC').toLocaleLowerCase().slice(0,2000);let focus=-1;
  const words=(q.match(/[\p{L}\p{N}_-]{3,}/gu)??[]).sort((a,b)=>b.length-a.length);
  for(const word of words){const i=normalized.indexOf(word);if(i>=0){focus=i;break;}}
  if(focus<0)for(let size=Math.min(16,q.length);size>=2&&focus<0;size--)for(let i=0;i+size<=q.length;i++){const part=q.slice(i,i+size);if(part.trim().length<2)continue;const at=normalized.indexOf(part);if(at>=0){focus=at;break;}}
- focus=focus<0?-1:originalOffsets[focus];let start=Math.max(0,focus-Math.min(64,Math.floor(limit/3))),end=Math.min(text.length,start+limit);
+ focus=focus<0?-1:originalOffsets[focus];let start=Math.max(0,focus-Math.min(64,Math.floor(safeLimit/3))),end=Math.min(text.length,start+safeLimit);
  if(start>0&&/[\uDC00-\uDFFF]/.test(text[start]))start--;if(end<text.length&&/[\uD800-\uDBFF]/.test(text[end-1]))end--;
  return {quote:text.slice(start,end),start,end};
 }
@@ -265,7 +267,7 @@ export async function compactDialogue(state:Dialogue,engine:TextEngine,question:
    while(offset<characters.length){
     const input=(end:number)=>compactionMessages(summary,{part:characters.slice(offset,end).join(''),continued:offset>0});
     let low=offset+1,high=characters.length,end=offset;
-    while(low<=high){const mid=Math.floor((low+high)/2);if((await engine.count(input(mid),'prose')).prompt_tokens+reservedOutput<=engine.manifest.contextTokens){end=mid;low=mid+1;}else high=mid-1;}
+    while(low<=high){const mid=Math.floor((low+high)/2);const c=(await engine.count(input(mid),'prose')).prompt_tokens;if(!Number.isSafeInteger(c)||c<0)throw Error('Invalid token count');if(c+reservedOutput<=engine.manifest.contextTokens){end=mid;low=mid+1;}else high=mid-1;}
     if(end===offset)throw Error('Compaction exceeds context limit · original retained');summary=await generateSummary(input(end));offset=end;
    }
    working={...working,revision:working.revision+1,compaction:{through:from+1,summary}};continue;
