@@ -16,12 +16,9 @@ export function reviseNote(note,patch,expected){
  if(patch.aliases)n.aliases=[...patch.aliases];return n;
 }
 export function withdrawNote(note,expected){const n=reviseNote(note,{},expected);n.state='withdrawn';n.withdrawnAt=new Date().toISOString();return n;}
-const graphemeSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
-function countWord(list,word){let n=0;for(let i=0;i<list.length;i++)if(list[i]===word)n++;return n;}
-function countSubstring(text,sub){if(!sub)return 0;let n=0,pos=0;while((pos=text.indexOf(sub,pos))>=0){n++;pos+=sub.length;}return n;}
 export function chunks(body,max=700){
  if(!Number.isSafeInteger(max)||max<1)throw Error('Invalid chunk size');
- const out=[],segmenter=graphemeSegmenter;let start=0;for(const part of body.split(/(\n\s*\n)/)){
+ const out=[],segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;let start=0;for(const part of body.split(/(\n\s*\n)/)){
   if(part.trim()){const graphemes=segmenter?[...segmenter.segment(part)].map(({index,segment})=>({start:index,end:index+segment.length})):null;let g=0;for(let i=0;i<part.length;){
    let end=Math.min(part.length,i+max);
    // Keep each citation boundary between visible graphemes where the runtime
@@ -151,17 +148,17 @@ export function searchStoredNotesPage(notes,query,{offset=0,limit=12}={}){
 // corpus statistics and the requested top results.
 function searchLowMemoryNotes(notes,query,limit,stored,maxResults=20,uniqueOnly=false){
  const q=norm(query);if(!q)return [];
- const terms=searchTerms(q),lexical=new Set(words(q)),required=[...lexical].filter(t=>/[\p{Nd}_-]/u.test(t)),scriptTerms=terms.filter(t=>!lexical.has(t)&&Array.from(t).length>=2),map=new Map(notes.map(n=>[n.id,n])),df=new Map(terms.map(term=>[term,0])),memo=new Map();
+ const terms=searchTerms(q),uniqueTerms=[...new Set(terms)],lexical=new Set(words(q)),required=[...lexical].filter(t=>/[\p{Nd}_-]/u.test(t)),scriptTerms=terms.filter(t=>!lexical.has(t)&&Array.from(t).length>=2),map=new Map(notes.map(n=>[n.id,n])),df=new Map(uniqueTerms.map(term=>[term,0])),memo=new Map();
  let docCount=0,tokenCount=0;
  const visit=(n,fn)=>{
-  if(stored?n.state!=='active':!eligible(n,map,memo))return;
+  if(n.state!=='active'||!stored&&!eligible(n,map,memo))return;
   const v=latest(n),filename=notePath(n).split('/').at(-1).replace(/\.md$/i,''),head=norm(v.title+' '+filename+' '+n.aliases.join(' ')),headTerms=searchTerms(head),headWords=[...words(head),...words(head.replace(/[-_]/g,' '))],headChars=Array.from(head);
   for(const c of searchChunks(v.body,700,stored&&q.includes('/')?q:'')){
    const text=norm(c.quote),tokens=searchTerms(text),textWords=words(text),present=new Set([...tokens,...headTerms,...headWords,...Array.from(text),...headChars]);
    fn({n,v,c,text,head,tokens,textWords,headWords,present});
   }
  };
- for(const n of notes)visit(n,d=>{docCount++;tokenCount+=d.tokens.length;for(const term of terms)if(d.present.has(term))df.set(term,df.get(term)+1);});
+ for(const n of notes)visit(n,d=>{docCount++;tokenCount+=d.tokens.length;for(const term of uniqueTerms)if(d.present.has(term))df.set(term,df.get(term)+1);});
  if(!docCount)return [];
  const avg=tokenCount/docCount,cap=Math.max(1,Math.min(maxResults,limit)),ranked=[],bestByNote=stored?new Map():null,extras=stored?[]:null;
  const compare=(a,b)=>b.score-a.score||a.noteId.localeCompare(b.noteId)||a.start-b.start,before=(a,b)=>compare(a,b)<0;
@@ -173,8 +170,8 @@ function searchLowMemoryNotes(notes,query,limit,stored,maxResults=20,uniqueOnly=
   // that also contains non-Latin text. Keep standalone numeric searches.
   if(scriptTerms.length&&lexical.size&&!scriptTerms.some(t=>d.text.includes(t)||d.head.includes(t))&&![...lexical].some(t=>(Array.from(t).length>2||/[_-]/u.test(t))&&(d.textWords.includes(t)||d.headWords.includes(t))))return;
   let score=0;
-  for(const t of terms){const count=lexical.has(t)?countWord(d.textWords,t):countSubstring(d.text,t),frequency=df.get(t)??0,idf=Math.log(1+(docCount-frequency+.5)/(frequency+.5));if(count)score+=idf*count*2.2/(count+1.2*(.25+.75*d.tokens.length/Math.max(1,avg)));if(lexical.has(t)?d.headWords.includes(t):d.head.includes(t))score+=idf*2;}
-  if(!score)return;
+  for(const t of terms){const count=lexical.has(t)?d.textWords.filter(w=>w===t).length:d.text.split(t).length-1,frequency=df.get(t)??0,idf=Math.log(1+(docCount-frequency+.5)/(frequency+.5));if(count)score+=idf*count*2.2/(count+1.2*(.25+.75*d.tokens.length/Math.max(1,avg)));if(lexical.has(t)?d.headWords.includes(t):d.head.includes(t))score+=idf*2;}
+  if(score<=0)return;
   if(d.text.includes(q))score+=20;if(d.head.includes(q))score+=30;
   const hit={noteId:d.n.id,revision:d.v.version,title:d.v.title,...d.c,score};
   if(!stored){insertTop(ranked,hit);return;}
@@ -191,7 +188,7 @@ function searchIndexedNotes(notes,query,limit,stored){
   // Short Latin or numeric fragments alone are weak evidence for a query
   // that also contains non-Latin text. Keep standalone numeric searches.
   if(scriptTerms.length&&lexical.size&&!scriptTerms.some(t=>d.text.includes(t)||d.head.includes(t))&&![...lexical].some(t=>(Array.from(t).length>2||/[_-]/u.test(t))&&(d.textWords.includes(t)||d.headWords.includes(t))))return null;
-  let score=0;for(const t of terms){const count=lexical.has(t)?countWord(d.textWords,t):countSubstring(d.text,t),df=postings.get(t)?.size??0;const idf=Math.log(1+(docs.length-df+.5)/(df+.5));if(count)score+=idf*count*2.2/(count+1.2*(.25+.75*d.tokens.length/Math.max(1,avg)));if(lexical.has(t)?d.headWords.includes(t):d.head.includes(t))score+=idf*2;}
+  let score=0;for(const t of terms){const count=lexical.has(t)?d.textWords.filter(w=>w===t).length:d.text.split(t).length-1,df=postings.get(t)?.size??0;const idf=Math.log(1+(docs.length-df+.5)/(df+.5));if(count)score+=idf*count*2.2/(count+1.2*(.25+.75*d.tokens.length/Math.max(1,avg)));if(lexical.has(t)?d.headWords.includes(t):d.head.includes(t))score+=idf*2;}
   if(!score)return null;
   if(d.text.includes(q))score+=20;if(d.head.includes(q))score+=30;
   return {noteId:d.n.id,revision:d.v.version,title:d.v.title,...d.c,score};
