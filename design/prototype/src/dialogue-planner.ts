@@ -107,14 +107,22 @@ function plannerReplySources(agent:AgentPlannerContext|undefined,inputs:boolean,
   return label?[{...ref,label}]:[];
  });
 }
-function plannerReplyWebSources(agent:AgentPlannerContext|undefined,inputs:boolean,native:boolean,memorySources:readonly LabelledSource[]):LabelledWebSource[]{
- if(!native||inputs||!agent||memorySources.length>=64)return [];
+function plannerReplyWebSources(agent:AgentPlannerContext|undefined,inputs:boolean,native:boolean,memorySources:readonly LabelledSource[],webCatalog?:readonly LabelledWebSource[]):LabelledWebSource[]{
+ if(!native||inputs||!agent)return [];
+ const used=new Set<string>(memorySources.map(source=>source.label));
+ const nextLabel=()=>{
+  for(let n=1;n<=64;n++){const candidate='S'+n;if(!used.has(candidate)){used.add(candidate);return candidate;}}
+  return null;
+ };
  const out:LabelledWebSource[]=[];
  for(let index=0;index<agent.history.length;index++){
   const item=agent.history[index];if(item.tool!=='web.search'||item.error||item.resultOmitted||item.result===undefined)continue;
   for(const snapshot of agent.observedWebSources?.get(index)??[]){
-   if(memorySources.length+out.length>=64)return out;
-   try{out.push({label:'S'+(memorySources.length+out.length+1),citation:createWebCitation(snapshot,{start:0,end:snapshot.text.length})});}catch{/* Invalid or empty page text is not citable. */}
+   const previous=webCatalog?.find(entry=>entry.citation.snapshotId===snapshot.id)?.label;
+   if(webCatalog&&!previous)continue;
+   const label=previous&&!used.has(previous)?(used.add(previous),previous):(!webCatalog?nextLabel():null);
+   if(!label)return out;
+   try{out.push({label,citation:createWebCitation(snapshot,{start:0,end:snapshot.text.length})});}catch{/* Invalid or empty page text is not citable. */}
   }
  }
  return out;
@@ -193,10 +201,10 @@ function nativePlannerInstructions(scope:PlannerScope,agent:AgentPlannerContext|
  if(scope.current||scope.historyCount>0)instructions.push('Use offered current/history selectors only for requests about existing dialogue. History indices are zero-based and need the original speaker (user or assistant). A follow-up about saved facts still needs original evidence.');
  return instructions;
 }
-export function planDialogueMessages(question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[]=[],agent?:AgentPlannerContext,nativeToolProtocol=false,sourceCatalog?:readonly LabelledSource[]){
+export function planDialogueMessages(question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[]=[],agent?:AgentPlannerContext,nativeToolProtocol=false,sourceCatalog?:readonly LabelledSource[],webCatalog?:readonly LabelledWebSource[]){
  context=planningContextForRequest(context,attachments.length>0,question);const {scope,toolBudgetExhausted,visibleTools}=agentPlannerScope(question,context,attachments,agent);
  const replySources=plannerReplySources(agent,scope.inputs,nativeToolProtocol,sourceCatalog);
- const replyWebSources=plannerReplyWebSources(agent,scope.inputs,nativeToolProtocol,replySources);
+ const replyWebSources=plannerReplyWebSources(agent,scope.inputs,nativeToolProtocol,replySources,webCatalog);
  const instructions=nativeToolProtocol?nativePlannerInstructions(scope,agent):[plannerRoutingInstruction(scope)];
  if(scope.toolIds?.includes('memory.sources'))instructions.push('To verify a saved note against its sources, find the note, use memory.sources for its source links, then read the originals. Repeating dialogue or a saved answer does not verify its sources.');
  const stepInstructions:string[]=[];
@@ -394,7 +402,7 @@ export function contextIndependentConversation(question:string,attachments:{name
  }
  return request?{request,context:keepDialogueContext?structuredClone(context):{summary:'',recent:[],refs:[],turnCount:0} as DialogueContext}:null;
 }
-function plannerInput(question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[],agent?:AgentPlannerContext,nativeToolProtocol=false,sourceCatalog?:readonly LabelledSource[]){
+function plannerInput(question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[],agent?:AgentPlannerContext,nativeToolProtocol=false,sourceCatalog?:readonly LabelledSource[],webCatalog?:readonly LabelledWebSource[]){
  const {scope,toolBudgetExhausted,visibleTools}=agentPlannerScope(question,context,attachments,agent);
  if(!nativeToolProtocol){const schemas=Object.fromEntries(visibleTools.filter(tool=>scope.toolIds?.includes(tool.id)&&tool.inputSchema).map(tool=>[tool.id,plannerInputSchema(tool.inputSchema!) as PlannerToolSchema]));if(Object.keys(schemas).length)scope.toolSchemas=schemas;}
  const format={type:'dialogue-plan' as const,scope};
@@ -409,10 +417,10 @@ function plannerInput(question:string,context:DialogueContext,attachments:{name:
  }
  if(!nativeToolProtocol)return {operationalEvidence,messages:planDialogueMessages(question,context,attachments,agent),format,scope,replySources:[] as LabelledSource[],replyWebSources:[] as LabelledWebSource[]};
  const replySources=plannerReplySources(agent,scope.inputs,true,sourceCatalog);
- const replyWebSources=plannerReplyWebSources(agent,scope.inputs,true,replySources);
+ const replyWebSources=plannerReplyWebSources(agent,scope.inputs,true,replySources,webCatalog);
  const nativeToolIds=toolBudgetExhausted?[]:scope.toolIds;
  const tools=[...(agent?.allowedTools.filter(tool=>nativeToolIds?.includes(tool.id)).map(tool=>({type:'function' as const,function:{name:tool.id,description:(tool.usage||`Use ${tool.id}.`).slice(0,1000),parameters:tool.inputSchema?plannerInputSchema(tool.inputSchema):{type:'object',properties:{},additionalProperties:false}}}))??[]),...nativeFinalPlanTools(scope,[...replySources,...replyWebSources].map(source=>source.label),!!agent?.history.length)];
- return {operationalEvidence,messages:planDialogueMessages(question,context,attachments,agent,true,replySources),format:{type:'native-tool-plan' as const,tools},scope,replySources,replyWebSources};
+ return {operationalEvidence,messages:planDialogueMessages(question,context,attachments,agent,true,replySources,replyWebSources),format:{type:'native-tool-plan' as const,tools},scope,replySources,replyWebSources};
 }
 export async function plannerContextFits(engine:TextEngine,question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[]=[],agent?:AgentPlannerContext){
  const {messages,format}=plannerInput(question,context,attachments,agent,engine.plannerProtocol==='native-tool-calls'),count=await engine.count(messages,format);
@@ -442,7 +450,7 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
  engine=engine.pin?.()??engine;
  const input=plannerInput(question,context,attachments,agent,engine.plannerProtocol==='native-tool-calls'),{scope}=input;let {messages,format,replySources,replyWebSources,operationalEvidence}=input;
  let promptTokens=0,countMs=0;
- const countPrompt=async(current:typeof messages)=>{const start=performance.now();try{const result=await engine.count(current,format);promptTokens=result.prompt_tokens;return result;}catch(error){if(error instanceof Error&&error.message==='Stopped')throw error;throw new ModelRuntimeError(error);}finally{countMs+=performance.now()-start;}};
+ const countPrompt=async(current:typeof messages)=>{const start=performance.now();try{const result=await engine.count(current,format);promptTokens=result.prompt_tokens;return result;}catch(error){if(error instanceof Error&&error.message==='Stopped')throw error;agent?.onInference?.({measuredModelCalls:0,promptTokens,maxOutputTokens:0,countMs:countMs+(performance.now()-start),generationWallMs:0});throw new ModelRuntimeError(error);}finally{countMs+=performance.now()-start;}};
  // Native generation includes hidden reasoning, tool syntax and the visible
  // reply. A concise answer preference must not truncate that whole operation.
  // The selected model/context remain the hard capacity bounds.
@@ -462,7 +470,7 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
    const {result:_result,...entry}=history[index];
    const discovery=compactDiscoveryResult(history[index],agent.allowedTools);
    history[index]={...entry,...(discovery?{result:discovery}:{}),resultOmitted:'omitted from this planner prompt to fit the selected model context'};
-   ({messages,format,replySources,replyWebSources,operationalEvidence}=plannerInput(question,context,attachments,{...agent,history},engine.plannerProtocol==='native-tool-calls',input.replySources));
+   ({messages,format,replySources,replyWebSources,operationalEvidence}=plannerInput(question,context,attachments,{...agent,history},engine.plannerProtocol==='native-tool-calls',input.replySources,input.replyWebSources));
    await countPrompt(messages);maxOutputTokens=outputBudget();
    if(maxOutputTokens){fits=true;break;}
   }

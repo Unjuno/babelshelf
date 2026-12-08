@@ -18,7 +18,7 @@ import type {SourceRef} from './source-reference-contract.ts';
 import {groundingQuery,audioOnlySuffix} from './current-input-scope.ts';
 import type {GenerationFormat,GenerationResult} from './text-inference-contract.ts';
 import type {AgentCalculation} from './agent-evidence.ts';
-import {checkedCalculation,agentCustomResultsFromCalls,agentToolInfoFromCalls,bindEvidenceLabels,bindSourceLabelAnswer,bindRetriedSourceLabels,hasInternalImplementationLeak,InternalImplementationLeakError,InternalSourceLabelLeakError,sourceComparisonInstruction,type SourceLabelAnswer} from './agent-evidence.ts';
+import {checkedCalculation,agentCustomResultsFromCalls,agentToolInfoFromCalls,bindEvidenceLabels,bindMixedSourceLabelAnswer,bindSourceLabelAnswer,bindRetriedSourceLabels,hasInternalImplementationLeak,InternalImplementationLeakError,InternalSourceLabelLeakError,sourceComparisonInstruction,type LabelledWebSource,type SourceLabelAnswer} from './agent-evidence.ts';
 import {validateWebCitation,type WebCitation,type WebSnapshot} from './web-evidence.ts';
 import {validateClockReading,type ClockReading} from './tools/time.now/tool.ts';
 import {AGENT_DISCOVERY_TOOL_IDS,MAX_CONTEXT_SOURCE_REFS,MAX_PLANNER_AGENT_TOOLS} from './agent-limits.ts';
@@ -211,16 +211,23 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
    check();return {...parsed,model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision}};
   }
   if(!toolEvidence?.used||!toolEvidence.refs.length&&!operationalEvidence&&request.reply.status!=='insufficient_evidence'||inputReadings.length)throw Error('Conflicting terminal reply scope');
-  const labelled=hits.map((ref,index)=>({...ref,label:'S'+(index+1)}));
-  const labels=request.reply.sources.map(ref=>ref&&labelled.find(item=>item.noteId===ref.noteId&&item.revision===ref.revision&&item.start===ref.start&&item.end===ref.end&&item.quote===ref.quote)?.label);
-  const parsed=bindSourceLabelAnswer({answer:request.reply.answer,sources:labels,...(request.reply.status?{status:request.reply.status}:{})},labelled,{userText:question});
+  const eligibleHits=hits.filter(ref=>ref.groundingEligible!==false);
+  const labelled=eligibleHits.map((ref,index)=>({...ref,label:'S'+(index+1)}));
+  const webCitations=(request.reply.webSources??[]) as WebCitation[];
+  const webEvidence:LabelledWebSource[]=webCitations.map((citation,index)=>({label:'S'+(labelled.length+index+1),citation}));
+  const labels=[
+   ...request.reply.sources.map(ref=>ref&&labelled.find(item=>item.noteId===ref.noteId&&item.revision===ref.revision&&item.start===ref.start&&item.end===ref.end&&item.quote===ref.quote)?.label),
+   ...webEvidence.map(item=>item.label)
+  ];
+  const parsed=bindMixedSourceLabelAnswer({answer:request.reply.answer,sources:labels,...(request.reply.status?{status:request.reply.status}:{})},labelled,webEvidence,toolEvidence?.webSnapshots??[],{userText:question});
   checkRepeatedOutput(parsed.answer);
   if(parsed.status!=='insufficient_evidence'){
-   try{checkAnswerConsistency(question,parsed.answer,parsed.sources,hits);}
+   const webAsRefs=(parsed.webSources??[]).map(c=>({noteId:c.snapshotId,revision:1,start:c.start,end:c.end,quote:c.quote,title:c.title}));
+   try{checkAnswerConsistency(question,parsed.answer,[...parsed.sources,...webAsRefs],[...hits,...webAsRefs]);}
    catch(error){
     if(!(error instanceof ConflictingSourceValuesError))throw error;
     const fresh=await store.all();check();if(workingFile)workingFileNote(fresh,workingFile);if(!validateGroundingRefs(fresh,hits).ok)throw Error('Source changed · retry');
-    const checkedSources=bindEvidenceLabels(labelled.map(ref=>ref.label),labelled),conflictSources=bindEvidenceLabels(error.sourceIndices.map(index=>labelled[index].label),labelled);
+    const checkedSources=bindEvidenceLabels(labelled.map(ref=>ref.label),labelled),conflictSources=bindEvidenceLabels(error.sourceIndices.flatMap(index=>labelled[index]?[labelled[index].label]:[]),labelled);
     return {answer:'',sources:[],status:'insufficient_evidence' as const,checkedSources,conflictSources,model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision}};
    }
    if(requestsOneSentence(question)&&hasMultipleSentences(parsed.answer))throw Error('One sentence requested · try again');
@@ -230,7 +237,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   if(workingFile)workingFileNote(fresh,workingFile);
   if(!validateGroundingRefs(fresh,hits).ok)throw Error('Source changed · retry');
   const conflictSources=parsed.status==='insufficient_evidence'?conflictingEvidence(question,hits):undefined;
-  return {...parsed,...(request.reply.webSources?.length?{webSources:request.reply.webSources as WebCitation[]} :{}),...(parsed.status==='insufficient_evidence'?{checkedSources:bindEvidenceLabels(labelled.map(ref=>ref.label),labelled)}:{}),...(conflictSources?.length?{conflictSources}:{}),model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision}};
+  return {...parsed,...(parsed.status!=='insufficient_evidence'&&parsed.webSources?.length?{webSources:parsed.webSources}:{}),...(parsed.status==='insufficient_evidence'?{checkedSources:bindEvidenceLabels(labelled.map(ref=>ref.label),labelled)}:{}),...(conflictSources?.length?{conflictSources}:{}),model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision}};
  }
  if(mode==='answer'&&!workingFile&&!inputReadings.length&&hits.length===1){
   const exact=exactMinutesBefore(question,hits[0].quote);
@@ -365,8 +372,9 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
  let summaryLabelBinding=false;
  const recoverableSourceShape=(error:unknown)=>error instanceof InternalSourceLabelLeakError||error instanceof InternalImplementationLeakError||error instanceof Error&&['Invalid answer or sources','Citation mismatch'].includes(error.message);
  const oneSourceRevision=evidence.length>0&&evidence.every(ref=>ref.noteId===evidence[0].noteId&&ref.revision===evidence[0].revision);
- const singleSourceRecovery=mode==='answer'&&!inputReadings.length&&oneSourceRevision;
- const singleInputRecovery=mode==='answer'&&inputReadings.length===1&&oneSourceRevision;
+ const noOperationalArtifacts=!calculations.length&&!clockReadings.length&&!customResults.length&&!toolInfo.length;
+ const singleSourceRecovery=mode==='answer'&&!inputReadings.length&&oneSourceRevision&&noOperationalArtifacts;
+ const singleInputRecovery=mode==='answer'&&inputReadings.length===1&&oneSourceRevision&&noOperationalArtifacts;
  const recoverableShape=(error:unknown)=>error instanceof Error&&['Invalid answer','Invalid answer or sources'].includes(error.message);
  const canRecover=(error:unknown)=>singleSourceRecovery&&recoverableSourceShape(error)||singleInputRecovery&&recoverableShape(error);
  let recovery:'verbatim-source'|'citation-retry'|undefined;
@@ -392,7 +400,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   let value:unknown;try{value=JSON.parse(safe.text);}catch{throw Error('Invalid model JSON · retry');}
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid model JSON · retry');
   const row=value as Record<string,unknown>;
-  if(row.status==='insufficient_evidence'&&typeof row.answer==='string'&&row.answer.trim()&&Object.keys(row).every(key=>key==='status'||key==='answer'))return {answer:row.answer.trim(),sources:[],status:'insufficient_evidence' as const};
+  if(row.status==='insufficient_evidence'&&typeof row.answer==='string'&&row.answer.trim()&&Object.keys(row).every(key=>key==='status'||key==='answer'))return validateUserFacingAnswer({answer:row.answer.trim(),sources:[],status:'insufficient_evidence' as const});
   if(typeof row.answer!=='string'||!row.answer.trim()||Object.keys(row).some(key=>key!=='answer'))throw Error('Invalid model JSON · retry');
   const answer=row.answer.trim(),source=evidence.find(ref=>ref.quote.includes(answer));if(!source)throw Error('Answer needs a verified quote · retry');
   recovery='verbatim-source';
