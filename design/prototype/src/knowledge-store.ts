@@ -15,7 +15,7 @@ import {visionTextNote,type VisionText} from './vision-text.ts';
 import {processingKey,processingUpdate,validateProcessing,type ProcessingRecord} from './processing-history.ts';
 import type {ActivityRecord,TurnActivityPageResult} from './activity-contract.ts';
 import {updateActivity,validateActivity} from './harness-activity.ts';
-import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
+import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,turnActivityPagePrefix,turnActivityIndexPrefix,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
 import {pdfTextNote,type PdfText} from './pdf-text.ts';
 import type {RecoveryAction,RecoveryBatch,MemoryRecoveryResult,PurgeMemoryOptions,PurgeMemoryResult} from './memory-trash-contract.ts';
 import {prepareInputSubmission,planInputSubmission,type ExpectedInputSettingsRevisions} from './input-commit-plan.ts';
@@ -169,7 +169,7 @@ export class KnowledgeStore {
    }catch(error){fail(error);}});
   });
  }
- async corrections(noteId?:string):Promise<CorrectionReceipt[]>{return this.transaction(['runs'],'readonly',(tx,done)=>{const q=tx.objectStore('runs').getAll();q.onsuccess=()=>done(q.result.filter(r=>r?.type==='note-correction'&&r.schema===1&&(!noteId||r.noteId===noteId)).sort((a,b)=>b.appliedAt.localeCompare(a.appliedAt)));});}
+ async corrections(noteId?:string):Promise<CorrectionReceipt[]>{return this.transaction(['runs'],'readonly',(tx,done)=>{const q=tx.objectStore('runs').getAll(IDBKeyRange.bound('ui-v1-correction-','ui-v1-correction-\uffff'));q.onsuccess=()=>done(q.result.filter(r=>r?.type==='note-correction'&&r.schema===1&&(!noteId||r.noteId===noteId)).sort((a,b)=>b.appliedAt.localeCompare(a.appliedAt)));});}
  async settingsRecoveryHistory(noteId:string){
   const tx=await this.startTransaction(['notes','runs'],'readonly');return new Promise<{id:string;appliedAt:string;source:any}[]>((resolve,reject)=>{
    const notes=tx.objectStore('notes').getAll(),q=tx.objectStore('runs').getAll(IDBKeyRange.bound('ui-v1-settings-restore-','ui-v1-settings-restore-\uffff'));
@@ -390,19 +390,34 @@ export class KnowledgeStore {
  async deleteConversation(id:string,replacementId:string|undefined,expected:ConversationSessions,before:Dialogue,now:string):Promise<{sessions:ConversationSessions;dialogue:Dialogue}>{
   expected=structuredClone(expected);before=structuredClone(before);validateConversationSessions(expected);validateDialogue(before);
   return this.transaction<{sessions:ConversationSessions;dialogue:Dialogue}>(['settings','runs'],'readwrite',(tx,done,fail)=>{
-   const settings=tx.objectStore('settings'),runs=tx.objectStore('runs'),index=settings.get(CONVERSATION_SESSIONS_KEY),current=settings.get('ui-v1-dialogue'),target=settings.get(conversationDialogueKey(id)),runKeys=runs.getAllKeys(),runValues=runs.getAll();let pending=5;
+   const settings=tx.objectStore('settings'),runs=tx.objectStore('runs'),index=settings.get(CONVERSATION_SESSIONS_KEY),current=settings.get('ui-v1-dialogue'),target=settings.get(conversationDialogueKey(id)),runKeys=runs.getAllKeys();let pending=4;
    const commit=()=>{if(--pending)return;try{
     if(!equal(index.result,expected)||!equal(current.result,before))throw Error('Conversation changed in another tab · reopen to continue');
     const removedDialogue=id===expected.activeId?before:target.result?validateDialogue(target.result):emptyDialogue(),turnIds=new Set(removedDialogue.turns.map(turn=>turn.id));
-    const discardActivity=()=>{for(let i=0;i<runKeys.result.length;i++){const value=runValues.result[i];if(turnIds.has(value?.turnId)&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type))runs.delete(runKeys.result[i]);}};
+    const discardActivity=(after:()=>void)=>{
+     for(const turnId of turnIds){
+      runs.delete(turnActivityMetaKey(turnId));
+      const pagePrefix=turnActivityPagePrefix(turnId),itemPrefix=turnActivityIndexPrefix(turnId);
+      runs.delete(IDBKeyRange.bound(pagePrefix,pagePrefix+'\uffff'));
+      runs.delete(IDBKeyRange.bound(itemPrefix,itemPrefix+'\uffff'));
+     }
+     const legacyKeys=(runKeys.result as IDBValidKey[]).filter(k=>typeof k==='string'&&!k.startsWith('ui-v1-'));
+     if(!legacyKeys.length||!turnIds.size){after();return;}
+     let remaining=legacyKeys.length;
+     for(const key of legacyKeys){
+      const req=runs.get(key);
+      req.onsuccess=()=>{const value=req.result;if(turnIds.has(value?.turnId)&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type))runs.delete(key);if(!--remaining)after();};
+      req.onerror=()=>fail(Error('Conversation state unavailable'));
+     }
+    };
     if(id===expected.activeId){if(expected.sessions.length===1)throw Error('Create another conversation before deleting the last conversation');if(!replacementId)throw Error('Choose another conversation first');const replacement=settings.get(conversationDialogueKey(replacementId));replacement.onsuccess=()=>{try{
       const targetDialogue=replacement.result?validateDialogue(replacement.result):emptyDialogue(),sessions=deleteConversationSession(expected,id,replacementId,now);validateConversationSessions(sessions);
-      discardActivity();settings.delete(conversationDialogueKey(replacementId));settings.put(targetDialogue,'ui-v1-dialogue');settings.put(sessions,CONVERSATION_SESSIONS_KEY);done({sessions,dialogue:targetDialogue});
+      discardActivity(()=>{settings.delete(conversationDialogueKey(replacementId));settings.put(targetDialogue,'ui-v1-dialogue');settings.put(sessions,CONVERSATION_SESSIONS_KEY);done({sessions,dialogue:targetDialogue});});
      }catch(error){fail(error);}};replacement.onerror=()=>fail(Error('Replacement conversation unavailable'));}
-    else{const next=deleteConversationSession(expected,id,undefined,now);discardActivity();settings.delete(conversationDialogueKey(id));settings.put(next,CONVERSATION_SESSIONS_KEY);done({sessions:next,dialogue:before});}
+    else{const next=deleteConversationSession(expected,id,undefined,now);discardActivity(()=>{settings.delete(conversationDialogueKey(id));settings.put(next,CONVERSATION_SESSIONS_KEY);done({sessions:next,dialogue:before});});}
    }catch(error){fail(error);}};
-   index.onsuccess=current.onsuccess=target.onsuccess=runKeys.onsuccess=runValues.onsuccess=commit;
-   index.onerror=current.onerror=target.onerror=runKeys.onerror=runValues.onerror=()=>fail(Error('Conversation state unavailable'));
+   index.onsuccess=current.onsuccess=target.onsuccess=runKeys.onsuccess=commit;
+   index.onerror=current.onerror=target.onerror=runKeys.onerror=()=>fail(Error('Conversation state unavailable'));
   });
  }
  async setState(key:string,value:unknown){value=structuredClone(value);return this.transaction<void>(['settings'],'readwrite',(tx,done)=>{tx.objectStore('settings').put(value,'ui-v1-'+key);done();});}

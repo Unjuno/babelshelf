@@ -11,6 +11,7 @@ export const turnActivityMetaKey=(turnId:string)=>`${prefix}meta:${part(turnId)}
 export const turnActivityPageKey=(turnId:string,page:number)=>{if(!Number.isSafeInteger(page)||page<0||page>999_999_999_999)throw Error('Invalid activity page');return `${prefix}page:${part(turnId)}:${String(page).padStart(12,'0')}`;};
 export const turnActivityIndexKey=(turnId:string,id:string)=>`${prefix}item:${part(turnId)}:${part(id)}`;
 export const turnActivityPagePrefix=(turnId:string)=>`${prefix}page:${part(turnId)}:`;
+export const turnActivityIndexPrefix=(turnId:string)=>`${prefix}item:${part(turnId)}:`;
 export type TurnActivityMeta={schema:1;type:'turn-activity-meta';turnId:string;count:number};
 export type TurnActivityPage={schema:1;type:'turn-activity-page';turnId:string;page:number;items:ActivityRecord[]};
 export type TurnActivityIndex={schema:1;type:'turn-activity-index';turnId:string;id:string;page:number};
