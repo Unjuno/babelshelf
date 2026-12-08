@@ -23,7 +23,7 @@ function templateMessages(messages:any[],initialSystemOnly=false){
 function validOutputLimit(value:unknown,contextTokens:number){return value===undefined||Number.isSafeInteger(value)&&Number(value)>0&&Number(value)<=contextTokens;}
 // Trusted factories come from application code. Stored models/config cannot supply code.
 export class TextEngineRouter{
- private registrations:Registered[]=[];private active:TextBackend|null=null;private base:any;private epoch=0;private generationSession=0;private webml:TextBackend;private residentIdentity='';private residentLoadMetrics:{executionBackend?:RuntimeExecutionBackend;runtimeVariant?:'standard'|'compatibility';gpuFallbackReason?:RuntimeGpuFallbackReason}|undefined;private nativeStructuredOutput=false;private createBase:(()=>TextBackend)|undefined;private cleanupFailure:Error|null=null;
+ private registrations:Registered[]=[];private active:TextBackend|null=null;private base:any;private epoch=0;private generationSession=0;private recovering:Promise<boolean>|null=null;private webml:TextBackend;private residentIdentity='';private residentLoadMetrics:{executionBackend?:RuntimeExecutionBackend;runtimeVariant?:'standard'|'compatibility';gpuFallbackReason?:RuntimeGpuFallbackReason}|undefined;private nativeStructuredOutput=false;private createBase:(()=>TextBackend)|undefined;private cleanupFailure:Error|null=null;
  constructor(webml:TextBackend,createOnnx:(()=>TextBackend)|undefined,additional:TextBackendRegistration[]=[],createBase?:()=>TextBackend,nativeStructuredOutput=false){
   this.nativeStructuredOutput=nativeStructuredOutput===true;
   this.webml=webml;this.base=webml.manifest;this.createBase=createBase;
@@ -72,24 +72,30 @@ export class TextEngineRouter{
  async init(){return this.webml.init();}
  get needsRecovery(){return !!this.webml.failed;}
  async recover(){
+  if(this.recovering)return this.recovering;
   if(!this.webml.failed)return false;
   if(!this.createBase)throw Error('Reload app to restart model worker');
   const epoch=this.epoch,old=this.webml;this.residentIdentity='';this.residentLoadMetrics=undefined;if(this.active===old)this.active=null;old.abort();old.worker.terminate();
   const replacement=this.createBase();this.webml=replacement;
-  try{await replacement.init();this.check(epoch);return true;}
-  catch(error){replacement.abort();replacement.worker.terminate();if(this.webml===replacement)this.webml=old;throw error;}
+  const run=(async()=>{
+   try{await replacement.init();this.check(epoch);return true;}
+   catch(error){replacement.abort();replacement.worker.terminate();if(this.webml===replacement)this.webml=old;throw error;}
+   finally{this.recovering=null;}
+  })();
+  this.recovering=run;
+  return run;
  }
  async call(cmd:string,args:any={},events?:any):Promise<any>{
   if(cmd==='status')return this.status(args.model);
   if(cmd==='configure'){const selected=this.selectedRegistrations(args.statusModel,args.models),epoch=this.epoch,assets=await this.webml.call(cmd,args,events);this.check(epoch);const extra:Record<string,any>={};for(const r of selected){Object.assign(extra,await this.optionalStatus(r,epoch));this.check(epoch);}return {...assets,...extra};}
-  if(cmd==='count'){if(!this.active?.loaded)throw Error('Model not loaded');const backend=this.active,epoch=this.epoch,counted={...args,messages:templateMessages(args.messages,backend===this.webml)};const result=await backend.call(cmd,backend===this.webml&&this.nativeStructuredOutput?this.nativeArgs(counted):counted,events);this.check(epoch);if(this.active!==backend)throw Error('Stopped');return result;}
+  if(cmd==='count'){if(!this.active?.loaded)throw Error('Model not loaded');const backend=this.active,epoch=this.epoch,session=this.generationSession,counted={...args,messages:templateMessages(args.messages,backend===this.webml)};const result=await backend.call(cmd,backend===this.webml&&this.nativeStructuredOutput?this.nativeArgs(counted):counted,events);this.check(epoch);if(this.active!==backend||session!==this.generationSession)throw Error('Stopped');return result;}
   if(cmd==='prepare'||cmd==='verify'||cmd==='discard-incomplete'){if(this.cleanupFailure)throw this.cleanupFailure;try{return await this.backend(args.model).call(cmd,args,events);}catch(error){if((error as {cleanupUnconfirmed?:boolean})?.cleanupUnconfirmed===true)this.cleanupFailure=error as Error;throw error;}}
   throw Error('Unknown text operation');
  }
  async load(id:string,events?:any){if(this.cleanupFailure)throw this.cleanupFailure;const epoch=this.epoch,registration=this.registration(id);if(!registration&&!this.base.models?.some((m:any)=>m.id===id))throw Error('Unknown text model');const manifest=registration?.describe(id)??this.base,identity=JSON.stringify([id,manifest.models.find((m:any)=>m.id===id),manifest.runtime,manifest.contextTokens]);
   if(this.active&&(registration?registration.instance===this.active:this.active===this.webml)&&this.active.loaded===id&&!this.active.failed&&this.residentIdentity===identity)return {model:id,reused:true,...this.residentLoadMetrics};
-  this.generationSession++;this.residentIdentity='';this.residentLoadMetrics=undefined;if(this.active){const old=this.active;this.active=null;await this.closeActive(old);}this.check(epoch);const backend=this.backend(id);this.active=backend;
-  try{const result=await backend.load(id,events);this.check(epoch);this.residentIdentity=identity;const executionBackend=isRuntimeExecutionBackend(result?.executionBackend)?result.executionBackend:undefined,runtimeVariant=result?.runtimeVariant==='standard'||result?.runtimeVariant==='compatibility'?result.runtimeVariant:undefined,gpuFallbackReason=isRuntimeGpuFallbackReason(result?.gpuFallbackReason)?result.gpuFallbackReason:undefined;if(executionBackend||runtimeVariant||gpuFallbackReason)this.residentLoadMetrics={...(executionBackend?{executionBackend}:{}),...(runtimeVariant?{runtimeVariant}:{}),...(gpuFallbackReason?{gpuFallbackReason}:{})};return result;}catch(error){if((error as {cleanupUnconfirmed?:boolean})?.cleanupUnconfirmed===true)this.cleanupFailure=error as Error;if(this.active===backend)this.active=null;this.residentIdentity='';this.residentLoadMetrics=undefined;throw error;}
+  const session=++this.generationSession;this.residentIdentity='';this.residentLoadMetrics=undefined;if(this.active){const old=this.active;this.active=null;await this.closeActive(old);}this.check(epoch);if(session!==this.generationSession)throw Error('Stopped');const backend=this.backend(id);this.active=backend;
+  try{const result=await backend.load(id,events);this.check(epoch);if(session!==this.generationSession||this.active!==backend)throw Error('Stopped');this.residentIdentity=identity;const executionBackend=isRuntimeExecutionBackend(result?.executionBackend)?result.executionBackend:undefined,runtimeVariant=result?.runtimeVariant==='standard'||result?.runtimeVariant==='compatibility'?result.runtimeVariant:undefined,gpuFallbackReason=isRuntimeGpuFallbackReason(result?.gpuFallbackReason)?result.gpuFallbackReason:undefined;if(executionBackend||runtimeVariant||gpuFallbackReason)this.residentLoadMetrics={...(executionBackend?{executionBackend}:{}),...(runtimeVariant?{runtimeVariant}:{}),...(gpuFallbackReason?{gpuFallbackReason}:{})};return result;}catch(error){if((error as {cleanupUnconfirmed?:boolean})?.cleanupUnconfirmed===true)this.cleanupFailure=error as Error;if(session===this.generationSession){if(this.active===backend)this.active=null;this.residentIdentity='';this.residentLoadMetrics=undefined;}throw error;}
  }
  async unload(){if(this.cleanupFailure)throw this.cleanupFailure;const epoch=this.epoch,old=this.active;this.generationSession++;this.active=null;this.residentIdentity='';this.residentLoadMetrics=undefined;if(old)await this.closeActive(old);this.check(epoch);}
  releaseInactive(selectedModel:string){for(const r of this.registrations)if(!r.modelIds.includes(selectedModel)&&r.instance&&r.instance!==this.active){const old=r.instance;r.instance=null;old.abort();old.worker.terminate();}}

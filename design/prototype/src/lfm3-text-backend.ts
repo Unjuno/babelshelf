@@ -15,18 +15,20 @@ export function createLfm3TextClient(worker:Worker,initArgs:any={}){
  return createIsolatedTextClient(worker,{disposeHandshake:true,initArgs,loadIdleTimeoutMs:DEFAULT_TEXT_MODEL_LOAD_TIMEOUT_MS});
 }
 
-export function preparePinnedInWorker(model:string,signal:AbortSignal,progress:(done:number,total:number,phase?:'downloading'|'verifying')=>void,createAssetWorker:()=>Worker=()=>new Worker(new URL('./lfm3-assets-worker.ts',import.meta.url),{type:'module',name:'BabelShelf LFM3 asset preparation'})){
+export function preparePinnedInWorker(model:string,signal:AbortSignal,progress:(done:number,total:number,phase?:'downloading'|'verifying')=>void,createAssetWorker:()=>Worker=()=>new Worker(new URL('./lfm3-assets-worker.ts',import.meta.url),{type:'module',name:'BabelShelf LFM3 asset preparation'}),abortTimeoutMs=2500){
+ if(signal.aborted)return Promise.reject(Error('Stopped'));
  const worker=createAssetWorker(),id=1;
  return new Promise((resolve,reject)=>{
-  let settled=false;
-  const cleanup=()=>{signal.removeEventListener('abort',abort);worker.terminate();};
+  let settled=false,abortTimer:ReturnType<typeof setTimeout>|undefined;
+  const cleanup=()=>{clearTimeout(abortTimer);abortTimer=undefined;signal.removeEventListener('abort',abort);worker.terminate();};
   const finish=(error?:Error,value?:unknown)=>{if(settled)return;settled=true;cleanup();if(error)reject(error);else resolve(value);};
-  const abort=()=>worker.postMessage({type:'cancel',id});
+  const abort=()=>{try{worker.postMessage({type:'cancel',id});}catch{finish(Error('Stopped'));return;}abortTimer??=setTimeout(()=>finish(Error('Stopped')),abortTimeoutMs);};
   signal.addEventListener('abort',abort,{once:true});
   worker.onerror=event=>finish(new Error(event.message||'Model asset worker failed'));
-  worker.onmessage=({data})=>{if(data?.id!==id)return;if(data.progress&&Number.isFinite(data.progress.done)&&Number.isFinite(data.progress.total))progress(data.progress.done,data.progress.total,data.progress.phase);else if(typeof data.error==='string')finish(deserializeLfm3AssetFailure(data));else if('value'in data)finish(undefined,data.value);};
-  if(signal.aborted){abort();finish(Error('Stopped'));return;}
-  worker.postMessage({id,model,allowNetwork:true});
+  worker.onmessageerror=()=>finish(new Error('Model asset worker failed'));
+  worker.onmessage=({data})=>{if(data?.id!==id)return;if(data.progress&&Number.isFinite(data.progress.done)&&Number.isFinite(data.progress.total)){try{progress(data.progress.done,data.progress.total,data.progress.phase);}catch(error){finish(error instanceof Error?error:Error(String(error)));}}else if(typeof data.error==='string')finish(deserializeLfm3AssetFailure(data));else if('value'in data)finish(undefined,data.value);};
+  if(signal.aborted){finish(Error('Stopped'));return;}
+  try{worker.postMessage({id,model,allowNetwork:true});}catch(error){finish(error instanceof Error?error:Error(String(error)));}
  });
 }
 
