@@ -38,7 +38,7 @@ let initialization=0,stopObserving:(()=>void)|null=null;
 export function observeOfflineRegistration(registration:ServiceWorkerRegistration,publish:(status:OfflineShellStatus)=>void){
  const observed=new Set<ServiceWorker>();let stopped=false;
  const refresh=()=>{if(stopped)return;const worker=registration.installing??registration.waiting,active=registration.active;
-  for(const candidate of [registration.installing,registration.waiting,active])if(candidate&&!observed.has(candidate)){observed.add(candidate);candidate.addEventListener('statechange',refresh);}
+  for(const candidate of [registration.installing,registration.waiting,active])if(candidate&&typeof candidate.addEventListener==='function'&&!observed.has(candidate)){observed.add(candidate);candidate.addEventListener('statechange',refresh);}
   // During skipWaiting, browsers may clear waiting before assigning active.
   // Keep observing the same new worker instead of treating that handoff as a
   // failed first install.
@@ -46,7 +46,7 @@ export function observeOfflineRegistration(registration:ServiceWorkerRegistratio
   const failedInstall=(!active||active.state==='redundant')&&[...observed].some(candidate=>candidate.state==='redundant');
   publish(active?.state==='activated'||handoff?.state==='activated'?'Installed':worker&&worker.state!=='redundant'||handoff||active?.state==='activating'?'Installing':worker?.state==='redundant'||active?.state==='redundant'||failedInstall?'Preparation failed':'Checking');
  };
- registration.addEventListener('updatefound',refresh);refresh();return()=>{stopped=true;registration.removeEventListener('updatefound',refresh);for(const worker of observed)worker.removeEventListener('statechange',refresh);};
+ registration.addEventListener('updatefound',refresh);refresh();return()=>{stopped=true;registration.removeEventListener('updatefound',refresh);for(const worker of observed)worker.removeEventListener?.('statechange',refresh);};
 }
 export async function initializeOfflineShell(container:ServiceWorkerContainer|undefined,allowRegister=false){
  const current=++initialization;stopObserving?.();stopObserving=null;
