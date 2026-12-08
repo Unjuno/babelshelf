@@ -67,7 +67,7 @@ export function createSemanticIndexStore({name=DATABASE}:{name?:string}={}){
   async list(modelRevision:string):Promise<SemanticVectorRecord[]>{
    if(!validIdentity(modelRevision,512))throw Error('Invalid semantic model revision');
    const db=await database(),transaction=db.transaction(STORE,'readonly'),done=transactionDone(transaction),request=transaction.objectStore(STORE).index('by-model').getAll(modelRevision);
-   const values=await requestValue(request);await done;
+   const [values]=await Promise.all([requestValue(request),done]);
    return values.map(({key,sourceKey,...record})=>record);
   },
   async removeModel(modelRevision:string){
