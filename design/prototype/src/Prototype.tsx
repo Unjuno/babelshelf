@@ -129,7 +129,7 @@ import type {TextToolReceipt} from './text-transform-contract';
 import {emptyDialogue,validateDialogue,completeTurn,dialogueTurnStatus,groupRepeatedFailedTurns,type DialogueDisplayGroup} from './conversation';
 import type {Dialogue,DialogueTurn} from './dialogue-contract.ts';
 import type {SourceRef} from './source-reference-contract';
-import type {ConversationSessions} from './conversation-sessions';
+import {useConversationSessions} from './useConversationSessions';
 import {useTasks,type TaskView} from './useTasks';
 import {ScheduleScreen} from './ScheduleScreen';
 import {NotificationsScreen} from './NotificationsScreen';
@@ -225,8 +225,7 @@ export default function Prototype() {
  const lastRenderedTurnCount=useRef(0);
  const historyEpoch=useRef(0);function setOpened(id:string|null){previewSelection.current.cancel();historyEpoch.current++;setOpenedState(id);}
  const previewSelection=useRef(new PreviewSelection()),previewMounted=useRef(true);
- const dialogue=useRef<Dialogue>(emptyDialogue()),storedDialogue=useRef<Dialogue|undefined>(undefined),sendLock=useRef(false),liveAttachments=useRef(new Map<string,Attachment>()),conversationLock=useRef(false);
- const [conversationSessions,setConversationSessions]=useState<ConversationSessions|null>(null);
+ const dialogue=useRef<Dialogue>(emptyDialogue()),storedDialogue=useRef<Dialogue|undefined>(undefined),sendLock=useRef(false),liveAttachments=useRef(new Map<string,Attachment>());
  const conversationElement=useRef<HTMLElement>(null),composerElement=useRef<HTMLDivElement>(null);const [composerHeight,setComposerHeight]=useState(0);
  const [dialogueReady,setDialogueReady]=useState(false),[dialogueError,setDialogueError]=useState('');
  const {notes,setNotes,ready:storageReady,pending:storagePending,error:storageError,flush:flushStorage,refresh:refreshStorage,refreshSnapshot}=useKnowledge(initialNotes);
@@ -236,7 +235,6 @@ export default function Prototype() {
   if(value.turns.length>lastRenderedTurnCount.current)setVisibleMessageCount(RECENT_CHAT_TURNS);
   lastRenderedTurnCount.current=value.turns.length;
  }
- useEffect(()=>{if(!storageReady)return;let alive=true;knowledge.ensureConversationSessions().then(async sessions=>{if(!alive)return;setConversationSessions(sessions);const value=await knowledge.getState<Dialogue>('dialogue');if(!alive)return;storedDialogue.current=value;dialogue.current=value?validateDialogue(value):emptyDialogue();renderDialogue(dialogue.current);setDialogueReady(true);}).catch(e=>{if(alive)setDialogueError(e.message);});return()=>{alive=false;};},[storageReady]);
  const writeDialogue=async(value:Dialogue,refs?:SourceRef[],metadata?:import('./source-metadata-contract').SourceMetadataGuard[])=>{if(refs?.length||metadata?.length)await knowledge.compareGroundedDialogue(storedDialogue.current,value,refs??[],metadata);else await knowledge.compareState('dialogue',storedDialogue.current,value);storedDialogue.current=value;dialogue.current=value;renderDialogue(value);};
  const dialogueWriter=useRef<ReturnType<typeof createDialogueWriter>|null>(null);if(!dialogueWriter.current)dialogueWriter.current=createDialogueWriter(()=>dialogue.current,writeDialogue);
  async function saveDialogue(value:Dialogue){await dialogueWriter.current!.replace(value);}
@@ -476,27 +474,12 @@ export default function Prototype() {
   const activeOperation=!!activeOperationLabel;
   const backgroundOperationMessage=!sheet&&hfError?hfError:!sheet&&initialPrep&&!initialPrepBusy&&initialPrepStatus?initialPrepStatus:!sheet&&!customBusy&&!customReview&&customProgress&&!['Checking','Files checked'].includes(customProgress)?customProgress:'';
  const [attachments,setAttachments]=useState<Attachment[]>([]),[selectedAttachment,setSelectedAttachment]=useState<Attachment|null>(null),[selectedNotification,setSelectedNotification]=useState<string|null>(null);
- const [conversationBusy,setConversationBusy]=useState(false);
- const canSwitchConversations=!!conversationSessions&&!conversationBusy&&!storagePending&&!draft.trim()&&attachments.length===0&&!sending&&!taskController.busy&&!bonsai.busy&&!decision.busy&&!assetGate.current.busy&&!backupBusy;
- function adoptConversation(next:{sessions:ConversationSessions;dialogue:Dialogue},resetComposer:boolean){
-  setConversationSessions(next.sessions);storedDialogue.current=next.dialogue;dialogue.current=next.dialogue;lastRenderedTurnCount.current=0;setVisibleMessageCount(RECENT_CHAT_TURNS);renderDialogue(next.dialogue);setOpened(null);setWebCitations({});liveAttachments.current.clear();for(const url of assetURLs.current)URL.revokeObjectURL(url);assetURLs.current.clear();
+ function adoptConversation(value:Dialogue,resetComposer:boolean){
+  storedDialogue.current=value;dialogue.current=value;lastRenderedTurnCount.current=0;setVisibleMessageCount(RECENT_CHAT_TURNS);renderDialogue(value);setOpened(null);setWebCitations({});liveAttachments.current.clear();for(const url of assetURLs.current)URL.revokeObjectURL(url);assetURLs.current.clear();
   if(resetComposer){setDraft('');setAttachments([]);}
  }
- async function createConversation(){
-  if(!conversationSessions||conversationLock.current)return;if(!canSwitchConversations){toast('Clear the current draft and remove unsent attachments before changing conversations');return;}
-  conversationLock.current=true;setConversationBusy(true);try{await settleKnowledgeWrites();const next=await knowledge.createConversation(crypto.randomUUID(),new Date().toISOString(),conversationSessions,dialogue.current);adoptConversation(next,true);toast('New conversation created');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
- }
- async function switchConversation(id:string){
-  if(!conversationSessions||conversationLock.current||id===conversationSessions.activeId)return;if(!canSwitchConversations){toast('Clear the current draft and remove unsent attachments before changing conversations');return;}
-  conversationLock.current=true;setConversationBusy(true);try{await settleKnowledgeWrites();const next=await knowledge.switchConversation(id,new Date().toISOString(),conversationSessions,dialogue.current);adoptConversation(next,true);toast('Conversation opened');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
- }
- async function renameConversation(id:string,name:string){
-  if(!conversationSessions||conversationLock.current)return;conversationLock.current=true;setConversationBusy(true);try{const next=await knowledge.renameConversation(id,name,new Date().toISOString(),conversationSessions);setConversationSessions(next);toast('Conversation renamed');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
- }
- async function removeConversation(id:string,replacementId?:string){
-  if(!conversationSessions||conversationLock.current)return;if(id===conversationSessions.activeId&&!canSwitchConversations){toast('Clear the current draft and remove unsent attachments before deleting this conversation');return;}
-  conversationLock.current=true;setConversationBusy(true);try{await settleKnowledgeWrites();const next=await knowledge.deleteConversation(id,replacementId,conversationSessions,dialogue.current,new Date().toISOString());if(id===conversationSessions.activeId)adoptConversation(next,true);else setConversationSessions(next.sessions);toast('Conversation deleted');}catch(error){toast((error as Error).message);}finally{conversationLock.current=false;setConversationBusy(false);}
- }
+ const conversationWorkflow=useConversationSessions({store:knowledge,ready:storageReady,dialogue:()=>dialogue.current,initialize:value=>{storedDialogue.current=value;dialogue.current=value?validateDialogue(value):emptyDialogue();renderDialogue(dialogue.current);setDialogueReady(true);},canChange:()=>!storagePending&&!draft.trim()&&attachments.length===0&&!sending&&!taskController.busy&&!bonsai.busy&&!decision.busy&&!assetGate.current.busy&&!backupBusy,settleWrites:()=>settleKnowledgeWrites(),adopt:adoptConversation,notify:toast,setError:setDialogueError});
+ const {sessions:conversationSessions,busy:conversationBusy,canSwitch:canSwitchConversations,create:createConversation,switchTo:switchConversation,rename:renameConversation,remove:removeConversation}=conversationWorkflow;
  const composerSnapshot=useRef({text:draft,attachments});composerSnapshot.current={text:draft,attachments};
  const theme=appearancePreferences.theme,background=appearancePreferences.background,material=appearancePreferences.glass,activePalette=appearancePreferences.paletteRegistry.find(palette=>palette.id===appearancePreferences.activePaletteId)??null;
  const localFonts=useLocalFontWorkflow({preferences:appearancePreferences,update:change=>setNotes(records=>updatePreference('appearance',records,change)),flush:flushStorage,notify:toast});
