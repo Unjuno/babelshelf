@@ -10,7 +10,7 @@ export type SemanticVectorStore={
 export type SemanticSearchOptions={modelRevision:string;store:SemanticVectorStore;embed:(texts:readonly string[],signal?:AbortSignal)=>Promise<readonly (readonly number[]|Float32Array)[]>;signal?:AbortSignal;progress?:(completed:number,total:number)=>void;batchSize?:number;maxChunks?:number};
 const check=(signal?:AbortSignal)=>{if(signal?.aborted)throw Error('Stopped');};
 const identity=(value:string)=>typeof value==='string'&&value.length>0&&value.length<=512&&!/[\u0000-\u001f\u007f]/.test(value);
-function eligible(source:SemanticSearchSource){return source.state==='active'&&!source.protected&&!['execution','notification'].includes(source.recordType??'')&&!/^(?:Tools|Settings|Notifications)\/|^Schedule\/Runs\//i.test(source.path??'');}
+export function isEligibleSemanticSource(source:SemanticSearchSource){return source.state==='active'&&!source.protected&&!['execution','notification'].includes(source.recordType??'')&&!/^(?:Tools|Settings|Notifications)\/|^Schedule\/Runs\//i.test(source.path??'');}
 function validateOptions(options:SemanticSearchOptions){
  if(!identity(options.modelRevision)||!options.store||typeof options.store.replaceNote!=='function'||typeof options.store.list!=='function'||typeof options.store.removeNote!=='function'||typeof options.embed!=='function'||!Number.isInteger(options.batchSize??8)||(options.batchSize??8)<1||(options.batchSize??8)>64||!Number.isInteger(options.maxChunks??10000)||(options.maxChunks??10000)<1||(options.maxChunks??10000)>10000)throw Error('Invalid semantic search options');
 }
@@ -30,7 +30,7 @@ export async function indexSemanticSources(sources:readonly SemanticSearchSource
  validateOptions(options);if(!Array.isArray(sources))throw Error('Invalid semantic sources');check(options.signal);
  const current=new Map<string,SemanticSearchSource>();
  for(const source of sources){if(!source||!identity(source.id)||!Number.isSafeInteger(source.revision)||source.revision<1||typeof source.title!=='string'||typeof source.body!=='string'||current.has(source.id))throw Error('Invalid semantic source');current.set(source.id,source);}
- const targets=[...current.values()].filter(eligible),planned=targets.map(source=>({source,chunks:chunkSemanticText({id:source.id,version:source.revision,title:source.title,path:source.path,body:source.body}).length}));
+ const targets=[...current.values()].filter(isEligibleSemanticSource),planned=targets.map(source=>({source,chunks:chunkSemanticText({id:source.id,version:source.revision,title:source.title,path:source.path,body:source.body}).length}));
  const total=planned.reduce((count,item)=>count+item.chunks,0);if(total>(options.maxChunks??10000))throw Error('Semantic indexing work limit reached');
  let completed=0;options.progress?.(completed,total);
  for(const {source} of planned){
@@ -59,7 +59,7 @@ export async function searchSemanticSources(query:string,readCurrentSources:()=>
  const records=await options.store.list(options.modelRevision);check(options.signal);if(records.length===0)return [];
  const vectors=checkedVectors(await options.embed([query.trim()],options.signal),1);check(options.signal);
  const sources=await readCurrentSources();check(options.signal);if(!Array.isArray(sources))throw Error('Invalid semantic search sources');
- const scoped=sources.filter(source=>eligible(source)&&(!sourceFilter||sourceFilter(source))),revisions=new Map(scoped.map(source=>[source.id,source.revision]));
+ const scoped=sources.filter(source=>isEligibleSemanticSource(source)&&(!sourceFilter||sourceFilter(source))),revisions=new Map(scoped.map(source=>[source.id,source.revision]));
  const hits=rankSemanticVectors(vectors[0],records.filter(record=>revisions.get(record.noteId)===record.revision),options.modelRevision,{limit});
  const current=scoped.map(source=>({id:source.id,state:source.state,path:source.path,revisions:[{version:source.revision,title:source.title,body:source.body}]}));
  return bindSemanticHits(current,hits,{limit});

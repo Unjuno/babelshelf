@@ -1,6 +1,7 @@
 import {createSemanticEmbeddingBackend} from './semantic-embedding-backend.ts';
 import {createSemanticIndexStore} from './semantic-index-store.ts';
-import {indexSemanticSources,searchSemanticSources,type SemanticSearchSource} from './semantic-search-service.ts';
+import {chunkSemanticText} from './semantic-search-core.ts';
+import {indexSemanticSources,isEligibleSemanticSource,searchSemanticSources,type SemanticSearchSource} from './semantic-search-service.ts';
 import {semanticEmbeddingManifestFor} from './semantic-embedding-manifest.ts';
 import {runSemanticSearchSmoke} from './semantic-search-smoke.ts';
 
@@ -27,7 +28,7 @@ export function createSemanticSearchRuntime(knowledge:KnowledgeReader,modelId:st
   verifyModel:(signal?:AbortSignal,events?:Events)=>backend.verify(signal,events),
   async load(signal?:AbortSignal,events?:Events){check();return backend.load(signal,events);},
   async smokeTest(signal?:AbortSignal,events?:Events){check();if(!backend.loaded)throw Error('Load the Search model first');return runSemanticSearchSmoke((texts,activeSignal)=>backend.embed(texts,activeSignal??signal,events),signal);},
-  async indexStatus(signal?:AbortSignal){check();const current=await sources(signal),records=await store.list(modelRevision);signal?.throwIfAborted();const revisions=new Map(current.map(source=>[source.id,source.revision]));const valid=records.filter(record=>revisions.get(record.noteId)===record.revision);return {sources:new Set(valid.map(record=>record.noteId)).size,chunks:valid.length,needsUpdate:records.some(record=>revisions.get(record.noteId)!==record.revision)};},
+  async indexStatus(signal?:AbortSignal){check();const current=(await sources(signal)).filter(isEligibleSemanticSource),records=await store.list(modelRevision);signal?.throwIfAborted();const revisions=new Map(current.map(source=>[source.id,source.revision]));const valid=records.filter(record=>revisions.get(record.noteId)===record.revision);const indexedIds=new Set(valid.map(record=>record.noteId));const hasMissing=valid.length>0&&current.some(source=>!indexedIds.has(source.id)&&chunkSemanticText({id:source.id,version:source.revision,title:source.title,path:source.path,body:source.body}).length>0);return {sources:indexedIds.size,chunks:valid.length,needsUpdate:records.some(record=>revisions.get(record.noteId)!==record.revision)||hasMissing};},
   async index(signal?:AbortSignal,events?:Events){check();if(!backend.loaded)throw Error('Prepare and load the Search model first');const current=await sources(signal);return indexSemanticSources(current,options(signal,events));},
   async search(query:string,limit=12,signal?:AbortSignal,events?:Events,sourceFilter?:(source:SemanticSearchSource)=>boolean,softCancel=false){check();if(!backend.loaded)throw Error('Prepare and load the Search model first');return searchSemanticSources(query,()=>sources(signal),options(signal,events,softCancel),{limit,sourceFilter});},
   async unload(signal?:AbortSignal){check();return backend.unload(signal);},
