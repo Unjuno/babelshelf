@@ -58,6 +58,7 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
   options.signal?.addEventListener('abort',stopFromCaller,{once:true});
   if(options.signal?.aborted){stopFromCaller();return;}
   worker.onerror=event=>{event.preventDefault();finish(Error(executing?workerError(event):'Custom tool runtime could not start'));};
+  worker.onmessageerror=()=>finish(Error('Invalid custom tool worker message'));
   worker.onmessage=event=>{
    const message=event.data as WorkerReply;
    if((message as any)?.type==='debug')return;
@@ -92,7 +93,7 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
     }).then(value=>{
      if(settled)return;
      const json=encodeJson(value,maxCapabilityResultBytes,'Memory capability result');worker.postMessage({type:'capability-result',requestId:message.requestId,value:JSON.parse(json)});
-    }).catch(()=>{if(!settled)worker.postMessage({type:'capability-error',requestId:message.requestId,message:message.capability==='math.calculate'||message.capability==='math.calculate.decimal'?'Calculation capability failed':message.capability==='time.now'?'Clock capability failed':'Memory capability failed'});}).finally(()=>{
+    }).catch(()=>{if(!settled){try{worker.postMessage({type:'capability-error',requestId:message.requestId,message:message.capability==='math.calculate'||message.capability==='math.calculate.decimal'?'Calculation capability failed':message.capability==='time.now'?'Clock capability failed':'Memory capability failed'});}catch{finish(Error('Custom tool runtime could not start'));}}}).finally(()=>{
      inFlightCapabilities--;
      if(inFlightCapabilities===0){
       capabilityWaitConsumed+=Math.max(0,Date.now()-capabilityWaitStarted);clearTimeout(timer);
@@ -105,6 +106,6 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
     requests.set(message.requestId,operation);
    }
   };
-  worker.postMessage({type:'run',code,input:JSON.parse(inputJson),capabilities:[...options.capabilities],timeoutMs,memoryLimitBytes,...(options.maxResultBytes!==undefined?{maxResultBytes:resultBytes}:{})});
+  try{worker.postMessage({type:'run',code,input:JSON.parse(inputJson),capabilities:[...options.capabilities],timeoutMs,memoryLimitBytes,...(options.maxResultBytes!==undefined?{maxResultBytes:resultBytes}:{})});}catch{finish(Error('Custom tool runtime could not start'));}
  });
 }
