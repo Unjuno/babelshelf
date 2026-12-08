@@ -42,7 +42,7 @@ export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;en
      // never becomes a new instruction, inferred selector or execution input.
      if(!(error instanceof PlannerOutputError))throw error;
      if(!historyRepairUsed&&error.diagnostic.reason==='history target'){historyRepairUsed=true;raw=await attempt(true);}
-     else if(!deferredToolRepairUsed&&error.diagnostic.reason==='tool call'&&input.allowedTools.some(tool=>tool.id.startsWith('user.'))&&input.allowedTools.some(tool=>tool.id===DEFERRED_TOOL_SEARCH_ID)){deferredToolRepairUsed=true;raw=await attempt(false,true);}
+     else if(!deferredToolRepairUsed&&['tool call','tool batch','tool batch call'].includes(error.diagnostic.reason)&&input.allowedTools.some(tool=>tool.id.startsWith('user.'))&&input.allowedTools.some(tool=>tool.id===DEFERRED_TOOL_SEARCH_ID)){deferredToolRepairUsed=true;raw=await attempt(false,true);}
      else if(!protocolRepairUsed&&input.engine.plannerProtocol==='native-tool-calls'&&['native-tool-call','native-final-mixed','agent final action','terminal answer source-label leak','terminal answer implementation leak'].includes(error.diagnostic.reason)){
       protocolRepairUsed=true;
       const repairKind=error.diagnostic.reason==='native-final-mixed'?'mixed-final':error.diagnostic.reason==='terminal answer source-label leak'?'source-label-leak':error.diagnostic.reason==='terminal answer implementation leak'?'implementation-leak':true;
@@ -57,7 +57,7 @@ export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;en
        raw=input.tracePlan?await input.tracePlan(history.length,async()=>fallback,()=>undefined):fallback;
       }
      }
-     else if(!protocolRepairUsed&&input.engine.plannerProtocol!=='native-tool-calls'&&error.diagnostic.reason==='tool arguments'){protocolRepairUsed=true;raw=await attempt(false,false,true);}
+     else if(!protocolRepairUsed&&input.engine.plannerProtocol!=='native-tool-calls'&&['tool arguments','tool batch','tool batch call'].includes(error.diagnostic.reason)){protocolRepairUsed=true;raw=await attempt(false,false,true);}
      else if(!protocolRepairUsed&&input.engine.plannerProtocol!=='native-tool-calls'&&error.diagnostic.reason==='query'){protocolRepairUsed=true;raw=await attempt(false,false,false,true);}
      else if(!protocolRepairUsed&&input.engine.plannerProtocol!=='native-tool-calls'&&['target','target action','file scope','current scope','input scope','explicit scope'].includes(error.diagnostic.reason)){protocolRepairUsed=true;raw=await attempt(false,false,false,false,true);}
      else throw error;

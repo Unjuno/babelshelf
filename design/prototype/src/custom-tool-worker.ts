@@ -37,10 +37,9 @@ async function run(message:Extract<Incoming,{type:'run'}>){
  const deadline={value:Number.POSITIVE_INFINITY};
  activeDeadline=deadline;
  let runtime:QuickJSAsyncRuntime|undefined;
- let executing=false;
+ let executing=false,evalFinished=false;
  try{
   runtime=await newAsyncRuntime({memoryLimitBytes:message.memoryLimitBytes,maxStackSizeBytes:256*1024,interruptHandler:()=>Date.now()>=deadline.value});
-  deadline.value=Date.now()+message.timeoutMs;
   context=runtime.newContext({intrinsics:{BaseObjects:true,Date:false,Eval:true,StringNormalize:true,RegExp:true,RegExpCompiler:true,JSON:true,Proxy:true,MapSet:true,TypedArrays:true,Promise:true}});
   const capabilityObject=context.newObject();
   const search=hostCapability('memory.search',message.capabilities.includes('memory.search'));if(search){context.setProp(capabilityObject,'memorySearch',search);search.dispose();}
@@ -53,15 +52,17 @@ async function run(message:Extract<Incoming,{type:'run'}>){
   if(inputResult.error){const detail=String(context.dump(inputResult.error)?.message??'Invalid custom tool input');inputResult.error.dispose();throw Error(detail);}
   context.setProp(context.global,'__babelshelfInput',inputResult.value);inputResult.value.dispose();
   context.setProp(context.global,'__babelshelfCapabilities',capabilityObject);capabilityObject.dispose();
-  const source=`(()=>{ const tool=(\n${message.code}\n); if(typeof tool!=="function") throw new TypeError("Tool entry must be a function"); const caps=Object.create(null); ${message.capabilities.includes('memory.search')?'caps.memorySearch=q=>JSON.parse(__babelshelfCapabilities.memorySearch(q));':''} ${message.capabilities.includes('memory.list')?'caps.memoryList=(path="",offset=0,limit=25)=>JSON.parse(__babelshelfCapabilities.memoryList(JSON.stringify({path,offset,limit})));':''} ${message.capabilities.includes('memory.read')?'caps.memoryRead=q=>JSON.parse(__babelshelfCapabilities.memoryRead(q));':''} ${message.capabilities.includes('math.calculate')?'caps.calculate=q=>JSON.parse(__babelshelfCapabilities.mathCalculate(q)); caps.calculateDecimal=q=>JSON.parse(__babelshelfCapabilities.mathCalculateDecimal(q));':''} ${message.capabilities.includes('time.now')?'caps.timeNow=()=>JSON.parse(__babelshelfCapabilities.timeNow("now"));':''} const value=tool({input:__babelshelfInput,capabilities:caps}); if(value&&typeof value.then==="function") throw new TypeError("Tool entry must be synchronous"); return JSON.stringify(value); })()`;
+  const source=`(()=>{ const tool=(${message.code}); if(typeof tool!=="function") throw new TypeError("Tool entry must be a function"); const caps=Object.create(null); ${message.capabilities.includes('memory.search')?'caps.memorySearch=q=>JSON.parse(__babelshelfCapabilities.memorySearch(q));':''} ${message.capabilities.includes('memory.list')?'caps.memoryList=(path="",offset=0,limit=25)=>JSON.parse(__babelshelfCapabilities.memoryList(JSON.stringify({path,offset,limit})));':''} ${message.capabilities.includes('memory.read')?'caps.memoryRead=q=>JSON.parse(__babelshelfCapabilities.memoryRead(q));':''} ${message.capabilities.includes('math.calculate')?'caps.calculate=q=>JSON.parse(__babelshelfCapabilities.mathCalculate(q)); caps.calculateDecimal=q=>JSON.parse(__babelshelfCapabilities.mathCalculateDecimal(q));':''} ${message.capabilities.includes('time.now')?'caps.timeNow=()=>JSON.parse(__babelshelfCapabilities.timeNow("now"));':''} const value=tool({input:__babelshelfInput,capabilities:caps}); if(value&&typeof value.then==="function") throw new TypeError("Tool entry must be synchronous"); return JSON.stringify(value); })()`;
   executing=true;
+  deadline.value=Date.now()+message.timeoutMs;
   workerScope.postMessage({type:'running'});
   const evaluated=await context.evalCodeAsync(source,'custom-tool.js');
   if(evaluated.error){const detail=String(context.dump(evaluated.error)?.message??'Custom tool failed');evaluated.error.dispose();throw Error(detail);}
+  evalFinished=true;
   const output=evaluated.value;let json:unknown;try{json=context.dump(output);}finally{output.dispose();}
   if(typeof json!=='string')throw Error('Custom tool must return a JSON value');
   workerScope.postMessage({type:'result',value:JSON.parse(checkedJson(JSON.parse(json),resultLimit,'Custom tool result'))});
- }catch(error){const messageText=String((error as Error)?.message??error);workerScope.postMessage({type:'error',message:!executing?'Custom tool runtime could not start':/interrupted/i.test(messageText)||Date.now()>=deadline.value?'Custom tool time limit exceeded':/out of memory|memory limit/i.test(messageText)?'Custom tool memory limit exceeded':messageText.slice(0,240)});}
+ }catch(error){const messageText=String((error as Error)?.message??error);workerScope.postMessage({type:'error',message:!executing?'Custom tool runtime could not start':!evalFinished&&(/interrupted/i.test(messageText)||Date.now()>=deadline.value)?'Custom tool time limit exceeded':/out of memory|memory limit/i.test(messageText)?'Custom tool memory limit exceeded':messageText.slice(0,240)});}
  finally{
   // Release async host functions while their runtime callback registry still
   // exists. Leaving them on the global object until runtime disposal can make
