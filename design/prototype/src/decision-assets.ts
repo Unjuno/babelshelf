@@ -22,6 +22,7 @@ export function decisionModelDescriptor(value:string|CustomDecisionModel):Decisi
 type IO={directory:()=>Promise<FileSystemDirectoryHandle>;fetch:typeof globalThis.fetch};
 const localDirectory=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-decision-v1',{create:true});
 const ioDefault:IO={directory:localDirectory,fetch:(...args)=>globalThis.fetch(...args)};
+export class CustomDecisionVerificationError extends Error{constructor(message:string){super(message);this.name='CustomDecisionVerificationError';}}
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Stopped');};
 const customPaths=['config.json','tokenizer.json','tokenizer_config.json','onnx/model_quantized.onnx','onnx/model_quantized.onnx_data'] as const;
 type CustomReview={model:CustomDecisionModel;files:File[]};
@@ -37,13 +38,13 @@ export async function inspectCustomDecisionModel(files:File[],options:{signal?:A
  return {model,files:customPaths.map(path=>mapped.get(path)!)};
 }
 async function writeCustomDecisionFile(file:File,pin:CustomDecisionModel['files'][number],signal:AbortSignal,progress:(text:string)=>void,io:IO){
- check(signal);if(file.size!==pin.bytes)throw Error('Decision asset verification failed');const reader=file.stream().getReader(),hash=new SHA256();let count=0,last=Date.now(),writer:FileSystemWritableFileStream|undefined;
- try{const directory=await io.directory();check(signal);const handle=await directory.getFileHandle(pin.sha256,{create:true});check(signal);writer=await handle.createWritable();for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;count+=value.length;if(count>pin.bytes)throw Error('Decision asset verification failed');hash.update(value);await writer.write(value);if(Date.now()-last>250){progress('Saving · '+Math.round(count/pin.bytes*100)+'%');last=Date.now();}}check(signal);if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Decision asset verification failed');await writer.close();check(signal);}
- catch(e){await writer?.abort().catch(()=>{});throw e;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ check(signal);if(file.size!==pin.bytes)throw Error('Decision asset verification failed');const reader=file.stream().getReader(),hash=new SHA256();let count=0,last=Date.now(),writer:FileSystemWritableFileStream|undefined,directory:FileSystemDirectoryHandle|undefined,existed=true;
+ try{directory=await io.directory();check(signal);try{await directory.getFileHandle(pin.sha256);}catch(err){if((err as Error).name!=='NotFoundError'&&!/missing/i.test((err as Error).message))throw err;existed=false;}const handle=await directory.getFileHandle(pin.sha256,{create:true});check(signal);writer=await handle.createWritable();for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;count+=value.length;if(count>pin.bytes)throw Error('Decision asset verification failed');hash.update(value);await writer.write(value);if(Date.now()-last>250){progress('Saving · '+Math.round(count/pin.bytes*100)+'%');last=Date.now();}}check(signal);if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Decision asset verification failed');await writer.close();check(signal);}
+ catch(e){await writer?.abort().catch(()=>{});if(directory&&!existed)await directory.removeEntry?.(pin.sha256).catch(()=>{});throw e;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export async function importCustomDecisionModel(review:CustomReview,signal:AbortSignal,progress:(text:string)=>void=()=>{},io:IO=ioDefault){
  const model=validateLocalModel(review.model) as CustomDecisionModel;if(model.role!=='decision'||review.files.length!==model.files.length)throw Error('Invalid Decision model review');
- for(const [index,pin] of model.files.entries()){check(signal);const file=review.files[index];if(file.size!==pin.bytes)throw Error('Decision model files changed');try{await readCustomDecisionFile(model,pin.path,signal,progress,io);check(signal);continue;}catch(e){check(signal);const error=e as Error;if(error.name!=='NotFoundError'&&!/missing/i.test(error.message))throw error;}
+ for(const [index,pin] of model.files.entries()){check(signal);const file=review.files[index];if(file.size!==pin.bytes)throw Error('Decision model files changed');try{await readCustomDecisionFile(model,pin.path,signal,progress,io);check(signal);continue;}catch(e){check(signal);const error=e as Error;if(!(error instanceof CustomDecisionVerificationError)&&error.name!=='NotFoundError'&&!/missing/i.test(error.message))throw error;}
   await writeCustomDecisionFile(file,pin,signal,progress,io);
  }check(signal);return model;
 }
@@ -52,8 +53,8 @@ export async function readCustomDecisionFile(model:CustomDecisionModel,path:stri
 }
 export const decisionFile=(path:string)=>manifest.files.find(f=>f.path===path);
 async function hashDecisionFile(file:File,pin:{bytes:number;sha256:string},signal:AbortSignal,progress:(s:string)=>void){
- check(signal);if(file.size!==pin.bytes)throw Error('Decision asset verification failed');const reader=file.stream().getReader(),hash=new SHA256();let count=0,last=0;
- try{for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;hash.update(value);count+=value.length;if(count-last>8000000){progress('Verifying · '+Math.round(count/pin.bytes*100)+'%');last=count;await new Promise<void>(resolve=>setTimeout(resolve,0));check(signal);}}if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Decision asset verification failed');check(signal);return file;}
+ check(signal);if(file.size!==pin.bytes)throw new CustomDecisionVerificationError('Decision asset verification failed');const reader=file.stream().getReader(),hash=new SHA256();let count=0,last=0;
+ try{for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;hash.update(value);count+=value.length;if(count-last>8000000){progress('Verifying · '+Math.round(count/pin.bytes*100)+'%');last=count;await new Promise<void>(resolve=>setTimeout(resolve,0));check(signal);}}if(count!==pin.bytes||hash.hex()!==pin.sha256)throw new CustomDecisionVerificationError('Decision asset verification failed');check(signal);return file;}
  finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export async function readDecisionFile(path:string,signal:AbortSignal,progress:(s:string)=>void=()=>{},io:IO=ioDefault){
@@ -72,8 +73,9 @@ export async function prepareDecisionFile(path:string,allowNetwork:boolean,signa
  const reader=response.body.getReader(),hash=new SHA256();let writer:FileSystemWritableFileStream|undefined,count=0,last=0;
  // createWritable commits atomically on close. Abort never deletes/replaces an
  // existing cached file; cancellation after verification cannot start a writer.
- try{const directory=await io.directory();check(signal);const handle=await directory.getFileHandle(pin.sha256,{create:true});check(signal);writer=await handle.createWritable();for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;count+=value.length;if(count>pin.bytes)throw Error('Decision asset verification failed');hash.update(value);await writer.write(value);if(Date.now()-last>250){progress('Downloading · '+(count/1e6).toFixed(1)+' / '+(pin.bytes/1e6).toFixed(1)+' MB');last=Date.now();}}check(signal);if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Decision asset verification failed');await writer.close();check(signal);}
- catch(e){await writer?.abort().catch(()=>{});throw e;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ let directory:FileSystemDirectoryHandle|undefined,existed=true;
+ try{directory=await io.directory();check(signal);try{await directory.getFileHandle(pin.sha256);}catch(err){if((err as Error).name!=='NotFoundError'&&!/missing/i.test((err as Error).message))throw err;existed=false;}const handle=await directory.getFileHandle(pin.sha256,{create:true});check(signal);writer=await handle.createWritable();for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;count+=value.length;if(count>pin.bytes)throw Error('Decision asset verification failed');hash.update(value);await writer.write(value);if(Date.now()-last>250){progress('Downloading · '+(count/1e6).toFixed(1)+' / '+(pin.bytes/1e6).toFixed(1)+' MB');last=Date.now();}}check(signal);if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Decision asset verification failed');await writer.close();check(signal);}
+ catch(e){await writer?.abort().catch(()=>{});if(directory&&!existed)await directory.removeEntry?.(pin.sha256).catch(()=>{});throw e;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export async function prepareDecision(allowNetwork:boolean,signal:AbortSignal,progress:(s:string)=>void,fetcher=globalThis.fetch.bind(globalThis),model:string|CustomDecisionModel=manifest.id,localFiles?:File[]){
  const descriptor=decisionModelDescriptor(model);if(descriptor.custom){if(localFiles)throw Error('Use reviewed custom Decision import');for(const [i,pin] of descriptor.files.entries()){check(signal);progress('Verifying local model · '+(i+1)+' / '+descriptor.files.length);await readCustomDecisionFile(model as CustomDecisionModel,pin.path,signal,progress);}check(signal);return {prepared:true,bytes:descriptor.files.reduce((n,f)=>n+f.bytes,0)};}

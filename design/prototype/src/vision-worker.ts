@@ -4,7 +4,7 @@ import wasmURL from '../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded
 import mjsURL from '../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url';
 import {configureLocalTransformerRuntime} from './transformers-runtime';
 import {visionManifest,visionReady,visionRuntimeResponse} from './vision-assets';
-import {customVisionModelDescriptor,customVisionReady,customVisionRuntimeResponse,readCustomVisionFile,validateCustomVisionModel} from './custom-vision-assets.ts';
+import {customVisionModelDescriptor,customVisionReady,customVisionRuntimeResponse,readCustomVisionRawFile,validateCustomVisionModel} from './custom-vision-assets.ts';
 import {requireVisionWebGPU} from './vision-webgpu.ts';
 import type {CustomVisionModel} from './model-registry-contract.ts';
 import type {VisionModelIdentity} from './vision-model-identity.ts';
@@ -21,7 +21,7 @@ const visionDtype={embed_tokens:'q4f16',decoder_model_merged:'q4f16',vision_enco
 const identityKey=(identity:VisionModelIdentity)=>`${identity.model}\0${identity.revision}\0${identity.runtime}`;
 const progressText=(value:any)=>typeof value==='string'?value:value?.status==='progress'?`${value.file??'Vision model'} · ${Math.round(value.progress??0)}%`:value?.status??'Loading vision model';
 const ready=()=>activeCustomModel?customVisionReady(activeCustomModel):visionReady();
-const localRuntimeResponse=(path:string)=>activeCustomModel&&String(path).includes('/vision-model/'+activeCustomModel.id+'/')?customVisionRuntimeResponse(String(path),[activeCustomModel],(asset,custom)=>readCustomVisionFile(custom,asset,new AbortController().signal)):visionRuntimeResponse(String(path));
+const localRuntimeResponse=(path:string)=>activeCustomModel&&String(path).includes('/vision-model/'+activeCustomModel.id+'/')?customVisionRuntimeResponse(String(path),[activeCustomModel],(asset,custom)=>readCustomVisionRawFile(custom,asset,new AbortController().signal)):visionRuntimeResponse(String(path));
 env.customCache={match:async(path:any)=>localRuntimeResponse(String(path)),put:async()=>{throw Error('Use explicit vision preparation');}};
 async function unloadLoaded(){
  const oldModel=model,oldProcessor=processor;

@@ -11,6 +11,7 @@ type IO={directory:()=>Promise<FileSystemDirectoryHandle>};
 type Review={model:CustomVisionModel;files:File[];status:'execution-not-tested'};
 const defaultIO:IO={directory:async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-vision-custom-v1',{create:true})};
 const isRecord=(value:unknown):value is Record<string,any>=>!!value&&typeof value==='object'&&!Array.isArray(value);
+export class CustomVisionVerificationError extends Error{constructor(message:string){super(message);this.name='CustomVisionVerificationError';}}
 const check=(signal:AbortSignal)=>{if(signal.aborted)throw Error('Stopped');};
 function packageHash(files:Pin[]){return localVisionModelId(files).slice('local-vision-'.length);}
 
@@ -44,19 +45,22 @@ export async function inspectCustomVisionModel(files:File[],options:{signal?:Abo
  return {model,files:paths.map(path=>mapped.get(path)!),status:'execution-not-tested'};
 }
 
+export async function readCustomVisionRawFile(model:CustomVisionModel,path:string,signal:AbortSignal,io:IO=defaultIO){
+ const declaration=validateCustomVisionModel(model),pin=declaration.files.find(file=>file.path===path);if(!pin)throw Error('Unknown custom Vision asset');check(signal);const directory=await io.directory();check(signal);return (await directory.getFileHandle(pin.sha256)).getFile();
+}
 async function readFile(model:CustomVisionModel,path:string,signal:AbortSignal,io:IO){
- const declaration=validateCustomVisionModel(model),pin=declaration.files.find(file=>file.path===path);if(!pin)throw Error('Unknown custom Vision asset');check(signal);const directory=await io.directory();check(signal);const file=await(await directory.getFileHandle(pin.sha256)).getFile();check(signal);if(file.size!==pin.bytes||await hashLocalModel(file,{signal})!==pin.sha256)throw Error('Custom Vision asset verification failed');return file;
+ const declaration=validateCustomVisionModel(model),pin=declaration.files.find(file=>file.path===path);if(!pin)throw Error('Unknown custom Vision asset');const file=await readCustomVisionRawFile(declaration,path,signal,io);check(signal);if(file.size!==pin.bytes||await hashLocalModel(file,{signal})!==pin.sha256)throw new CustomVisionVerificationError('Custom Vision asset verification failed');return file;
 }
 export async function readCustomVisionFile(model:CustomVisionModel,path:string,signal:AbortSignal,progress:(text:string)=>void=()=>{},io:IO=defaultIO){const file=await readFile(model,path,signal,io);progress('Verified · '+path);return file;}
 async function writeFile(file:File,pin:Pin,signal:AbortSignal,progress:(text:string)=>void,io:IO){
  check(signal);if(file.size!==pin.bytes)throw Error('Custom Vision asset verification failed');
- const reader=file.stream().getReader(),hash=new SHA256();let count=0,last=Date.now(),writer:FileSystemWritableFileStream|undefined;
- try{const directory=await io.directory();check(signal);const handle=await directory.getFileHandle(pin.sha256,{create:true});check(signal);writer=await handle.createWritable();for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;count+=value.length;if(count>pin.bytes)throw Error('Custom Vision asset verification failed');hash.update(value);await writer.write(value);if(Date.now()-last>250){progress('Saving · '+Math.round(count/pin.bytes*100)+'%');last=Date.now();}}check(signal);if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Custom Vision asset verification failed');await writer.close();check(signal);}
- catch(error){await writer?.abort().catch(()=>{});throw error;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ const reader=file.stream().getReader(),hash=new SHA256();let count=0,last=Date.now(),writer:FileSystemWritableFileStream|undefined,directory:FileSystemDirectoryHandle|undefined,existed=true;
+ try{directory=await io.directory();check(signal);try{await directory.getFileHandle(pin.sha256);}catch(err){if((err as Error).name!=='NotFoundError'&&!/missing/i.test((err as Error).message))throw err;existed=false;}const handle=await directory.getFileHandle(pin.sha256,{create:true});check(signal);writer=await handle.createWritable();for(;;){check(signal);const {value,done}=await reader.read();check(signal);if(done)break;count+=value.length;if(count>pin.bytes)throw Error('Custom Vision asset verification failed');hash.update(value);await writer.write(value);if(Date.now()-last>250){progress('Saving · '+Math.round(count/pin.bytes*100)+'%');last=Date.now();}}check(signal);if(count!==pin.bytes||hash.hex()!==pin.sha256)throw Error('Custom Vision asset verification failed');await writer.close();check(signal);}
+ catch(error){await writer?.abort().catch(()=>{});if(directory&&!existed)await directory.removeEntry?.(pin.sha256).catch(()=>{});throw error;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export async function importCustomVisionModel(review:Review,signal:AbortSignal,progress:(text:string)=>void=()=>{},io:IO=defaultIO){
  const model=validateCustomVisionModel(review.model);if(review.status!=='execution-not-tested'||review.files.length!==model.files.length)throw Error('Invalid Vision model review');
- for(const [index,pin] of model.files.entries()){check(signal);const file=review.files[index];if(file.size!==pin.bytes||await hashLocalModel(file,{signal})!==pin.sha256)throw Error('LFM2-VL model files changed');try{await readFile(model,pin.path,signal,io);continue;}catch(error){check(signal);if((error as Error).name!=='NotFoundError'&&!/missing/i.test((error as Error).message))throw error;}await writeFile(file,pin,signal,progress,io);}
+ for(const [index,pin] of model.files.entries()){check(signal);const file=review.files[index];if(file.size!==pin.bytes||await hashLocalModel(file,{signal})!==pin.sha256)throw Error('LFM2-VL model files changed');try{await readFile(model,pin.path,signal,io);continue;}catch(error){check(signal);if(!(error instanceof CustomVisionVerificationError)&&(error as Error).name!=='NotFoundError'&&!/missing/i.test((error as Error).message))throw error;}await writeFile(file,pin,signal,progress,io);}
  check(signal);return model;
 }
 
