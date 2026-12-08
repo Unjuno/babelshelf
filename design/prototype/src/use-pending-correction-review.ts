@@ -15,10 +15,11 @@ export function usePendingCorrectionReview({ ready, suspended, busy, read }: Por
   const [error, setError] = useState('');
   const busyRef = useRef(busy);
   const readRef = useRef(read);
+  const readEpoch = useRef(0);
   busyRef.current = busy;
   readRef.current = read;
 
-  function adoptSaved(value: unknown) {
+  function applySaved(value: unknown) {
     setRaw(value);
     if (value === undefined) {
       setReview(null);
@@ -34,13 +35,19 @@ export function usePendingCorrectionReview({ ready, suspended, busy, read }: Por
     }
   }
 
+  function adoptSaved(value: unknown) {
+    readEpoch.current++;
+    applySaved(value);
+  }
+
   async function refresh() {
+    const ticket = ++readEpoch.current;
     try {
       const value = await read();
-      adoptSaved(value);
+      if (ticket === readEpoch.current) applySaved(value);
       return value;
     } catch (cause) {
-      setError('Could not read saved review');
+      if (ticket === readEpoch.current) setError('Could not read saved review');
       throw cause;
     }
   }
@@ -50,16 +57,18 @@ export function usePendingCorrectionReview({ ready, suspended, busy, read }: Por
     let alive = true;
     const readSavedReview = () => {
       if (busyRef.current()) return;
+      const ticket = ++readEpoch.current;
       void readRef.current().then(value => {
-        if (alive) adoptSaved(value);
+        if (alive && ticket === readEpoch.current && !busyRef.current()) applySaved(value);
       }).catch(() => {
-        if (alive) setError('Could not read saved review');
+        if (alive && ticket === readEpoch.current && !busyRef.current()) setError('Could not read saved review');
       });
     };
     readSavedReview();
     window.addEventListener('focus', readSavedReview);
     return () => {
       alive = false;
+      readEpoch.current++;
       window.removeEventListener('focus', readSavedReview);
     };
   }, [ready, suspended]);
