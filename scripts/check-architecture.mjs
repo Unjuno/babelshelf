@@ -36,19 +36,13 @@ function resolveKnowledgeModule(from,specifier){
  const index=normalized.indexOf(sourcePath);
  return index<0?undefined:resolveRelative(path.join(sourceRoot,'__owner_check__.ts'),`./${normalized.slice(index+sourcePath.length)}`);
 }
-function assertContractHasNoUiFrameworkImport(file,source){
+function assertContractHasNoUiFrameworkImport(file,moduleSpecifiers){
  if(!protectedContracts.has(path.basename(file)))return;
  const framework=/^(?:react|react-dom|react-native)(?:\/|$)/;
- const staticImports=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"]([^'"]+)['"]/g;
- for(const match of source.matchAll(staticImports))if(framework.test(match[1]))throw Error(`Leaf contracts must not depend on UI frameworks: ${path.relative(sourceRoot,file)} -> ${match[1]}`);
- const dynamicImports=/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
- for(const match of source.matchAll(dynamicImports))if(framework.test(match[1]))throw Error(`Leaf contracts must not depend on UI frameworks: ${path.relative(sourceRoot,file)} -> ${match[1]}`);
+ for(const specifier of moduleSpecifiers)if(framework.test(specifier))throw Error(`Leaf contracts must not depend on UI frameworks: ${path.relative(sourceRoot,file)} -> ${specifier}`);
 }
-for(const file of files){
- const source=sourceByFile.get(file);
- assertContractHasNoUiFrameworkImport(file,source);
-}
-const {graph,staticGraph,importTypeEdges,dynamicImportEdges}=collectSourceImportGraph({files,sourceByFile,resolveRelative});
+const {graph,staticGraph,moduleSpecifiersByFile,importTypeEdges,dynamicImportEdges}=collectSourceImportGraph({files,sourceByFile,resolveRelative});
+for(const file of files)assertContractHasNoUiFrameworkImport(file,moduleSpecifiersByFile.get(file));
 const contractTypeOwners=new Map([
  ['ScheduleRule','task-record-contract.ts'],
  ['Task','task-record-contract.ts'],
