@@ -108,7 +108,8 @@ export default {
     if (request.method !== 'POST') {
       return json({ error: 'method-not-allowed' }, 405, { allow: 'POST, OPTIONS', ...headers });
     }
-    if (!String(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
+    const mediaType = String(request.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') {
       return json({ error: 'json-required' }, 415, headers);
     }
 
@@ -126,7 +127,7 @@ export default {
       return json({ ok: true }, 201, headers);
     } catch (error) {
       if (error?.status === 413) return json({ error: 'feedback-too-large' }, 413, headers);
-      if (error instanceof SyntaxError || error instanceof TypeError) {
+      if (error?.status === 400 || error instanceof SyntaxError || error instanceof TypeError) {
         return json({ error: 'invalid-feedback' }, 400, headers);
       }
       return json({ error: 'feedback-unavailable' }, 503, headers);
