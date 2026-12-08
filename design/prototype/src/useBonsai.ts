@@ -44,7 +44,7 @@ export function useBonsai(models:CustomLocalModel[]=[],ready=true,selectedModel=
    if(selectionChanged||engine.current.mustUnloadForRegistryUpdate(webmlChanged,changedRegistrations))await unloadResident(check);
    if(lfmChanged){engine.current.replaceRegistration('lfm-text',{id:'lfm-text',modelIds:[...lfmTextModels.map(model=>model.id),...nextLfm.map(model=>model.id)],describe:(id:string)=>describeLfmText(nextLfm,id),create:()=>createLfmTextBackend(()=>new Worker(new URL('./lfm-text-worker.ts',import.meta.url),{type:'module'}),nextLfm)});lfmConfigured.current=lfmKey;}
    if(lfm3Changed){engine.current.replaceRegistration('lfm3-text',createLfm3Registration(nextRecords,contextSelection.current));lfm3Configured.current=lfm3Key;}
-   if(qwenChanged){engine.current.replaceRegistration('qwen3-text',{id:'qwen3-text',modelIds:customQwen3Models(nextRecords).map(model=>model.id),describe:()=>describeQwen3Text(nextRecords),create:()=>createQwen3TextBackend(()=>new Worker(new URL('./qwen3-text-worker.ts',import.meta.url),{type:'module'}),nextRecords)});qwenConfigured.current=qwenKey;}
+   if(qwenChanged){engine.current.replaceRegistration('qwen3-text',{id:'qwen3-text',modelIds:customQwen3Models(nextRecords).map(model=>model.id),describe:(id:string)=>describeQwen3Text(nextRecords,id),create:()=>createQwen3TextBackend(()=>new Worker(new URL('./qwen3-text-worker.ts',import.meta.url),{type:'module'}),nextRecords)});qwenConfigured.current=qwenKey;}
    const next=withLocalModels(baseManifest,nextRecords);
    const assets=webmlChanged
     ?await engine.current.call('configure',{models:nextRecords,statusModel:target})

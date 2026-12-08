@@ -42,6 +42,7 @@ test('useSpeech.prepare fences stale completion after model switch and restores 
  class FakeSpeechClient{
   statusWhenIdle(){return Promise.resolve(statusValue);}
   call(cmd){if(cmd==='prepare'){pendingPrepare=deferred();return pendingPrepare.promise;}return Promise.resolve('');}
+  callAfterStatus(cmd){return this.call(cmd);}
   stop(){}
  }
  const hook=new Function('useEffect','useRef','useState','SpeechClient','inferenceLeaseManager','Worker','URL',source+';return useSpeech;')(useEffect,useRef,useState,FakeSpeechClient,{acquire:async()=>({protected:false,release:async()=>{}})},function(){},URL);
