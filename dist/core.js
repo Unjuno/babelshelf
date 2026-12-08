@@ -152,9 +152,9 @@ function searchLowMemoryNotes(notes,query,limit,stored,maxResults=20,uniqueOnly=
  let docCount=0,tokenCount=0;
  const visit=(n,fn)=>{
   if(n.state!=='active'||!stored&&!eligible(n,map,memo))return;
-  const v=latest(n),filename=notePath(n).split('/').at(-1).replace(/\.md$/i,'');
+  const v=latest(n),filename=notePath(n).split('/').at(-1).replace(/\.md$/i,''),head=norm(v.title+' '+filename+' '+n.aliases.join(' ')),headTerms=searchTerms(head),headWords=[...words(head),...words(head.replace(/[-_]/g,' '))],headChars=Array.from(head);
   for(const c of searchChunks(v.body,700,stored&&q.includes('/')?q:'')){
-   const text=norm(c.quote),head=norm(v.title+' '+filename+' '+n.aliases.join(' ')),tokens=searchTerms(text),textWords=words(text),headWords=[...words(head),...words(head.replace(/[-_]/g,' '))],present=new Set([...tokens,...searchTerms(head),...headWords,...Array.from(text+head)]);
+   const text=norm(c.quote),tokens=searchTerms(text),textWords=words(text),present=new Set([...tokens,...headTerms,...headWords,...Array.from(text),...headChars]);
    fn({n,v,c,text,head,tokens,textWords,headWords,present});
   }
  };
@@ -207,13 +207,13 @@ export function resolveLinks(note,notes){
 export async function digest(text){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
 export async function makeBackup(notes){const payload={schema:1,createdAt:new Date().toISOString(),notes:clone(notes)};return {format:'mobile-local-brainpack',sha256:await digest(JSON.stringify(payload)),payload};}
 export function checkNotes(notes){
- if(!Array.isArray(notes)||notes.length>20000)throw Error('Invalid note count');const ids=new Set();
+ if(!Array.isArray(notes)||notes.length>20000)throw Error('Invalid note count');const byId=new Map();
  for(const n of notes){
-  if(!n||typeof n.id!=='string'||!n.id||ids.has(n.id)||!['active','withdrawn'].includes(n.state)||!['original','generated'].includes(n.kind)||!Array.isArray(n.aliases)||n.aliases.some(a=>typeof a!=='string')||!Array.isArray(n.sources)||!Array.isArray(n.revisions)||!n.revisions.length)throw Error('Invalid note schema');ids.add(n.id);
+  if(!n||typeof n.id!=='string'||!n.id||byId.has(n.id)||!['active','withdrawn'].includes(n.state)||!['original','generated'].includes(n.kind)||!Array.isArray(n.aliases)||n.aliases.some(a=>typeof a!=='string')||!Array.isArray(n.sources)||!Array.isArray(n.revisions)||!n.revisions.length)throw Error('Invalid note schema');byId.set(n.id,n);
   for(const [i,v]of n.revisions.entries())if(!v||v.version!==i+1||typeof v.title!=='string'||typeof v.body!=='string'||v.body.length>10000000||typeof v.at!=='string')throw Error('Invalid revision');
  }
  for(const n of notes)for(const v of n.revisions)if(v.path!==undefined)normalizePath(v.path);assertPaths(notes);
- for(const n of notes)for(const r of n.sources){const v=notes.find(n=>n.id===r.noteId)?.revisions.find(v=>v.version===r.revision);if(!v||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start||r.end>v.body.length||v.body.slice(r.start,r.end)!==r.quote||!validCitedQuote(r))throw Error('Invalid source reference');}
+ for(const n of notes)for(const r of n.sources){const target=byId.get(r.noteId),v=target&&Number.isInteger(r.revision)&&r.revision>=1?target.revisions[r.revision-1]:undefined;if(!v||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start||r.end>v.body.length||v.body.slice(r.start,r.end)!==r.quote||!validCitedQuote(r))throw Error('Invalid source reference');}
  return true;
 }
 export async function parseBackup(text){
