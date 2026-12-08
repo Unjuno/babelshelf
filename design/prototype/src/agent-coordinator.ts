@@ -207,7 +207,7 @@ export async function coordinateAgentTurn(input:{
    // A request to search and answer implies reading the sole matching source.
    // Do not ask a small planner to remember an unstated internal step, and do
    // not guess when search is empty or ambiguous.
-   if(latest?.tool==='memory.search'&&!latest.error&&requestsImplicitSearchReadAnswer(input.question)&&allowedTools.some(tool=>tool.id==='memory.search')){
+   if(latest?.tool==='memory.search'&&!latest.error&&requestsImplicitSearchReadAnswer(input.question)&&allowedTools.some(tool=>tool.id==='memory.read')){
     const ids=[...new Set(latestSearchNoteIds)];
     if(ids.length===1)return {action:'tool' as const,tool:'memory.read',arguments:{query:ids[0]}};
    }
