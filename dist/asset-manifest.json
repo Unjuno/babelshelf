@@ -28,8 +28,8 @@
     },
     {
       "path": "./core.js",
-      "bytes": 20782,
-      "sha256": "c89e17208ee15f3927c14a8d6f6825a0b302ac195ab9b77fb5470b0a9b96f159"
+      "bytes": 21144,
+      "sha256": "cb85d8f57d2db44ea19adf0fc0e2ddfbc69fd7fd1dec972ab97545b7abf0b6a2"
     },
     {
       "path": "./diagnostics.js",
@@ -188,8 +188,8 @@
     },
     {
       "path": "./sw.js",
-      "bytes": 1866,
-      "sha256": "9c12d1d4d862a677a029d62ce36b53cafab04f39431dc4b04e64105c5aeefbe6"
+      "bytes": 2124,
+      "sha256": "364b0efc275f40ae84bc428679bb3984e25c8b5287403778555088d52a8b3220"
     },
     {
       "path": "./ui.js",
