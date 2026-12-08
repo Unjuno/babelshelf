@@ -32,7 +32,7 @@ export function createSemanticEmbeddingWorkerHandler(ports:{
   const texts=checkedTexts(value),inputs=tokenizer(texts,{padding:true,truncation:true,max_length:512});
   return withTensorResources(async own=>{
    for(const tensor of Object.values(inputs))own(tensor);
-   const outputs=await model(inputs),hidden=own(outputs.last_hidden_state??outputs.token_embeddings);
+   const outputs=await model(inputs);for(const tensor of Object.values(outputs??{}))own(tensor);const hidden=outputs?.last_hidden_state??outputs?.token_embeddings;
    if(!hidden||hidden.dims?.length!==3||hidden.dims[0]!==texts.length||hidden.dims[2]!==manifest.dimensions)throw Error('Embedding output shape mismatch');
    const pooled=own(hidden.slice(null,0)),normalized=own(pooled.normalize(2,-1)),rows=normalized.tolist();
    if(!Array.isArray(rows)||rows.length!==texts.length||rows.some(row=>!Array.isArray(row)||row.length!==manifest.dimensions||row.some(value=>!Number.isFinite(value))))throw Error('Invalid embedding output');
@@ -62,9 +62,9 @@ export function createSemanticEmbeddingWorkerHandler(ports:{
      progress('Verifying embedding model');
      validateConfig(JSON.parse(await(await store.read('config.json',active.signal)).text()),manifest);
      progress('Loading embedding model · WASM');
-     tokenizer=await loadTokenizer(manifest.repository,{local_files_only:true,revision:manifest.revision});check();
      let loadedModel:any=null;
      try{
+      tokenizer=await loadTokenizer(manifest.repository,{local_files_only:true,revision:manifest.revision});check();
       loadedModel=await loadModel(manifest.repository,{local_files_only:true,revision:manifest.revision,device:manifest.device,dtype:manifest.dtype});
       check();
       model=loadedModel;

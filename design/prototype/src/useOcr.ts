@@ -10,7 +10,7 @@ export function useOcr(language:OcrLanguage,enabled:boolean){
   let alive=true;const ticket=++epoch.current;setReady(false);verified.current=null;
   if(!enabled){setChecking(false);return;}
   setChecking(true);
-  ocrReady(language).then(value=>{if(alive&&ticket===epoch.current&&selection.current===selected){verified.current=value?selected:null;setReady(value);setChecking(false);}});
+  ocrReady(language).then(value=>{if(alive&&ticket===epoch.current&&selection.current===selected){verified.current=value?selected:null;setReady(value);setChecking(false);}}).catch(()=>{if(alive&&ticket===epoch.current&&selection.current===selected){verified.current=null;setReady(false);setChecking(false);}});
   return()=>{alive=false;controller.current?.abort(new DOMException('Image reader selection changed','AbortError'));};
  },[language,enabled]);
  useEffect(()=>()=>controller.current?.abort(new DOMException('Stopped','AbortError')),[]);
