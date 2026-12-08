@@ -150,6 +150,7 @@ export async function coordinateAgentTurn(input:{
  let customEvidence:ReturnType<typeof agentEvidenceFromCalls>=[];
  let pendingCustomCommit:(()=>typeof customEvidence)|null=null;
  let pendingCustomSources:(()=>typeof customEvidence)|null=null;
+ let pendingWebSnapshots:WebSnapshot[]|null=null;
  // Host observations are scoped to an exact attempt, outside custom JSON.
  // Failed, skipped or omitted calls cannot inherit another call's sources.
  const customSourcesByAttempt=new Map<number,typeof customEvidence>();
@@ -251,18 +252,19 @@ export async function coordinateAgentTurn(input:{
    const synthetic=call.tool===DEFERRED_TOOL_SEARCH_ID||call.tool===DEFERRED_TOOL_READ_SKILL_ID;
    const identity=synthetic?{builtin:call.tool,version:1}:await registry.identity(call.tool);
    const activityInput=projectAgentActivityInput(call.tool,call.arguments,identity);
-   pendingCustomCommit=null;pendingCustomSources=null;let projected:unknown,projectedReady=false,acceptedEvidence:typeof customEvidence|undefined,acceptedSources:typeof customEvidence|undefined;
+   pendingCustomCommit=null;pendingCustomSources=null;pendingWebSnapshots=null;let projected:unknown,projectedReady=false,acceptedEvidence:typeof customEvidence|undefined,acceptedSources:typeof customEvidence|undefined,acceptedWebSnapshots:WebSnapshot[]|undefined;
    const project=(value:unknown)=>{
     const result=projectAgentToolResult(call.tool,value,input.snapshot.harness.maxResultChars),serialized=JSON.stringify(result);
     if(typeof serialized!=='string'||serialized.length>input.snapshot.harness.maxResultChars)throw new AgentToolResultTooLargeError();
     const evidence=pendingCustomCommit?.();
     const activity=projectAgentActivityResult(call.tool,value,input.snapshot.harness.maxResultChars);
-    projected=result;projectedReady=true;acceptedEvidence=evidence;acceptedSources=pendingCustomSources?.();return activity;
+    projected=result;projectedReady=true;acceptedEvidence=evidence;acceptedSources=pendingCustomSources?.();acceptedWebSnapshots=pendingWebSnapshots??undefined;return activity;
    };
    const result=await input.trace(call.tool as ActivityTool,{execution,activeToolIds:allowedTools.map(tool=>tool.id),...(activityInput&&typeof activityInput==='object'&&!Array.isArray(activityInput)?activityInput as Record<string,unknown>:{input:activityInput})},work,project);
    if(!projectedReady)project(result);
    input.check();if(acceptedEvidence)customEvidence=acceptedEvidence;
    if(acceptedSources?.length)customSourcesByAttempt.set(attemptIndex,structuredClone(acceptedSources));
+   if(acceptedWebSnapshots?.length)webSourcesByAttempt.set(attemptIndex,acceptedWebSnapshots);
    // Guide reading reveals execution schema only after projection and receipt
    // persistence. Names come from the active registry, not search history.
    if(call.tool===DEFERRED_TOOL_READ_SKILL_ID){
@@ -342,7 +344,7 @@ export async function coordinateAgentTurn(input:{
        if(item.rawContentStatus!=='ok'||typeof item.pageText!=='string')return [];
        try{return [createWebSnapshot({id:crypto.randomUUID(),sessionId:webSessionId,provider:'RustXNG',url:item.url,title:item.title,retrievedAt,text:item.pageText})];}catch{return [];}
       });
-      if(snapshots.length)webSourcesByAttempt.set(attemptIndex,snapshots);
+      if(snapshots.length)pendingWebSnapshots=snapshots;
      }
     }
     if(transaction){input.check();pendingCustomCommit=transaction.commit;pendingCustomSources=transaction.observed;}
@@ -360,5 +362,7 @@ export async function coordinateAgentTurn(input:{
   }
  }
  const budgetReason=loop.budgetCause==='context'?'context':loop.budgetCause==='source-capacity'?'source-capacity':loop.budgetCause==='no-progress'?'no-progress':loop.budgetCause==='tool-limit'?(activityLimit===null?'profile-limit':profileLimit===null||activityLimit<profileLimit?'activity-capacity':profileLimit<activityLimit?'profile-limit':'both-limits'):undefined;
- return {final:loop.final,calls:loop.calls,customEvidence,webSnapshots:[...webSourcesByAttempt.values()].flat(),context,budgetExhausted:loop.budgetExhausted===true,...(budgetReason?{budgetReason}:{}),snapshot:input.snapshot};
+ const usableAttempts=new Set(loop.calls);
+ const webSnapshots=[...webSourcesByAttempt.entries()].filter(([attemptIndex])=>{const attempt=loop.attempts[attemptIndex];return !!attempt&&!attempt.error&&usableAttempts.has(attempt);}).flatMap(([,snapshots])=>snapshots);
+ return {final:loop.final,calls:loop.calls,customEvidence,webSnapshots,context,budgetExhausted:loop.budgetExhausted===true,...(budgetReason?{budgetReason}:{}),snapshot:input.snapshot};
 }
