@@ -1,8 +1,14 @@
 # Architecture review and target — 2026-10-28
 
-## Current architecture work queue and decision log · 2026-12-08
+## Current architecture work queue and decision log · 2026-12-09
 
 The source-of-truth module/state map is in [ARCHITECTURE.md](ARCHITECTURE.md). This queue tracks structural work, not product release gates; the latter remain in [REMAINING-GATES.md](REMAINING-GATES.md). A batch is complete only after all callers move, the old path is removed, focused verification passes and any new invariant is enforceable.
+
+### Integration checkpoint · 2026-12-09
+
+The current local `main` is clean at `7bf794478c297c7ffb1eef00250d86857974f8ef`, matching `origin/main`. GitHub has **0 open PRs** and one open issue, [#322](https://github.com/Unjuno/babelshelf/issues/322), which owns the remaining local-inference reliability and measurement work. PRs [#411](https://github.com/Unjuno/babelshelf/pull/411) through [#415](https://github.com/Unjuno/babelshelf/pull/415) are merged; the integrated changes cover architecture-ledger reconciliation, runtime/worker lifecycle guards, bounded run-store scans, planner/grounding error guards, and storage/search/service-worker performance. PR #413 exact-head CI [48171221701](https://github.com/Unjuno/babelshelf/actions/runs/48171221701), PR #415 exact-head CI [48175555035](https://github.com/Unjuno/babelshelf/actions/runs/48175555035), and post-merge `main` CI [48178401915](https://github.com/Unjuno/babelshelf/actions/runs/48178401915) succeeded. `npm run check` currently reports 416 production sources, 326 test sources, 1,388 static dependency edges, 16 inline type-import edges, 39 literal dynamic imports, and zero cycles.
+
+The local checkout still has 20 branch refs and 13 registered worktrees, including detached and dirty historical worktrees. These are **not** evidence of unmerged GitHub PRs: the remote PR queue is empty. They have not been bulk-deleted; each remaining non-main tip needs comparison to current `main` and its PR/issue history before cleanup or porting, and dirty worktree contents must be preserved. This inventory is a snapshot, not a claim that all historical branches have been fully reconciled. The active next product/reliability task is issue #322; public release status remains governed by [REMAINING-GATES.md](REMAINING-GATES.md).
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
