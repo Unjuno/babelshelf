@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {collectSourceImportGraph} from './architecture-import-graph.mjs';
 
 const sourceRoot=path.resolve('design/prototype/src');
 const testRoot=path.resolve('design/prototype/tests');
@@ -19,7 +20,7 @@ async function collect(directory,destination){
 await collect(sourceRoot,files);
 await collect(testRoot,testFiles);
 await collect(qaRoot,qaFiles);
-const fileSet=new Set(files),graph=new Map(files.map(file=>[file,[]])),staticGraph=new Map(files.map(file=>[file,[]]));
+const fileSet=new Set(files);
 const sourceByFile=new Map(await Promise.all(files.map(async file=>[file,await fs.readFile(file,'utf8')])));
 const testSourceByFile=new Map(await Promise.all(testFiles.map(async file=>[file,await fs.readFile(file,'utf8')])));
 const qaSourceByFile=new Map(await Promise.all(qaFiles.map(async file=>[file,await fs.readFile(file,'utf8')])));
@@ -35,20 +36,6 @@ function resolveKnowledgeModule(from,specifier){
  const index=normalized.indexOf(sourcePath);
  return index<0?undefined:resolveRelative(path.join(sourceRoot,'__owner_check__.ts'),`./${normalized.slice(index+sourcePath.length)}`);
 }
-function assertDynamicImportsAreLiteral(file,source){
- const methodDeclarations=new Set([...source.matchAll(/\b(?:async\s+)?import\s*\([^)]*\)\s*\{/g)].map(match=>match.index+match[0].search(/\bimport/)));
- for(const match of source.matchAll(/\bimport\s*\(/g)){
-  if(methodDeclarations.has(match.index)||/\.\s*$/.test(source.slice(0,match.index)))continue;
-  let argument=match.index+match[0].length;
-  while(argument<source.length){
-   if(/\s/.test(source[argument])){argument++;continue;}
-   if(source.startsWith('//',argument)){const end=source.indexOf('\n',argument+2);argument=end<0?source.length:end+1;continue;}
-   if(source.startsWith('/*',argument)){const end=source.indexOf('*/',argument+2);argument=end<0?source.length:end+2;continue;}
-   break;
-  }
-  if(source[argument]!=="'"&&source[argument]!=="\"")throw Error(`Dynamic imports must use a literal module path: ${path.relative(sourceRoot,file)}`);
- }
-}
 function assertContractHasNoUiFrameworkImport(file,source){
  if(!protectedContracts.has(path.basename(file)))return;
  const framework=/^(?:react|react-dom|react-native)(?:\/|$)/;
@@ -57,28 +44,11 @@ function assertContractHasNoUiFrameworkImport(file,source){
  const dynamicImports=/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
  for(const match of source.matchAll(dynamicImports))if(framework.test(match[1]))throw Error(`Leaf contracts must not depend on UI frameworks: ${path.relative(sourceRoot,file)} -> ${match[1]}`);
 }
-let importTypeEdges=0,dynamicImportEdges=0;
 for(const file of files){
  const source=sourceByFile.get(file);
- assertDynamicImportsAreLiteral(file,source);
  assertContractHasNoUiFrameworkImport(file,source);
- const staticImport=/\b(?:import|export)\s+(?:type\s+)?(?:[^'";\n]+?\s+from\s+)?['"](\.[^'"]+)['"]/g;
- for(const match of source.matchAll(staticImport)){
-  const target=resolveRelative(file,match[1]);
-  if(target){graph.get(file).push(target);staticGraph.get(file).push(target);}
- }
- const inlineTypeImports=[/\btypeof\s+import\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g,/(?<!typeof )\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)\s*\.[A-Z][\w$]*/g];
- for(const pattern of inlineTypeImports)for(const match of source.matchAll(pattern)){
-  const target=resolveRelative(file,match[1]);
-  if(target){graph.get(file).push(target);staticGraph.get(file).push(target);importTypeEdges++;}
- }
- for(const match of source.matchAll(/\bimport\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g)){
-  const before=source.slice(0,match.index),after=source.slice(match.index+match[0].length);
-  if(/\btypeof\s*$/.test(before)||/^\s*\.[A-Z][\w$]*/.test(after))continue;
-  const target=resolveRelative(file,match[1]);
-  if(target){graph.get(file).push(target);dynamicImportEdges++;}
- }
 }
+const {graph,staticGraph,importTypeEdges,dynamicImportEdges}=collectSourceImportGraph({files,sourceByFile,resolveRelative});
 const contractTypeOwners=new Map([
  ['ScheduleRule','task-record-contract.ts'],
  ['Task','task-record-contract.ts'],
@@ -438,4 +408,4 @@ if(!memoryRecoverBody.includes('this.startTransaction')||!memoryRecoverBody.incl
 const conversation=path.join(sourceRoot,'conversation.ts');
 for(const owner of ['dialogue-planner.ts','dialogue-agent.ts'])if(graph.get(conversation)?.includes(path.join(sourceRoot,owner)))throw Error(`conversation.ts must not re-export or import ${owner}`);
 const edgeCount=[...graph.values()].reduce((count,edges)=>count+edges.length,0);
-console.log(`Architecture contracts / knowledge owners / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${testFiles.length} test sources checked for contract ownership · ${edgeCount-importTypeEdges-dynamicImportEdges} static imports · ${importTypeEdges} inline type-import edges · ${dynamicImportEdges} literal dynamic imports · 0 cycles`);
+console.log(`Architecture contracts / knowledge owners / deferred backup dependency / acyclic source graph: PASS · ${files.length} source files · ${testFiles.length} test sources checked for contract ownership · ${edgeCount-importTypeEdges-dynamicImportEdges} static dependency edges · ${importTypeEdges} inline type-import edges · ${dynamicImportEdges} literal dynamic imports · 0 cycles`);
