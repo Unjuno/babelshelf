@@ -93,8 +93,8 @@
     },
     {
       "path": "./lfm-adapter.js",
-      "bytes": 19684,
-      "sha256": "ec537dbded532e773f8ec0893cf3c8e706ad92418656a2e0201b323851b08e3b"
+      "bytes": 21098,
+      "sha256": "b3763ea48d5a09fb939b0e864d43d04da62d8323e2aca34682e7675a13cf5527"
     },
     {
       "path": "./lfm-model-manifest.json",
@@ -128,8 +128,8 @@
     },
     {
       "path": "./model-worker.js",
-      "bytes": 16294,
-      "sha256": "7cf6179cb29bdc97643b4af67d675b366ba21d0f9fbcf780248d3acdeb5a85b3"
+      "bytes": 16407,
+      "sha256": "b22997e7537c939ce4db1759c3e064afb5437e2ad082c3d981100e4e828265ba"
     },
     {
       "path": "./native-answer-preview.js",
@@ -173,8 +173,8 @@
     },
     {
       "path": "./storage.js",
-      "bytes": 3773,
-      "sha256": "31a635af73afa228aee67f962bc86db990f289f9b92fc9d0a0d5c5e56b8b06ac"
+      "bytes": 4090,
+      "sha256": "6321ae76ed5b215b93d3ed4d58c0789b1d0f48462d10f8a3009051091f17b48f"
     },
     {
       "path": "./streaming-sha256.js",
@@ -189,7 +189,7 @@
     {
       "path": "./sw.js",
       "bytes": 1866,
-      "sha256": "d2c78a9a8c691ca67e03f7610aa337861c74ce9418f6fa04fc26d4c08573fba9"
+      "sha256": "9c12d1d4d862a677a029d62ce36b53cafab04f39431dc4b04e64105c5aeefbe6"
     },
     {
       "path": "./ui.js",

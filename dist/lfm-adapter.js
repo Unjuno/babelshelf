@@ -30,10 +30,10 @@ export class PreparedGgufAdapter {
  // reasoning in transient assistant history only; never stream it as an answer.
  templateOptions(nativeTools=false){return this.architecture==='lfm3'?{chat_template_kwargs:{enable_thinking:nativeTools,preserve_thinking:false}}:this.architecture==='qwen3'?{chat_template_kwargs:{enable_thinking:false}}:{};}
  samplingOptions(){return this.architecture==='lfm3'?{temperature:0.1,top_k:50,repeat_penalty:1.1}:{temperature:0};}
- async preflightBackend(backend){if(!['cpu','webgpu'].includes(backend))throw Error('Select explicit backend');if(this.architecture==='qwen3'&&backend!=='cpu')throw Error('Qwen3 adapter is CPU only');if(backend==='webgpu'){const controller=new AbortController();this.preflightController=controller;try{await requestHighPerformanceAdapter(globalThis.navigator?.gpu,{signal:controller.signal});}finally{if(this.preflightController===controller)this.preflightController=null;}}}
+ async preflightBackend(backend,signal){if(!['cpu','webgpu'].includes(backend))throw Error('Select explicit backend');if(this.architecture==='qwen3'&&backend!=='cpu')throw Error('Qwen3 adapter is CPU only');if(backend==='webgpu'){signal?.throwIfAborted();const controller=new AbortController();this.preflightController=controller;const stop=()=>controller.abort();signal?.addEventListener('abort',stop,{once:true});try{await requestHighPerformanceAdapter(globalThis.navigator?.gpu,{signal:controller.signal});}finally{signal?.removeEventListener('abort',stop);if(this.preflightController===controller)this.preflightController=null;}}}
  async load(file,id,{backend,signal,preflighted=false}={}){
   if(this.busy||this.runtime)throw Error('Unload model first');const model=this.models.find(m=>m.id===id);if(!model)throw Error('Unknown GGUF model');this.busy=true;const loadStart=this.clock(),epoch=this.epoch,check=()=>{signal?.throwIfAborted();if(epoch!==this.epoch)throw Error('Stopped');};let runtime;
-  try{check();if(preflighted!==true)await this.preflightBackend(backend);check();this.promptCacheReady=false;const maxContext=model.localModel?.inspection?.contextLength??model.contextTokens;if(!localTextContextOptions(maxContext,model.engine).includes(model.contextTokens))throw Error('Unsupported model context window');
+  try{check();if(preflighted!==true)await this.preflightBackend(backend,signal);check();this.promptCacheReady=false;const maxContext=model.localModel?.inspection?.contextLength??model.contextTokens;if(!localTextContextOptions(maxContext,model.engine).includes(model.contextTokens))throw Error('Unsupported model context window');
     // Full SWA storage enables the measured LFM3 checkpoint-reuse path, but scales with the configured context instead of its 256-token SWA window. Keep the verified 8K optimization; use bounded SWA storage for larger contexts without lowering the selected context.
     this.promptCacheEnabled=this.reusePrompt&&(this.architecture!=='lfm3'||model.contextTokens<=8192);
     let verificationStarted=false,lastPercent=-1;const progress=(bytes,total)=>{if(!verificationStarted){verificationStarted=true;this.onProgress('Verifying model');}const percent=Math.floor(bytes/total*100);if(percent!==lastPercent){lastPercent=percent;this.onProgress(`Verifying model · ${percent}%`);}};if(file.size!==model.file.bytes)throw Error('Model integrity mismatch');
@@ -93,7 +93,7 @@ export class PreparedGgufAdapter {
      }
      const fn=part.function;
      if(fn?.name!==undefined){
-      if(typeof fn.name!=='string'||fn.name.length>128)throw Error('Invalid native tool name');
+      if(typeof fn.name!=='string'||call.name.length+fn.name.length>128)throw Error('Invalid native tool name');
       call.name+=fn.name;
      }
      if(fn?.arguments!==undefined){

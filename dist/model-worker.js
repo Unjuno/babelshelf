@@ -115,12 +115,13 @@ onmessage=async({data})=>{
     if(args.decodePipelineDepth!==undefined&&![1,4].includes(args.decodePipelineDepth))throw Error('Unsupported diagnostic decode pipeline');
     if(args.resetSession===true){countedInput=null;session.reset();}
     const responseOptions={enable_thinking:false,...(args.responseTool?{tools:nativeResponseTools(args.responseTool)}:{})};
-    const countStarted=performance.now(),count=countInput(args.messages,responseOptions),countMs=performance.now()-countStarted;if(count.prompt_tokens+args.maxTokens>model.contextLength)throw Error(`Context limit · ${count.prompt_tokens} tokens`);
+    const maxTokens=args.maxTokens??256;if(!Number.isSafeInteger(maxTokens)||maxTokens<1)throw Error('Output budget exceeded');
+    const countStarted=performance.now(),count=countInput(args.messages,responseOptions),countMs=performance.now()-countStarted;if(count.prompt_tokens+maxTokens>model.contextLength)throw Error(`Context limit · ${count.prompt_tokens} tokens`);
     countedInput=null; // Generation changes session prefix/cache state.
     const start=performance.now();let first=null,last=null,text='',chunks=0;const toolCalls=[];
     const sampling=args.profile==='bonsai-nonthinking'?{do_sample:true,temperature:.7,top_p:.8,top_k:20,min_p:0,seed:args.seed??0}:{do_sample:false};
     const memoryBefore=model.memoryStats?.()??null;
-    const stream=session.generate(args.messages,{max_new_tokens:args.maxTokens??256,...responseOptions,...sampling,...(args.decodePipelineDepth!==undefined?{decode_pipeline_depth:args.decodePipelineDepth}:{}),signal:controller.signal});
+    const stream=session.generate(args.messages,{max_new_tokens:maxTokens,...responseOptions,...sampling,...(args.decodePipelineDepth!==undefined?{decode_pipeline_depth:args.decodePipelineDepth}:{}),signal:controller.signal});
     for await(const event of stream){if(event.type==='text'){text+=event.text;first??=performance.now();last=performance.now();chunks++;send(id,'text',event.text);}else if(event.type==='tool_call'&&args.responseTool)toolCalls.push(event.tool_call);else if(event.type==='prefill')send(id,'progress',`Prefill · ${event.done} / ${event.total}`);}
     const raw=await stream.result,elapsedMs=performance.now()-start,outputTokens=raw?.usage?.completion_tokens,reported=key=>Number.isFinite(raw?.timings?.[key])&&raw.timings[key]>=0?raw.timings[key]:null;
     const reportedTokens=key=>Number.isSafeInteger(raw?.usage?.[key])&&raw.usage[key]>=0?raw.usage[key]:null;
