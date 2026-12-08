@@ -17,7 +17,7 @@ export function openDB(name='mlb-memory-v1',timeoutMs=15000){
   q.onblocked=()=>finish(reject,Error('Local storage is blocked by another tab. Close other BabelShelf tabs and reopen the app. Your saved data was not changed.'));
  });
 }
-export async function db(name='mlb-memory-v1'){let opening=pending.get(name);if(opening){const database=await opening;if(!isDBClosed(database))return database;pending.delete(name);}opening=openDB(name);pending.set(name,opening);try{return await opening;}catch(error){if(pending.get(name)===opening)pending.delete(name);throw error;}}
+export async function db(name='mlb-memory-v1'){while(true){let opening=pending.get(name);if(opening){const database=await opening;if(!isDBClosed(database))return database;if(pending.get(name)===opening)pending.delete(name);continue;}opening=openDB(name);pending.set(name,opening);try{return await opening;}catch(error){if(pending.get(name)===opening)pending.delete(name);throw error;}}}
 export function txValue(database,store,mode,run){return new Promise((resolve,reject)=>{const t=database.transaction(store,mode);let q;try{q=run(t.objectStore(store),t);}catch(e){t.abort();reject(e);return;}t.oncomplete=()=>resolve(q?.result);t.onabort=t.onerror=()=>reject(t.error??Error('Save failed'));});}
 export async function allNotes(){return txValue(await db(),'notes','readonly',s=>s.getAll());}
 export async function saveNote(note,expected=null,database=null){
