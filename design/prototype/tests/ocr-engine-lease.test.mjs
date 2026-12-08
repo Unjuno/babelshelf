@@ -5,7 +5,7 @@ import {stripTypeScriptTypes} from 'node:module';
 
 const sourceUrl=new URL('../src/ocr-engine.ts',import.meta.url);
 
-test('recognizeRaster rejects and releases its lease when the worker fails between calls',async()=>{
+for(const failureMode of ['worker-error','operation-timeout'])test(`recognizeRaster rejects and releases its lease when ${failureMode} fires between calls`,async()=>{
  const raw=await readFile(sourceUrl,'utf8');
  const source=stripTypeScriptTypes(raw.replace(/^import .*;\s*$/gm,'').replace(/export async function /g,'async function '));
  let activeLeases=0,terminated=0,revoked=0,timerCallback;
@@ -19,7 +19,7 @@ test('recognizeRaster rejects and releases its lease when the worker fails betwe
    }
    if(message.action==='load')queueMicrotask(()=>{
     this.onmessage?.({data:{jobId:message.jobId,status:'resolve',data:null}});
-    this.onerror?.();
+    if(failureMode==='worker-error')this.onerror?.();else timerCallback?.();
    });
   }
   terminate(){terminated++;}
@@ -50,7 +50,7 @@ test('recognizeRaster rejects and releases its lease when the worker fails betwe
   );
   await assert.rejects(
    recognizeRaster(new Uint8Array(4),2,2,'eng',new AbortController().signal,()=>{}),
-   /OCR runtime failed/
+   failureMode==='worker-error'?/OCR runtime failed/:/Image reading timed out/
   );
   assert.equal(typeof timerCallback,'function','the operation timer was installed');
   assert.equal(activeLeases,0,'the inference lease is released after a gap failure');
