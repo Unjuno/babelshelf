@@ -173,8 +173,9 @@ export class KnowledgeStore {
  async settingsRecoveryHistory(noteId:string){
   const tx=await this.startTransaction(['notes','runs'],'readonly');return new Promise<{id:string;appliedAt:string;source:any}[]>((resolve,reject)=>{
    const notes=tx.objectStore('notes').getAll(),q=tx.objectStore('runs').getAll(IDBKeyRange.bound('ui-v1-settings-restore-','ui-v1-settings-restore-\uffff'));
-   let rows:{id:string;appliedAt:string;source:any}[]=[],error:unknown;
-   q.onsuccess=()=>{try{for(const receipt of q.result){validateSettingsRestoreReceipt('ui-v1-settings-restore-'+receipt.id,receipt,notes.result);const change=receipt.changes.find((c:any)=>c.noteId===noteId);if(change)rows.push({id:receipt.id,appliedAt:receipt.appliedAt,source:change.source});}rows.sort((a,b)=>b.appliedAt.localeCompare(a.appliedAt));}catch(e){error=e;tx.abort();}};
+   let pending=2,rows:{id:string;appliedAt:string;source:any}[]=[],error:unknown;
+   const commit=()=>{if(--pending)return;try{for(const receipt of q.result){validateSettingsRestoreReceipt('ui-v1-settings-restore-'+receipt.id,receipt,notes.result);const change=receipt.changes.find((c:any)=>c.noteId===noteId);if(change)rows.push({id:receipt.id,appliedAt:receipt.appliedAt,source:change.source});}rows.sort((a,b)=>b.appliedAt.localeCompare(a.appliedAt));}catch(e){error=e;tx.abort();}};
+   notes.onsuccess=commit;q.onsuccess=commit;
    tx.oncomplete=()=>resolve(rows);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Recovery history unavailable'));
   });
  }
@@ -271,14 +272,14 @@ export class KnowledgeStore {
      if(reviewed.length!==1||!current||!equal(current,reviewed[0]))throw Error('Settings changed · cancel and reopen');
     }
     const updated=applyKnowledgeChanges(q.result,before,restoreDefaultPreferences(before));
-    for(const note of updated)if(!equal(q.result.find(n=>n.id===note.id),note))store.put(note);
+    const beforeById=new Map(q.result.map(n=>[n.id,n]));for(const note of updated)if(!equal(beforeById.get(note.id),note))store.put(note);
     done();
    }catch(e){fail(e);}
   };});
  }
  async commit(before:NoteView[],after:NoteView[]){
   before=structuredClone(before);after=structuredClone(after);return this.transaction<NoteView[]>(['notes','settings'],'readwrite',(tx,done,fail)=>{const store=tx.objectStore('notes'),q=store.getAll(),folders=tx.objectStore('settings').get('ui-v1-folders'),dialogue=tx.objectStore('settings').get('ui-v1-dialogue');let pending=3,views:NoteView[];
-   const commit=()=>{if(--pending)return;try{const updated=applyKnowledgeChanges(q.result,before,after,dialogue.result);assertFolderNamespace(updated,folders.result??[]);for(const n of updated)if(!equal(q.result.find(x=>x.id===n.id),n))store.put(n);views=updated.filter(n=>n.state==='active').map(projectNote);done(views);}catch(error){fail(error);}};q.onsuccess=commit;folders.onsuccess=commit;dialogue.onsuccess=commit;
+   const commit=()=>{if(--pending)return;try{const updated=applyKnowledgeChanges(q.result,before,after,dialogue.result);assertFolderNamespace(updated,folders.result??[]);const beforeById=new Map(q.result.map(x=>[x.id,x]));for(const n of updated)if(!equal(beforeById.get(n.id),n))store.put(n);views=updated.filter(n=>n.state==='active').map(projectNote);done(views);}catch(error){fail(error);}};q.onsuccess=commit;folders.onsuccess=commit;dialogue.onsuccess=commit;
   });
  }
   /** Revision a user-edited file through one explicit CAS operation; the UI never constructs a storage-wide diff. */
@@ -303,7 +304,7 @@ export class KnowledgeStore {
    const commit=()=>{if(--pending)return;try{
     if(!equal(folders.result,expectedFolders))throw Error('Folders changed · reopen before renaming');
     const plan=planFolderRename(rows.result,folders.result??[],from,name,expectedNotes);
-    assertFolderNamespace(plan.records,plan.folders);for(const note of plan.records)if(!equal(rows.result.find(n=>n.id===note.id),note))notes.put(note);
+    assertFolderNamespace(plan.records,plan.folders);const beforeById=new Map(rows.result.map(n=>[n.id,n]));for(const note of plan.records)if(!equal(beforeById.get(note.id),note))notes.put(note);
     settings.put(plan.folders,'ui-v1-folders');result={folders:plan.folders,from:plan.from,to:plan.to};
    }catch(e){error=e;tx.abort();}};rows.onsuccess=commit;folders.onsuccess=commit;
    tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Folder rename failed'));
@@ -316,7 +317,7 @@ export class KnowledgeStore {
    const commit=()=>{if(--pending)return;try{
     if(!equal(folders.result,expectedFolders)||!equal(trash.result,expectedTrash))throw Error('Recovery data changed · reopen app');
     const plan=planMemoryRecovery(rows.result,folders.result??[],trash.result??[],action);
-    assertFolderNamespace(plan.records,plan.folders);for(const note of plan.records)if(!equal(rows.result.find(n=>n.id===note.id),note))notes.put(note);
+    assertFolderNamespace(plan.records,plan.folders);const beforeById=new Map(rows.result.map(n=>[n.id,n]));for(const note of plan.records)if(!equal(beforeById.get(note.id),note))notes.put(note);
     settings.put(plan.folders,'ui-v1-folders');settings.put(plan.trash,'ui-v1-trash');result={folders:plan.folders,trash:plan.trash};
    }catch(e){error=e;tx.abort();}};rows.onsuccess=commit;folders.onsuccess=commit;trash.onsuccess=commit;
    tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Recovery save failed'));
@@ -390,25 +391,16 @@ export class KnowledgeStore {
  async deleteConversation(id:string,replacementId:string|undefined,expected:ConversationSessions,before:Dialogue,now:string):Promise<{sessions:ConversationSessions;dialogue:Dialogue}>{
   expected=structuredClone(expected);before=structuredClone(before);validateConversationSessions(expected);validateDialogue(before);
   return this.transaction<{sessions:ConversationSessions;dialogue:Dialogue}>(['settings','runs'],'readwrite',(tx,done,fail)=>{
-   const settings=tx.objectStore('settings'),runs=tx.objectStore('runs'),index=settings.get(CONVERSATION_SESSIONS_KEY),current=settings.get('ui-v1-dialogue'),target=settings.get(conversationDialogueKey(id)),runKeys=runs.getAllKeys();let pending=4;
+   const settings=tx.objectStore('settings'),runs=tx.objectStore('runs'),index=settings.get(CONVERSATION_SESSIONS_KEY),current=settings.get('ui-v1-dialogue'),target=settings.get(conversationDialogueKey(id));let pending=3;
    const commit=()=>{if(--pending)return;try{
     if(!equal(index.result,expected)||!equal(current.result,before))throw Error('Conversation changed in another tab · reopen to continue');
     const removedDialogue=id===expected.activeId?before:target.result?validateDialogue(target.result):emptyDialogue(),turnIds=new Set(removedDialogue.turns.map(turn=>turn.id));
     const discardActivity=(after:()=>void)=>{
-     for(const turnId of turnIds){
-      runs.delete(turnActivityMetaKey(turnId));
-      const pagePrefix=turnActivityPagePrefix(turnId),itemPrefix=turnActivityIndexPrefix(turnId);
-      runs.delete(IDBKeyRange.bound(pagePrefix,pagePrefix+'\uffff'));
-      runs.delete(IDBKeyRange.bound(itemPrefix,itemPrefix+'\uffff'));
-     }
-     const legacyKeys=(runKeys.result as IDBValidKey[]).filter(k=>typeof k==='string'&&!k.startsWith('ui-v1-'));
-     if(!legacyKeys.length||!turnIds.size){after();return;}
-     let remaining=legacyKeys.length;
-     for(const key of legacyKeys){
-      const req=runs.get(key);
-      req.onsuccess=()=>{const value=req.result;if(turnIds.has(value?.turnId)&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type))runs.delete(key);if(!--remaining)after();};
-      req.onerror=()=>fail(Error('Conversation state unavailable'));
-     }
+     if(!turnIds.size){after();return;}
+     for(const turnId of turnIds){runs.delete(turnActivityMetaKey(turnId));const pagePrefix=turnActivityPagePrefix(turnId),indexPrefix=turnActivityIndexPrefix(turnId);runs.delete(IDBKeyRange.bound(pagePrefix,pagePrefix+'\uffff'));runs.delete(IDBKeyRange.bound(indexPrefix,indexPrefix+'\uffff'));}
+     const cursor=runs.openKeyCursor();let checks=0,cursorDone=false;const maybeDone=()=>{if(cursorDone&&checks===0)after();};
+     cursor.onsuccess=()=>{const c=cursor.result;if(!c){cursorDone=true;maybeDone();return;}const key=c.key;if(typeof key==='string'&&!key.startsWith('ui-v1-original-')&&!key.startsWith('ui-v1-turn-activity-')){checks++;const req=runs.get(key);req.onsuccess=()=>{try{const value=req.result;if(turnIds.has(value?.turnId)&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type))runs.delete(key);}finally{checks--;maybeDone();}};req.onerror=()=>{checks--;maybeDone();}}c.continue();};
+     cursor.onerror=()=>fail(Error('Conversation state unavailable'));
     };
     if(id===expected.activeId){if(expected.sessions.length===1)throw Error('Create another conversation before deleting the last conversation');if(!replacementId)throw Error('Choose another conversation first');const replacement=settings.get(conversationDialogueKey(replacementId));replacement.onsuccess=()=>{try{
       const targetDialogue=replacement.result?validateDialogue(replacement.result):emptyDialogue(),sessions=deleteConversationSession(expected,id,replacementId,now);validateConversationSessions(sessions);
@@ -416,8 +408,8 @@ export class KnowledgeStore {
      }catch(error){fail(error);}};replacement.onerror=()=>fail(Error('Replacement conversation unavailable'));}
     else{const next=deleteConversationSession(expected,id,undefined,now);discardActivity(()=>{settings.delete(conversationDialogueKey(id));settings.put(next,CONVERSATION_SESSIONS_KEY);done({sessions:next,dialogue:before});});}
    }catch(error){fail(error);}};
-   index.onsuccess=current.onsuccess=target.onsuccess=runKeys.onsuccess=commit;
-   index.onerror=current.onerror=target.onerror=runKeys.onerror=()=>fail(Error('Conversation state unavailable'));
+   index.onsuccess=current.onsuccess=target.onsuccess=commit;
+   index.onerror=current.onerror=target.onerror=()=>fail(Error('Conversation state unavailable'));
   });
  }
  async setState(key:string,value:unknown){value=structuredClone(value);return this.transaction<void>(['settings'],'readwrite',(tx,done)=>{tx.objectStore('settings').put(value,'ui-v1-'+key);done();});}
@@ -515,7 +507,7 @@ export class KnowledgeStore {
  }
  async turnActivities(turnId:string):Promise<ActivityRecord[]>{
   const prefix=turnActivityPagePrefix(turnId),metaKey=turnActivityMetaKey(turnId),tx=await this.startTransaction('runs','readonly');
-  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),request=runs.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));let result:ActivityRecord[]=[],pending=2,error:unknown;
+  return new Promise((resolve,reject)=>{const runs=tx.objectStore('runs'),meta=runs.get(metaKey),request=runs.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));let pending=2,error:unknown,result:ActivityRecord[]=[];
    const read=()=>{if(--pending)return;try{
     const value=meta.result as TurnActivityMeta|undefined,pages=request.result as TurnActivityPage[];if(!value){if(pages.length)throw Error('Activity metadata unavailable');return;}
     validateTurnActivityMeta(metaKey,value);const ids=new Set<string>();
@@ -534,8 +526,10 @@ export class KnowledgeStore {
   return {schema:payload.schema,expected:stateHash(current),conflicts:plan.conflicts,added:plan.added,newOnly,newOnlyError,settingsRecovery,noteRecovery:noteRestoreCandidates(current,payload).map(({noteId,path,before,after,beforeVersion,sourceVersion})=>({noteId,path,before,after,beforeVersion,sourceVersion})),total:{notes:payload.notes.length,settings:payload.settings?.length??0,runs:payload.runs?.length??0,originals:payload.runs?.filter(r=>r.value?.type==='original-asset').length??0}};}
  async noteRecoveryHistory(noteId:string){
   const tx=await this.startTransaction(['notes','runs'],'readonly');return new Promise<{id:string;appliedAt:string;source:any}[]>((resolve,reject)=>{
-   const notes=tx.objectStore('notes').getAll(),q=tx.objectStore('runs').getAll(IDBKeyRange.bound('ui-v1-note-restore-','ui-v1-note-restore-\uffff'));let rows:{id:string;appliedAt:string;source:any}[]=[],error:unknown;
-   q.onsuccess=()=>{try{for(const receipt of q.result){validateNoteRestoreReceipt('ui-v1-note-restore-'+receipt.id,receipt,notes.result);if(receipt.noteId===noteId)rows.push({id:receipt.id,appliedAt:receipt.appliedAt,source:receipt.source});}rows.sort((a,b)=>b.appliedAt.localeCompare(a.appliedAt));}catch(e){error=e;tx.abort();}};tx.oncomplete=()=>resolve(rows);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Recovery history unavailable'));
+   const notes=tx.objectStore('notes').getAll(),q=tx.objectStore('runs').getAll(IDBKeyRange.bound('ui-v1-note-restore-','ui-v1-note-restore-\uffff'));let pending=2,rows:{id:string;appliedAt:string;source:any}[]=[],error:unknown;
+   const commit=()=>{if(--pending)return;try{for(const receipt of q.result){validateNoteRestoreReceipt('ui-v1-note-restore-'+receipt.id,receipt,notes.result);if(receipt.noteId===noteId)rows.push({id:receipt.id,appliedAt:receipt.appliedAt,source:receipt.source});}rows.sort((a,b)=>b.appliedAt.localeCompare(a.appliedAt));}catch(e){error=e;tx.abort();}};
+   notes.onsuccess=commit;q.onsuccess=commit;
+   tx.oncomplete=()=>resolve(rows);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Recovery history unavailable'));
   });
  }
  async restoreNote(text:string,expected:string,noteId:string){

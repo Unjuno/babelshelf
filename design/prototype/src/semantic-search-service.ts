@@ -17,8 +17,9 @@ function validateOptions(options:SemanticSearchOptions){
 function checkedVectors(values:readonly (readonly number[]|Float32Array)[],expected:number){
  if(!Array.isArray(values)||values.length!==expected)throw Error('Embedding count mismatch');
  const records=values.map(vector=>{
-  if((!Array.isArray(vector)&&!(vector instanceof Float32Array))||vector.length<1||vector.length>4096||Array.from(vector).some(value=>typeof value!=='number'||!Number.isFinite(value)))throw Error('Invalid embedding vector');
-  return Float32Array.from(vector);
+  if((!Array.isArray(vector)&&!(vector instanceof Float32Array))||vector.length<1||vector.length>4096)throw Error('Invalid embedding vector');
+  for(let i=0;i<vector.length;i++){const value=vector[i];if(typeof value!=='number'||!Number.isFinite(value))throw Error('Invalid embedding vector');}
+  return vector instanceof Float32Array?new Float32Array(vector):Float32Array.from(vector);
  });
  const dimensions=records[0]?.length;if(records.some(vector=>vector.length!==dimensions))throw Error('Embedding dimensions changed');
  return records;

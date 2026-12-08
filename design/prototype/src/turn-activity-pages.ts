@@ -44,9 +44,9 @@ export function validateTurnActivityBackup(settings:{key:string;value:any}[],run
   const turn=turns.get(turnId);if(!turn)throw Error('Activity turn unavailable');
   const list=(pages.get(turnId)??[]).sort((a,b)=>a.page-b.page),ids=new Set<string>((turn.activity??[]).map((a:ActivityRecord)=>a.id));let count=0;
   for(let i=0;i<list.length;i++){const page=list[i];if(page.page!==i||i<list.length-1&&page.items.length!==TURN_ACTIVITY_PAGE_SIZE)throw Error('Incomplete activity pages');
-   for(const activity of page.items){if(ids.has(activity.id))throw Error('Duplicate activity identity');ids.add(activity.id);const idx=indexes.get(turnActivityIndexKey(turnId,activity.id));if(!idx||idx.page!==i)throw Error('Activity index unavailable');count++;}
-  }
-  if(count!==meta.count||count===0)throw Error('Activity count mismatch');total+=count;pages.delete(turnId);
+   for(const item of page.items){if(ids.has(item.id))throw Error('Duplicate activity identity');ids.add(item.id);const index=indexes.get(turnActivityIndexKey(turnId,item.id));if(!index||index.page!==i)throw Error('Activity index mismatch');count++;}}
+  if(count!==meta.count)throw Error('Activity count mismatch');
+  total+=count;
  }
- if(pages.size||total!==indexes.size)throw Error('Orphan activity record');
+ if(total!==indexes.size)throw Error('Dangling activity index');
 }
