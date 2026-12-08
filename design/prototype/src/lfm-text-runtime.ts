@@ -79,13 +79,13 @@ export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backe
    }
    catch(error){
     const failure=error as {code?:unknown;cleanupUnconfirmed?:unknown}|null,code=failure?.code;
-    if(backend!=='auto'||effectiveBackend!=='webgpu'||failure?.cleanupUnconfirmed===true||code!=='webgpu_unavailable'&&code!=='webgpu_load_failed'&&code!=='webgpu_no_layers_offloaded')throw error;
+    if(backend!=='auto'||effectiveBackend!=='webgpu'||failure?.cleanupUnconfirmed===true||code!=='webgpu_unavailable'&&code!=='webgpu_load_failed'&&code!=='webgpu_no_layers_offloaded'){if(failure?.cleanupUnconfirmed!==true&&adapter.loaded){try{await adapter.unload();}catch{}}loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw error;}
     check();await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;check();effectiveBackend='cpu';gpuFallbackReason=code==='webgpu_no_layers_offloaded'?'webgpu-no-layers-offloaded':code==='webgpu_load_failed'?'webgpu-model-load-failed':'webgpu-unavailable';
     (onProgress??adapter.onProgress)?.(code==='webgpu_no_layers_offloaded'?'GPU cannot run model layers · Using CPU/WASM':code==='webgpu_load_failed'?'WebGPU load failed · Trying CPU/WASM':'WebGPU unavailable · Using CPU/WASM');
     try{backendPreflighted=false;if(adapter.preflightBackend){await adapter.preflightBackend('cpu');backendPreflighted=true;}check();rawMetrics=await adapter.load(immutableFile,id,{backend:'cpu',...(backendPreflighted?{preflighted:true}:{})});}
     catch(cpuError){check();const combined=Error(`${code==='webgpu_no_layers_offloaded'?'GPU could not run model layers':code==='webgpu_load_failed'?'WebGPU model load failed':'WebGPU unavailable'} · CPU/WASM retry failed`);Object.assign(combined,{cause:cpuError,gpuFailure:error,code:'backend_fallback_failed',...(cpuError&&typeof cpuError==='object'&&(cpuError as {cleanupUnconfirmed?:unknown}).cleanupUnconfirmed===true?{cleanupUnconfirmed:true}:{})});throw combined;}
    }
-   check();if(!adapter.supportsExactCount){await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;throw Error('Exact pre-generation token count unavailable');}
+   try{check();}catch(error){if(adapter.loaded){try{await adapter.unload();}catch{}}loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw error;}if(!adapter.supportsExactCount){await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw Error('Exact pre-generation token count unavailable');}
    const source=rawMetrics&&typeof rawMetrics==='object'?rawMetrics as Record<string,unknown>:{};
    loadedExecutionBackend=observedExecutionBackend(effectiveBackend,adapter.info);
    loadedRuntimeVariant=typeof adapter.info?.workerResources?.compat==='boolean'?(adapter.info.workerResources.compat?'compatibility':'standard'):undefined;loadedGpuFallbackReason=gpuFallbackReason;
