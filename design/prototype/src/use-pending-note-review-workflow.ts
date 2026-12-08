@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { makePendingNoteReview, validatePendingNoteReview, type PendingNoteDraft, type PendingNoteReview } from './pending-note-review.ts';
 
 type Ports = {
@@ -14,8 +14,23 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   const draftRef = useRef<PendingNoteDraft | null>(null);
   const writeQueue = useRef(Promise.resolve());
   const writeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revisionRef = useRef(0);
+
+  function clearPendingTimer() {
+    if (writeTimer.current) {
+      clearTimeout(writeTimer.current);
+      writeTimer.current = null;
+    }
+  }
+
+  useEffect(() => () => {
+    clearPendingTimer();
+    revisionRef.current += 1;
+  }, []);
 
   function adoptSaved(value: unknown) {
+    clearPendingTimer();
+    revisionRef.current += 1;
     setRaw(value);
     if (value === undefined) {
       reviewRef.current = null;
@@ -50,21 +65,24 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   }
 
   async function waitForWrites() {
+    if (writeTimer.current) {
+      await flush().catch(() => {});
+    }
     await writeQueue.current;
   }
 
   async function flush() {
-    if (writeTimer.current) {
-      clearTimeout(writeTimer.current);
-      writeTimer.current = null;
-    }
+    clearPendingTimer();
+    const expectedRevision = revisionRef.current;
     const write = writeQueue.current.then(async () => {
+      if (revisionRef.current !== expectedRevision) return;
       const prior = reviewRef.current;
       const draft = draftRef.current;
       if (!prior || !draft) return;
       const next = makePendingNoteReview(draft, prior.turnId, prior.createdAt);
       if (JSON.stringify(next.note) === JSON.stringify(prior.note)) return;
       const saved = await update(prior, next);
+      if (revisionRef.current !== expectedRevision) return;
       reviewRef.current = saved;
       setRaw(saved);
       setReview(saved);
@@ -82,7 +100,7 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
       if (Object.hasOwn(patch, key) && patch[key] === undefined) delete (next as any)[key];
     }
     draftRef.current = next;
-    if (writeTimer.current) clearTimeout(writeTimer.current);
+    clearPendingTimer();
     writeTimer.current = setTimeout(() => {
       writeTimer.current = null;
       void flush().catch(cause => setError((cause as Error).message || 'Could not save note draft'));
@@ -90,13 +108,21 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   }
 
   async function replace(expected: unknown, next: PendingNoteReview) {
-    const saved = await update(expected, next);
-    reviewRef.current = saved;
-    draftRef.current = structuredClone(saved.note);
-    setRaw(saved);
-    setReview(saved);
-    setError('');
-    return saved;
+    clearPendingTimer();
+    const expectedRevision = ++revisionRef.current;
+    const write = writeQueue.current.then(async () => {
+      const saved = await update(expected, next);
+      if (revisionRef.current === expectedRevision) {
+        reviewRef.current = saved;
+        draftRef.current = structuredClone(saved.note);
+        setRaw(saved);
+        setReview(saved);
+        setError('');
+      }
+      return saved;
+    });
+    writeQueue.current = write.then(() => {}, () => {});
+    return write;
   }
 
   return {

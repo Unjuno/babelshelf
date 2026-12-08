@@ -50,6 +50,13 @@ export function useProductRuntimeAssets(){
   return()=>worker?.removeEventListener('controllerchange',invalidate);
  },[begin]);
 
+ useEffect(()=>()=>{
+  for(const role of generations.current.keys())generations.current.set(role,(generations.current.get(role)??0)+1);
+  const controllers=[...activeAborts.current.values()];
+  activeAborts.current.clear();
+  for(const controller of controllers)controller.abort();
+ },[]);
+
  const invalidate=useCallback((role?:ProductRuntimeRole)=>{
   if(role===undefined){
    for(const current of generations.current.keys())begin(current);
@@ -76,6 +83,7 @@ export function useProductRuntimeAssets(){
   try{
    let result:ProductRuntimeResult;
    if(acquire){
+    activeAborts.current.get(role)?.abort();
     const controller=new AbortController();
     activeAborts.current.set(role,controller);
     const abort=()=>controller.abort();
