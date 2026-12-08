@@ -136,3 +136,18 @@ test('an aborted transaction after a write starts is not replayed through reconn
  await assert.rejects(store.compareState('audit-cas','before','uncommitted'),/Conversation save failed/);
  assert.equal(boundary.opens,1);assert.equal(writes,1);assert.equal(await store.getState('audit-cas'),'before');
 });
+
+test('concurrent db() calls after closeDB reopen once and share the new connection',async t=>{
+ const {db,closeDB}=await import('../../../dist/storage.js');
+ const name=`reopen-concurrent-${Date.now()}-${Math.random()}`;
+ let opens=0;const origOpen=indexedDB.open.bind(indexedDB);
+ indexedDB.open=(...args)=>{if(args[0]===name)opens++;return origOpen(...args);};
+ t.after(()=>{indexedDB.open=origOpen;indexedDB.deleteDatabase(name);});
+ const first=await db(name);
+ assert.equal(opens,1);
+ closeDB(first);
+ const [a,b]=await Promise.all([db(name),db(name)]);
+ assert.equal(opens,2,'parallel callers after closeDB must coalesce into one reopen');
+ assert.equal(a,b);
+ closeDB(a);
+});
