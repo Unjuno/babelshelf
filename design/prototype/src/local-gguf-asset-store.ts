@@ -30,7 +30,7 @@ export function createLocalGgufAssetStore(model:Model,io:{directory:()=>Promise<
     cancel:()=>source.cancel(),releaseLock:()=>source.releaseLock()
    })})};
    try{const hash=await hashLocalModel(streamed,{signal,progress});if(hash!==pin.file.sha256)throw Error('Local GGUF verification failed');check(signal);await writer.close();closed=true;check(signal);await read(signal,progress);}
-   finally{if(!closed)await writer.abort().catch(()=>{});if(!source.closed)await source.cancel().catch(()=>{});try{source.releaseLock();}catch{/* the hash helper may already have released it */}}
+   finally{if(!closed)await writer.abort().catch(()=>{});await source.cancel().catch(()=>{});try{source.releaseLock();}catch{/* the hash helper may already have released it */}}
   }
  };
 }

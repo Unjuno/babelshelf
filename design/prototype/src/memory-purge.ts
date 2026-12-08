@@ -57,7 +57,7 @@ function removeConversationMemoryReferences(value:Dialogue,targets:Set<string>):
  const turns=value.turns.map(turn=>{
   const before=removed;
   const refs=without(turn.refs,item=>targets.has(item.noteId)),results=without(turn.results,item=>targets.has(item.noteId)),files=without(turn.files,item=>targets.has(item.noteId));
-  const attachments=without(turn.attachments,item=>targets.has(item.id)||!!item.asset?.id&&targets.has(item.asset.id));
+  const attachments=turn.attachments?.flatMap(item=>{if(targets.has(item.id)||!!item.asset?.id&&targets.has(item.asset.id)){removed++;changed=true;return [];}if(item.reading?.noteId&&targets.has(item.reading.noteId)){const {reading:_removedReading,...rest}=item;removed++;changed=true;return [rest];}return [item];});
   const sourceMetadataGuards=without(turn.sourceMetadataGuards,item=>targets.has(item.noteId));
   const activity=without(turn.activity,item=>collectMemoryReferences(item,targets).size>0),toolCalls=without(turn.toolCalls,item=>collectMemoryReferences(item,targets).size>0);
   if(removed===before)return turn;
