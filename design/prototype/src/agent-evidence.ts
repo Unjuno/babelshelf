@@ -180,7 +180,7 @@ export function beginCustomEvidence(host:ToolHost,existing:readonly SourceRef[])
  const observe=(refs:SourceRef[])=>{
   if(sourceCapacityExceeded)throw new AgentSourceCapacityError();
   staged.push(...refs);
-  try{sourceCoverage(staged);}catch(error){if(error instanceof AgentSourceCapacityError)sourceCapacityExceeded=true;throw error;}
+  try{sourceCoverage([...existing,...staged]);}catch(error){if(error instanceof AgentSourceCapacityError)sourceCapacityExceeded=true;throw error;}
  };
  return {host:observeCustomToolHost(host,observe,error=>{if(error instanceof AgentSourceCapacityError)sourceCapacityExceeded=true;}),observed:()=>sourceCoverage(staged),commit:()=>sourceCoverage([...existing,...staged]),sourceCapacityExceeded:()=>sourceCapacityExceeded};
 }
