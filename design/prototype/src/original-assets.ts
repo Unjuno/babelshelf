@@ -46,10 +46,11 @@ export function readOriginal(asset:OriginalAsset,ref?:OriginalRef):Uint8Array{
  if(ref&&(ref.id!==asset.id||ref.revision!==1||ref.sha256!==asset.sha256))throw Error('Original identity changed');
  const bytes=decode(asset.data,asset.bytes);if(hash(bytes)!==asset.sha256)throw Error('Original verification failed');return bytes;
 }
-export function originalText(asset:OriginalAsset,bytes=readOriginal(asset)):{status:string;text?:string}{
+export function originalText(asset:OriginalAsset,bytes?:Uint8Array):{status:string;text?:string}{
  if(asset.kind!=='text')return {status:asset.kind==='file'?((asset.mime==='application/pdf'||/\.pdf$/i.test(asset.name))?'PDF original':'Unsupported'):asset.kind==='image'&&['image/png','image/jpeg'].includes(asset.mime)?'Image original':'Analysis not prepared'};
- if(bytes.length>MAX_TEXT_BYTES)return {status:'Text too large'};
- try{const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(text.includes('\0'))throw Error();return {status:'Text available',text};}catch{return {status:'Read failed'};}
+ const raw=bytes??readOriginal(asset);
+ if(raw.length>MAX_TEXT_BYTES)return {status:'Text too large'};
+ try{const text=new TextDecoder('utf-8',{fatal:true}).decode(raw);if(text.includes('\0'))throw Error();return {status:'Text available',text};}catch{return {status:'Read failed'};}
 }
 function originalNoteWithBytes(asset:OriginalAsset,bytes?:Uint8Array){
  const decoded=originalText(asset,bytes),base=asset.name.replace(/\.[^.]*$/,'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/[. ]+$/g,'').slice(0,96)||'Original',path=memoryFilePath('Attachments',base+'-'+asset.id.slice(0,8)),note=createNote({path,title:asset.name,body:decoded.text??''});

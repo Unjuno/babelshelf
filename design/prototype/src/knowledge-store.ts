@@ -20,6 +20,7 @@ import {pdfTextNote,type PdfText} from './pdf-text.ts';
 import type {RecoveryAction,RecoveryBatch,MemoryRecoveryResult,PurgeMemoryOptions,PurgeMemoryResult} from './memory-trash-contract.ts';
 import {prepareInputSubmission,planInputSubmission,type ExpectedInputSettingsRevisions} from './input-commit-plan.ts';
 import {projectNote} from './knowledge-view.ts';
+import {validateDialogueCopyRecord} from './dialogue-copy.ts';
 import {applyKnowledgeChanges,planFolderRename,planMemoryRecovery} from './knowledge-mutations.ts';
 // The existing PWA database is the only knowledge store. UI objects are projections.
 // @ts-expect-error Shared baseline is plain JavaScript.
@@ -523,7 +524,7 @@ export class KnowledgeStore {
   });
  }
  async restoreNote(text:string,expected:string,noteId:string){
-  if(!expected)throw Error('Review note before restoring');const {parseStateBackup}=await import('./backup-state.ts'),incoming=await parseStateBackup(text),backupHash=JSON.parse(text).sha256,tx=await this.startTransaction(['notes','settings','runs'],'readwrite');
+  if(!expected)throw Error('Review note before restoring');const {parseStateBackupEnvelope}=await import('./backup-state.ts'),{payload:incoming,sha256:backupHash}=await parseStateBackupEnvelope(text),tx=await this.startTransaction(['notes','settings','runs'],'readwrite');
   return new Promise<void>((resolve,reject)=>{let error:unknown;
    readSnapshot(tx,current=>{try{if(stateHash(current)!==expected)throw Error('Local data changed · review backup again');const {change,write}=planNoteRestore(current,incoming,noteId),id=crypto.randomUUID(),receipt={schema:1,type:'note-restore',id,appliedAt:new Date().toISOString(),backupHash,noteId,beforeVersion:change.beforeVersion,afterVersion:change.beforeVersion+1,source:change.source};validateNoteRestoreReceipt('ui-v1-note-restore-'+id,receipt,current.notes.map(n=>n.id===noteId?write:n));tx.objectStore('notes').put(write);tx.objectStore('runs').add(receipt,'ui-v1-note-restore-'+id);}catch(e){error=e;tx.abort();}});
    tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Note restore failed'));
@@ -531,7 +532,7 @@ export class KnowledgeStore {
  }
  async restoreSettings(text:string,expected:string){
   if(!expected)throw Error('Review settings before restoring');
-  const {parseStateBackup}=await import('./backup-state.ts'),incoming=await parseStateBackup(text),backupHash=JSON.parse(text).sha256,tx=await this.startTransaction(['notes','settings','runs'],'readwrite');
+  const {parseStateBackupEnvelope}=await import('./backup-state.ts'),{payload:incoming,sha256:backupHash}=await parseStateBackupEnvelope(text),tx=await this.startTransaction(['notes','settings','runs'],'readwrite');
   return new Promise<number>((resolve,reject)=>{
    let count=0,error:unknown;
    readSnapshot(tx,current=>{try{
@@ -555,7 +556,7 @@ export class KnowledgeStore {
    let result:{conflicts:any[];added:{notes:number;settings:number;runs:number};restored:boolean},error:unknown;
    readSnapshot(tx,current=>{try{
     if(expected&&expected!==stateHash(current))throw Error('Local data changed · review backup again');
-    if(incoming.schema===1){const merged=mergeNotes(current.notes,incoming.notes);assertFolderNamespace(merged.notes,current.settings.find(s=>s.key==='ui-v1-folders')?.value??[]);const fresh=merged.notes.filter((n:any)=>!current.notes.some(old=>old.id===n.id));for(const n of fresh)tx.objectStore('notes').add(guardRestoredNote(n));result={conflicts:merged.conflicts,added:{notes:fresh.length,settings:0,runs:0},restored:true};return;}
+    if(incoming.schema===1){const merged=mergeNotes(current.notes,incoming.notes);if(merged.conflicts.length){result={conflicts:merged.conflicts,added:{notes:0,settings:0,runs:0},restored:false};return;}const existingIds=new Set(current.notes.map(old=>old.id)),fresh=merged.notes.filter((n:any)=>!existingIds.has(n.id)).map(guardRestoredNote);for(const n of fresh)validateDialogueCopyRecord(n);assertFolderNamespace([...current.notes,...fresh],current.settings.find(s=>s.key==='ui-v1-folders')?.value??[]);for(const n of fresh)tx.objectStore('notes').add(n);result={conflicts:merged.conflicts,added:{notes:fresh.length,settings:0,runs:0},restored:true};return;}
     const plan=planStateRestore(current,incoming,mode);if(!plan.writes){result={conflicts:plan.conflicts,added:{notes:0,settings:0,runs:0},restored:false};return;}
     for(const note of plan.writes.notes)tx.objectStore('notes').add(note);
     for(const store of ['settings','runs'] as const)for(const entry of plan.writes[store])tx.objectStore(store).add(entry.value,entry.key);

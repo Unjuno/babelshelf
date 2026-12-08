@@ -87,14 +87,14 @@ export async function makeStateBackup(state:StateSnapshot){validateState(state);
 // Emergency inspection copy: preserve data without accepting it for restore.
 // In particular, invalid paths must not prevent reading the original records.
 export function makeRecoverySnapshot(state:StateSnapshot){jsonOnly(state);entries(state.settings);entries(state.runs);if(!Array.isArray(state.notes))throw Error('Invalid recovery data');const encoded=encodeBackupValue(state),payload={schema:1,createdAt:new Date().toISOString(),...encoded.data,undefinedPaths:encoded.undefinedPaths,excluded:[...excluded]};const pack={format:'babelshelf-unverified-recovery',sha256:stateHash(payload),payload};backupBytes(pack,()=>{});return pack;}
-export async function parseStateBackup(text:string):Promise<StatePayload>{
+export async function parseStateBackupEnvelope(text:string):Promise<{payload:StatePayload;sha256:string}>{
  checkBackupText(text);const pack=JSON.parse(text);
  if(pack.payload?.schema===1){
   // Historical schema 1 was note-only (`makeBackup`). Do not let a payload
   // or wrapper with unrecognized state bypass schema-2 validation through the
   // legacy parser, even if its checksum is internally consistent.
   if(!exactObjectKeys(pack,['format','payload','sha256'])||!exactObjectKeys(pack.payload,['createdAt','notes','schema'])||typeof pack.payload.createdAt!=='string')throw Error('Backup verification failed · legacy backup contains unsupported state');
-  const legacy=await parseBackup(text);if(legacy.notes.some((n:any)=>n.originalAsset||n.mediaSource||n.transcription||n.pdfText||n.ocrText||n.visionText))throw Error('Originals require state backup');return legacy;
+  const legacy=await parseBackup(text);if(legacy.notes.some((n:any)=>n.originalAsset||n.mediaSource||n.transcription||n.pdfText||n.ocrText||n.visionText))throw Error('Originals require state backup');return {payload:legacy,sha256:pack.sha256};
  }
  if(!exactObjectKeys(pack,['format','payload','sha256'])||pack.format!=='mobile-local-brainpack'||pack.payload?.schema!==2||!exactObjectKeys(pack.payload,['createdAt','excluded','notes','runs','schema','settings','undefinedPaths'])||pack.sha256!==stateHash(pack.payload)||typeof pack.payload.createdAt!=='string'||!equal(pack.payload.excluded,excluded))throw Error('Backup verification failed · unsupported backup fields');
  // JSON.parse owns this graph; restoring optional values cannot mutate caller data.
@@ -104,7 +104,10 @@ export async function parseStateBackup(text:string):Promise<StatePayload>{
   for(const key of path.slice(0,-1)){if(!parent||typeof parent!=='object'||!Object.hasOwn(parent,key))throw Error('Invalid optional value path');parent=parent[key];}
   const key=path.at(-1);if(!parent||typeof parent!=='object'||!Object.hasOwn(parent,key)||parent[key]!==null)throw Error('Invalid optional value path');Object.defineProperty(parent,key,{value:undefined,enumerable:true,configurable:true,writable:true});
  }
- delete payload.undefinedPaths;validateState(payload);return payload;
+ delete payload.undefinedPaths;validateState(payload);return {payload,sha256:pack.sha256};
+}
+export async function parseStateBackup(text:string):Promise<StatePayload>{
+ return (await parseStateBackupEnvelope(text)).payload;
 }
 export function guardRestoredNote(note:any){
  let n=structuredClone(note);if(n.ui?.recordType==='schedule')n.ui={...n.ui,requiresReview:true};
