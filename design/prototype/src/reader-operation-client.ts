@@ -47,16 +47,22 @@ export class ReaderOperationClient {
   if(this.worker&&this.workerFactory!==factory){this.worker.terminate();this.worker=null;}
   if(!this.worker){
    const worker=factory();this.worker=worker;this.workerFactory=factory;
-   worker.onerror=()=>{
+   const onFault=()=>{
     if(this.worker!==worker)return;
-    const current=this.pending;if(current)this.finish(current,undefined,Error(`${this.label} runtime failed`));
+    const current=this.pending;
+    if(current)this.finish(current,undefined,Error(`${this.label} runtime failed`));
+    else{this.worker=null;worker.terminate();}
    };
+   worker.onerror=onFault;
+   worker.onmessageerror=onFault;
   }
   // Status/prepare workers may be reused, so their listener must follow the
   // current request rather than the request that originally created them.
   const worker=this.worker;
   worker.onmessage=({data}:any)=>{
-   if(this.worker!==worker || this.pending!==operation || operation.finishing || data.id!==operation.id)return;
+   if(this.worker!==worker || this.pending!==operation || operation.finishing)return;
+   if(!data || typeof data!=='object'){this.finish(operation,undefined,Error(`${this.label} runtime failed`));return;}
+   if(data.id!==operation.id)return;
    if(data.progress){this.update(operation.type!=='status',data.progress);return;}
    this.finish(operation,data.value,data.error?Error(data.error):undefined);
   };
