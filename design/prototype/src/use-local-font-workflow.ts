@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { applyLocalFont, localFontStore } from './local-fonts';
 import type { AppearancePreferences } from './appearance-preference-contract.ts';
 import type { LocalFont } from './local-font-contract.ts';
@@ -11,6 +11,7 @@ type Ports = {
 };
 
 export function useLocalFontWorkflow({ preferences, update, flush, notify }: Ports) {
+  const busy = useRef(false);
   const registryKey = preferences.fonts.map(font => font.id + ':' + font.sha256).join('|');
 
   useEffect(() => {
@@ -29,7 +30,8 @@ export function useLocalFontWorkflow({ preferences, update, flush, notify }: Por
   }, [preferences.fontFamily, registryKey]);
 
   async function importFont(file?: File) {
-    if (!file) return;
+    if (!file || busy.current) return;
+    busy.current = true;
     try {
       const font = await localFontStore.import(file);
       update(current => ({
@@ -41,10 +43,14 @@ export function useLocalFontWorkflow({ preferences, update, flush, notify }: Por
       notify('Font imported · saved on this device');
     } catch (error) {
       notify((error as Error).message);
+    } finally {
+      busy.current = false;
     }
   }
 
   async function removeFont(font: LocalFont) {
+    if (busy.current) return;
+    busy.current = true;
     try {
       update(current => ({
         ...current,
@@ -56,6 +62,8 @@ export function useLocalFontWorkflow({ preferences, update, flush, notify }: Por
       notify('Font removed');
     } catch (error) {
       notify((error as Error).message);
+    } finally {
+      busy.current = false;
     }
   }
 
