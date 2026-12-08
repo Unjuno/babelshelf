@@ -151,7 +151,7 @@ export function searchStoredNotesPage(notes,query,{offset=0,limit=12}={}){
 // corpus statistics and the requested top results.
 function searchLowMemoryNotes(notes,query,limit,stored,maxResults=20,uniqueOnly=false){
  const q=norm(query);if(!q)return [];
- const terms=searchTerms(q),lexical=new Set(words(q)),required=[...lexical].filter(t=>/[\p{Nd}_-]/u.test(t)),scriptTerms=terms.filter(t=>!lexical.has(t)&&Array.from(t).length>=2),map=new Map(notes.map(n=>[n.id,n])),df=new Map(terms.map(term=>[term,0])),memo=new Map();
+ const terms=searchTerms(q),uniqueTerms=[...new Set(terms)],lexical=new Set(words(q)),required=[...lexical].filter(t=>/[\p{Nd}_-]/u.test(t)),scriptTerms=terms.filter(t=>!lexical.has(t)&&Array.from(t).length>=2),map=new Map(notes.map(n=>[n.id,n])),df=new Map(uniqueTerms.map(term=>[term,0])),memo=new Map();
  let docCount=0,tokenCount=0;
  const visit=(n,fn)=>{
   if(stored?n.state!=='active':!eligible(n,map,memo))return;
@@ -161,7 +161,7 @@ function searchLowMemoryNotes(notes,query,limit,stored,maxResults=20,uniqueOnly=
    fn({n,v,c,text,head,tokens,textWords,headWords,present});
   }
  };
- for(const n of notes)visit(n,d=>{docCount++;tokenCount+=d.tokens.length;for(const term of terms)if(d.present.has(term))df.set(term,df.get(term)+1);});
+ for(const n of notes)visit(n,d=>{docCount++;tokenCount+=d.tokens.length;for(const term of uniqueTerms)if(d.present.has(term))df.set(term,df.get(term)+1);});
  if(!docCount)return [];
  const avg=tokenCount/docCount,cap=Math.max(1,Math.min(maxResults,limit)),ranked=[],bestByNote=stored?new Map():null,extras=stored?[]:null;
  const compare=(a,b)=>b.score-a.score||a.noteId.localeCompare(b.noteId)||a.start-b.start,before=(a,b)=>compare(a,b)<0;
@@ -174,7 +174,7 @@ function searchLowMemoryNotes(notes,query,limit,stored,maxResults=20,uniqueOnly=
   if(scriptTerms.length&&lexical.size&&!scriptTerms.some(t=>d.text.includes(t)||d.head.includes(t))&&![...lexical].some(t=>(Array.from(t).length>2||/[_-]/u.test(t))&&(d.textWords.includes(t)||d.headWords.includes(t))))return;
   let score=0;
   for(const t of terms){const count=lexical.has(t)?countWord(d.textWords,t):countSubstring(d.text,t),frequency=df.get(t)??0,idf=Math.log(1+(docCount-frequency+.5)/(frequency+.5));if(count)score+=idf*count*2.2/(count+1.2*(.25+.75*d.tokens.length/Math.max(1,avg)));if(lexical.has(t)?d.headWords.includes(t):d.head.includes(t))score+=idf*2;}
-  if(!score)return;
+  if(score<=0)return;
   if(d.text.includes(q))score+=20;if(d.head.includes(q))score+=30;
   const hit={noteId:d.n.id,revision:d.v.version,title:d.v.title,...d.c,score};
   if(!stored){insertTop(ranked,hit);return;}

@@ -2,6 +2,16 @@
   "build": "0.2.0-local",
   "files": [
     {
+      "path": "./LICENSES.txt",
+      "bytes": 2519,
+      "sha256": "bcd930e0f2ce657312958ae174abb1f900881a7a49e66cb45d8e721d7991d2ba"
+    },
+    {
+      "path": "./README.txt",
+      "bytes": 12841,
+      "sha256": "8c063579f672834fd2d0142ca3bbf5d6431911773ad7bacebe7e62e8bd9f902d"
+    },
+    {
       "path": "./app.js",
       "bytes": 27715,
       "sha256": "5cad23e6c6f35b2c6a5e1b1efe58dbb7172d65c3cea724bf804c49f5dfa8f49c"
@@ -18,8 +28,8 @@
     },
     {
       "path": "./core.js",
-      "bytes": 21141,
-      "sha256": "21998cdd4857dc6cfeaae274b96cf07d82e61ec6bbac096582146de67d83d1ce"
+      "bytes": 21187,
+      "sha256": "27bf98170c8fa38d43962e4c40fbc4d87bb0973b7ff009c3e93b5846aa556c7e"
     },
     {
       "path": "./diagnostics.js",
@@ -33,8 +43,8 @@
     },
     {
       "path": "./files.js",
-      "bytes": 2438,
-      "sha256": "817f09b9482c004f3ee045fb022a7cba09b55ffac1653fa7bfad439beb72f43e"
+      "bytes": 2530,
+      "sha256": "9fe52f78e630d2f74d10ff3785589309f2c3ab33b4a296e446c99f8396d273da"
     },
     {
       "path": "./gguf-inspect.js",
@@ -92,11 +102,6 @@
       "sha256": "ecc79d866ce3057bd7e2d1661620765a9408579582f4ed505156b3a00acba634"
     },
     {
-      "path": "./LICENSES.txt",
-      "bytes": 2519,
-      "sha256": "bcd930e0f2ce657312958ae174abb1f900881a7a49e66cb45d8e721d7991d2ba"
-    },
-    {
       "path": "./local-engines.js",
       "bytes": 2634,
       "sha256": "289e3ac4f90e279f2b7ad49cd24e0fd5e2d21c1ddf13e0464a0319df1a9392d5"
@@ -152,14 +157,9 @@
       "sha256": "fc0145e2a307f4e986303ff4383bd1f1285867cd2a61176ad66a5dd48bc1b072"
     },
     {
-      "path": "./README.txt",
-      "bytes": 12841,
-      "sha256": "8c063579f672834fd2d0142ca3bbf5d6431911773ad7bacebe7e62e8bd9f902d"
-    },
-    {
       "path": "./requests.js",
-      "bytes": 1116,
-      "sha256": "6ece650e96086cedc78dea6826091ac010cb4d12e70bdc88bc9c7f5bc52d5ad1"
+      "bytes": 1203,
+      "sha256": "31ff970f39368560767105425acac176c6d44380752f0430a8ab8ef1499c39a7"
     },
     {
       "path": "./runtime-module.js",
@@ -189,7 +189,7 @@
     {
       "path": "./sw.js",
       "bytes": 2124,
-      "sha256": "a7fffae437b4eb59ef50f84bfefccdb3317b1e3d0a6d198405cb6d23fa2b80b8"
+      "sha256": "54f3adb74dff3b07bd24df975afd59fc67631fc786ba8b3e332040a5a4e7a9ad"
     },
     {
       "path": "./ui.js",
