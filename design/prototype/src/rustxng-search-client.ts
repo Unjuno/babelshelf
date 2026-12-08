@@ -40,14 +40,17 @@ function boundedPageText(value:unknown):{text:string;truncated:boolean}|undefine
  return text?{text,truncated}:undefined;
 }
 
-async function readBoundedBody(response:Response){
+async function readBoundedBody(response:Response,signal:AbortSignal){
  const advertised=Number(response.headers.get('content-length'));
- if(Number.isFinite(advertised)&&advertised>MAX_RESPONSE_BYTES)throw new RustXngSearchError('invalid_response');
+ if(Number.isFinite(advertised)&&advertised>MAX_RESPONSE_BYTES){void response.body?.cancel().catch(()=>{});throw new RustXngSearchError('invalid_response');}
  if(!response.body)throw new RustXngSearchError('invalid_response');
  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+ const onAbort=()=>{void reader.cancel().catch(()=>{});};
+ signal.addEventListener('abort',onAbort,{once:true});
  try{
-  for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_RESPONSE_BYTES){await reader.cancel();throw new RustXngSearchError('invalid_response');}chunks.push(value);}
- }finally{reader.releaseLock();}
+  if(signal.aborted){onAbort();throw new RustXngSearchError('unavailable');}
+  for(;;){const {done,value}=await reader.read();if(signal.aborted){await reader.cancel().catch(()=>{});throw new RustXngSearchError('unavailable');}if(done)break;total+=value.byteLength;if(total>MAX_RESPONSE_BYTES){await reader.cancel().catch(()=>{});throw new RustXngSearchError('invalid_response');}chunks.push(value);}
+ }finally{signal.removeEventListener('abort',onAbort);reader.releaseLock();}
  const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as unknown;}catch{throw new RustXngSearchError('invalid_response');}
 }
@@ -66,9 +69,9 @@ export async function searchRustXng(input:{endpoint:string;query:string;onlineMo
   const target=new URL(endpoint.href.replace(/\/$/, '')+'/search');target.searchParams.set('q',input.query.trim());target.searchParams.set('format','json');target.searchParams.set('max_results',String(maxResults));target.searchParams.set('include_raw_content','1');
   const response=await fetcher(target,{method:'GET',signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});
   // A caller may cancel even when the transport resolves despite its signal.
-  if(controller.signal.aborted)throw new RustXngSearchError('unavailable');
-  if(!response.ok)throw new RustXngSearchError('unavailable');
-  const payload=await readBoundedBody(response);
+  if(controller.signal.aborted){void response.body?.cancel().catch(()=>{});throw new RustXngSearchError('unavailable');}
+  if(!response.ok){void response.body?.cancel().catch(()=>{});throw new RustXngSearchError('unavailable');}
+  const payload=await readBoundedBody(response,controller.signal);
   // Streams may also complete after cancellation; never publish stale results.
   if(controller.signal.aborted)throw new RustXngSearchError('unavailable');
   if(!payload||typeof payload!=='object'||Array.isArray(payload)||!Array.isArray((payload as Record<string,unknown>).results))throw new RustXngSearchError('invalid_response');

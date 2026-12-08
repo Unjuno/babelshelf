@@ -22,7 +22,8 @@ export class DecisionClient {
     else if(!hasValue||!exactKeys(data,['id','value'])){this.discard('Decision runtime failed');return;}
     clearTimeout(this.timer);this.timer=undefined;const p=this.pending;this.pending=null;const error=p.cancelled?'Stopped':hasError?data.error as string:undefined;if(!error&&['load','status','unload'].includes(p.type))this.resident=plainRecord(data.value)&&data.value.loaded===true;if(p.type==='classify'){this.worker=null;this.resident=false;w.terminate();this.onReset();}this.update(false,error);if(error)p.reject(Object.assign(Error(error),!p.cancelled&&data.code==='decision_context_limit'?{code:data.code}:{}));else p.resolve(data.value);
    };
-   w.onerror=()=>{if(this.worker===w)this.discard('Decision runtime failed');};
+   const onFault=()=>{if(this.worker===w)this.discard('Decision runtime failed');};
+   w.onerror=onFault;w.onmessageerror=onFault;
   }
   this.update(true);return new Promise((resolve,reject)=>{this.pending={type,cancelled:false,resolve,reject};try{this.worker.postMessage({...values,id:++this.sequence,type});}catch(e){this.discard((e as Error).message||'Decision runtime failed');}});
  }
