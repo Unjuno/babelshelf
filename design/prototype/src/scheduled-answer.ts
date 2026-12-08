@@ -64,8 +64,12 @@ async function scheduledConversation(engine:TextRuntime,input:{question:string;m
   for(let attempt=0;attempt<2;attempt++){
    check();const messages=makeMessages(attempt>0),count=await measured.count(messages,'prose');check();
    if(!Number.isSafeInteger(count.prompt_tokens)||count.prompt_tokens<0)throw Error('Invalid token count');
-   const budget=Math.min(manifest.maxOutputTokens??256,manifest.contextTokens-count.prompt_tokens);if(budget<1)throw Error('Response exceeded model context limit');
-   const result=await measured.generate(messages,budget,'prose');check();if(result.stopped)throw Error('Stopped');candidate=result.text.slice(0,4000);if(scheduledOutputLimited(result,budget))throw Error('Response exceeded model output limit');
+   const budget=Math.min(manifest.maxOutputTokens??256,manifest.contextTokens-count.prompt_tokens);if(budget<128)throw Error('Response exceeded model context limit');
+   const result=await measured.generate(messages,budget,'prose');check();if(result.stopped)throw Error('Stopped');candidate=result.text.slice(0,4000);
+   if(scheduledOutputLimited(result,budget)){
+    if(attempt===0)continue;
+    throw Error('Response exceeded model output limit');
+   }
    const parsed=scheduledProse(result.text,question);
     if(parsed.answer&&!isSchedulePromptEcho(parsed.answer,question))return {answer:parsed.answer,sources:[],model:modelInfo,inference};
    const reason=parsed.reason||'prompt-echo';
@@ -82,9 +86,9 @@ export async function executeScheduledAnswer(dependencies:Dependencies,input:Req
  const check=()=>{if(signal.aborted)throw Error('Stopped');};check();
  const question=schedulePromptBody(prompt);
  const request=localRequest(question);
- if(request?.action==='capture')throw Error('Scheduled work is read-only');
+ if(request?.action==='capture')throw new ScheduleAnswerError('Scheduled work is read-only',{stage:'answer-validation',reason:'Scheduled work is read-only',model:{id:model}});
  const calculation=explicitCalculationInput(question);
- if(calculation&&dependencies.calculate){const receipt=validateDecimalReceipt(await dependencies.calculate(calculation.expression,check));check();const answer=formatCalculation(receipt,calculation.showExpression?calculation.expression:undefined,calculation.unit);return {answer,sources:[],calculation:validateScheduledCalculation(question,answer,receipt)};}
+ if(calculation&&dependencies.calculate){try{const receipt=validateDecimalReceipt(await dependencies.calculate(calculation.expression,check));check();const answer=formatCalculation(receipt,calculation.showExpression?calculation.expression:undefined,calculation.unit);return {answer,sources:[],calculation:validateScheduledCalculation(question,answer,receipt)};}catch(error){if(error instanceof ScheduleAnswerError)throw error;throw new ScheduleAnswerError((error as Error).message,{stage:'generation',reason:(error as Error).message,model:{id:model}});}}
  const conversationRequest=isSourceFreeConversationRequest(question);
  let engine:TextRuntime;try{engine=await dependencies.models.text(model,check);check();}catch(error){throw new ScheduleAnswerError((error as Error).message,{stage:'model-acquisition',reason:(error as Error).message,model:{id:model}});}
  let inference:InferenceMeasurements|undefined,candidate='';
