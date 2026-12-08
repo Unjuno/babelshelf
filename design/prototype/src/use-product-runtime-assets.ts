@@ -16,7 +16,8 @@ export function useProductRuntimeAssets(){
  const readyRef=useRef(ready);
  readyRef.current=ready;
  const [progress,setProgress]=useState('');
- const activeAbort=useRef<AbortController|null>(null);
+ const activeAborts=useRef(new Map<ProductRuntimeRole,AbortController>());
+ const hadController=useRef(Boolean((globalThis as {navigator?:{serviceWorker?:{controller?:unknown}}}|undefined)?.navigator?.serviceWorker?.controller));
  const generations=useRef(new Map<ProductRuntimeRole,number>());
  const begin=useCallback((role:ProductRuntimeRole)=>{
   const generation=(generations.current.get(role)??0)+1;
@@ -26,9 +27,23 @@ export function useProductRuntimeAssets(){
  const isCurrent=useCallback((role:ProductRuntimeRole,generation:number)=>generations.current.get(role)===generation,[]);
 
  useEffect(()=>{
-  const worker=navigator.serviceWorker;
+  const worker=(globalThis as {navigator?:Navigator}|undefined)?.navigator?.serviceWorker;
   const invalidate=()=>{
-   for(const role of generations.current.keys())begin(role);
+   const hasController=Boolean(worker?.controller);
+   const initialClaim=!hadController.current&&hasController;
+   hadController.current=hasController;
+   for(const role of generations.current.keys()){
+    if(initialClaim&&activeAborts.current.has(role))continue;
+    begin(role);
+   }
+   if(initialClaim&&activeAborts.current.size>0){
+    setReady(current=>{
+     const next:RuntimeReady={};
+     for(const role of activeAborts.current.keys())if(current[role]!==undefined)next[role]=current[role];
+     return next;
+    });
+    return;
+   }
    setReady({});
   };
   worker?.addEventListener('controllerchange',invalidate);
@@ -46,10 +61,10 @@ export function useProductRuntimeAssets(){
  },[begin]);
 
  const cancel=useCallback(()=>{
-  const controller=activeAbort.current;
-  if(!controller)return false;
-  activeAbort.current=null;
-  controller.abort();
+  if(!activeAborts.current.size)return false;
+  const controllers=[...activeAborts.current.values()];
+  activeAborts.current.clear();
+  for(const controller of controllers)controller.abort();
   return true;
  },[]);
 
@@ -62,7 +77,7 @@ export function useProductRuntimeAssets(){
    let result:ProductRuntimeResult;
    if(acquire){
     const controller=new AbortController();
-    activeAbort.current=controller;
+    activeAborts.current.set(role,controller);
     const abort=()=>controller.abort();
     signal?.addEventListener('abort',abort,{once:true});
     try{
@@ -71,7 +86,7 @@ export function useProductRuntimeAssets(){
      result=await prepareProductRuntimeAssets(role,{signal:controller.signal,onProgress:value=>{if(isCurrent(role,generation)){setProgress(productRuntimeProgressLabel(value));onProgress?.(value);}}});
     }finally{
      signal?.removeEventListener('abort',abort);
-     if(activeAbort.current===controller)activeAbort.current=null;
+     if(activeAborts.current.get(role)===controller)activeAborts.current.delete(role);
     }
    }else{
     result=await verifyProductRuntimeAssets(role,{signal,onProgress:value=>{if(isCurrent(role,generation)){setProgress(productRuntimeProgressLabel(value));onProgress?.(value);}}});
@@ -86,6 +101,7 @@ export function useProductRuntimeAssets(){
  },[begin,isCurrent]);
 
  const verify=useCallback(async(role:ProductRuntimeRole,options:Pick<EnsureOptions,'onProgress'|'signal'|'forceCheck'>={}):Promise<ProductRuntimeResult|undefined>=>{
+  if(activeAborts.current.has(role))return undefined;
   if(canReusePreparedRuntime(readyRef.current[role]===true,options.forceCheck))return;
   const generation=begin(role);
   try{

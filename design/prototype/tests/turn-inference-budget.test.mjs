@@ -134,3 +134,16 @@ test('an asynchronous stop failure is handled while the timed-out generation rem
  // Let the stop promise settle; node:test will fail on an unhandled rejection.
  await new Promise(resolve=>setImmediate(resolve));
 });
+
+test('time-budget expiration preserves latest streamed runtimeMetrics on TurnInferenceBudgetError',async()=>{
+ let expire,rejectGen;
+ const wrapped=createTurnInferenceBudget({maxGenerationTokens:null,maxGenerationMs:1000,timers:{
+  set(callback){expire=callback;return 1;},clear(){},
+ }}).wrap(engine((_messages,_maxTokens,_format,_onPreview,onProgress)=>{
+  onProgress?.({promptProcessedTokens:64,promptTotalTokens:128,runtimeMetrics:{executionBackend:'webgpu',runtimePrefillMs:150,runtimeCachedTokens:32}});
+  return new Promise((_resolve,reject)=>{rejectGen=reject;});
+ },{stop(){rejectGen?.(Error('Stopped'));}}));
+ const pending=wrapped.generate([],64);
+ expire();
+ await assert.rejects(pending,error=>error instanceof TurnInferenceBudgetError&&error.cause==='time'&&error.runtimeMetrics?.executionBackend==='webgpu'&&error.runtimeMetrics?.runtimePrefillMs===150&&error.runtimeMetrics?.runtimeCachedTokens===32);
+});
