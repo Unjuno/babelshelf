@@ -109,8 +109,8 @@ export function useBackupRestoreWorkflow(ports: Ports) {
   }
 
   const cancelFileSelection = useCallback(() => {
+    if (operationLock.current) return;
     setPickerStatus('No backup selected · nothing changed');
-    operationLock.current = false;
     setBusy(false);
   }, []);
 
@@ -186,6 +186,7 @@ export function useBackupRestoreWorkflow(ports: Ports) {
   }
 
   function handleAction(action: RestoreAction, noteId?: string) {
+    if (operationLock.current) return;
     if (action === 'review-note') {
       if (noteId) setReviewingNote(noteId);
       return;
