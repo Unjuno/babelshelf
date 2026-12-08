@@ -22,10 +22,11 @@ export async function speechAssetResponse(path:string){
  if(!response)throw Error('Speech model not prepared');
  verifySpeechBytes(file,new Uint8Array(await response.clone().arrayBuffer()));return response;
 }
-export async function speechReady(model:string|CustomSpeechModel='whisper-tiny'){
- if(typeof model==='object'){try{for(const file of model.files)await readCustomSpeechFile(model,file.path,new AbortController().signal);return true;}catch{return false;}}
+export async function speechReady(model:string|CustomSpeechModel='whisper-tiny',signal?:AbortSignal){
+ if(signal?.aborted)return false;
+ if(typeof model==='object'){try{for(const file of model.files){if(signal?.aborted)return false;await readCustomSpeechFile(model,file.path,signal??new AbortController().signal);}return true;}catch{return false;}}
  const selected=getSpeechManifest(model);if(!selected)return false;
- try{for(const file of selected.files)await speechAssetResponse('/asr-model/'+selected.id+'/'+file.path);return true;}catch{return false;}
+ try{for(const file of selected.files){if(signal?.aborted)return false;await speechAssetResponse('/asr-model/'+selected.id+'/'+file.path);}return true;}catch{return false;}
 }
 export async function prepareSpeech(allowNetwork:boolean,progress:(text:string)=>void,model:string|CustomSpeechModel='whisper-tiny',signal=new AbortController().signal){
  if(typeof model==='object'){if(allowNetwork)throw Error('Custom speech weights are local files only');for(const [i,file] of model.files.entries()){if(signal.aborted)throw Error('Stopped');progress('Verifying local model · '+(i+1)+' / '+model.files.length);await readCustomSpeechFile(model,file.path,signal,progress);}return {prepared:true,bytes:model.files.reduce((n,f)=>n+f.bytes,0)};}
@@ -39,7 +40,7 @@ export async function prepareSpeech(allowNetwork:boolean,progress:(text:string)=
   const response=await fetch(f.url,{credentials:'omit',referrerPolicy:'no-referrer',signal});if(!response.ok)throw Error('Speech download failed');
   const bytes=verifySpeechBytes(f,new Uint8Array(await response.arrayBuffer()));if(signal.aborted)throw Error('Stopped');await cache.put(key(selected,f),new Response(bytes.slice().buffer));
  }
- if(!await speechReady(model))throw Error('Speech preparation failed');
+ const verified=await speechReady(model,signal);if(signal.aborted)throw Error('Stopped');if(!verified)throw Error('Speech preparation failed');
 }
 
 // Transformers catches cache exceptions and otherwise tries local HTTP. A terminal

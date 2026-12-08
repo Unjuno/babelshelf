@@ -28,17 +28,19 @@ export async function verifyVisionStream(file:{bytes:number;sha256:string},respo
 async function cacheVerified(cache:Cache,file:Asset,response:Response,signal:AbortSignal){
  const results=await Promise.allSettled([verifyVisionStream(file,response.clone(),signal),cache.put(key(file),response)]);
  const failed=results.find(result=>result.status==='rejected');
- if(failed){await cache.delete(key(file));throw failed.reason;}
+ if(failed){await cache.delete(key(file)).catch(()=>{});throw failed.reason;}
 }
-export async function visionAssetResponse(path:string){
+export async function visionAssetResponse(path:string,signal?:AbortSignal){
+ signal?.throwIfAborted();
  const file=visionAsset(path);if(!file)throw Error('Unknown local vision asset');
  const cache=await caches.open(CACHE),response=await cache.match(key(file));
  if(!response)throw Error('Vision model not prepared');
- await verifyVisionStream(file,response);
+ await verifyVisionStream(file,response,signal);
+ signal?.throwIfAborted();
  const verified=await cache.match(key(file));if(!verified)throw Error('Vision model not prepared');return verified;
 }
-export async function visionReady(){
- try{for(const file of manifest.files)await visionAssetResponse(base+file.path);return true;}catch{return false;}
+export async function visionReady(signal?:AbortSignal){
+ try{for(const file of manifest.files){signal?.throwIfAborted();await visionAssetResponse(base+file.path,signal);}return true;}catch{return false;}
 }
 export async function prepareVision(allowNetwork:boolean,signal:AbortSignal,progress:(text:string)=>void,localFiles?:File[]){
  const cache=await caches.open(CACHE);
@@ -50,7 +52,7 @@ export async function prepareVision(allowNetwork:boolean,signal:AbortSignal,prog
  let missing=0;
  for(let i=0;i<manifest.files.length;i++){
   const file=visionAsset(base+manifest.files[i].path)!;signal.throwIfAborted();progress('Verifying vision model · '+(i+1)+' / '+manifest.files.length);
-  try{await visionAssetResponse(base+file.path);continue;}catch{signal.throwIfAborted();}
+  try{await visionAssetResponse(base+file.path,signal);continue;}catch{signal.throwIfAborted();}
   if(localFiles){const local=supplied.get(file.path.split('/').at(-1)!);if(!local){missing++;continue;}
    try{await cacheVerified(cache,file,new Response(local),signal);}catch(error){signal.throwIfAborted();throw Error('Vision verification · '+file.path+' · '+(error instanceof Error?error.message:String(error)));}continue;}
   if(!allowNetwork)throw Error('Vision model not prepared');
@@ -62,7 +64,7 @@ export async function prepareVision(allowNetwork:boolean,signal:AbortSignal,prog
   catch(error){signal.throwIfAborted();throw Error('Vision verification or storage · '+file.path+' · '+(error instanceof Error?error.message:String(error)));}
  }
  if(missing)throw Error('Vision files still missing · '+missing);
- signal.throwIfAborted();if(!await visionReady())throw Error('Vision model preparation failed');
+ signal.throwIfAborted();const ready=await visionReady(signal);signal.throwIfAborted();if(!ready)throw Error('Vision model preparation failed');
 }
 // Transformers must receive a terminal 404 on cache misses; otherwise a local
 // model request can fall through to its Hub fetch path.
