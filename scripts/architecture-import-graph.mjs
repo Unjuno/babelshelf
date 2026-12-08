@@ -19,8 +19,10 @@ function moduleSpecifier(node){
 export function collectSourceImportGraph({files,sourceByFile,resolveRelative}){
  const graph=new Map(files.map(file=>[file,[]]));
  const staticGraph=new Map(files.map(file=>[file,[]]));
+ const moduleSpecifiersByFile=new Map(files.map(file=>[file,[]]));
  let importTypeEdges=0,dynamicImportEdges=0;
  const add=(from,specifier,{kind='static'}={})=>{
+  moduleSpecifiersByFile.get(from).push(specifier);
   if(!specifier.startsWith('.'))return;
   const target=resolveRelative(from,specifier);
   if(!target)return;
@@ -57,5 +59,5 @@ export function collectSourceImportGraph({files,sourceByFile,resolveRelative}){
   };
   visit(ast);
  }
- return {graph,staticGraph,importTypeEdges,dynamicImportEdges};
+ return {graph,staticGraph,moduleSpecifiersByFile,importTypeEdges,dynamicImportEdges};
 }

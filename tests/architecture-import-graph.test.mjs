@@ -46,7 +46,27 @@ test('architecture import graph rejects a non-literal dynamic import expression'
 });
 
 test('architecture import graph permits external imports without adding repository edges',()=>{
- const result=scan([['source.ts',"import React from 'react'; const load = () => import('external-package');"]]);
+ const result=scan([['source.ts',String.raw`
+  // import React from 'react';
+  const example = "import React from 'react'";
+  import React from 'react';
+  const load = () => import('external-package');
+ `]]);
  assert.deepEqual(result.graph.get(file('source.ts')),[]);
+ assert.deepEqual(result.moduleSpecifiersByFile.get(file('source.ts')),['react','external-package']);
  assert.equal(result.dynamicImportEdges,0);
+});
+
+test('architecture import inventory includes framework dependencies in each supported import form',()=>{
+ const result=scan([['knowledge-contract.ts',String.raw`
+  import type {Node} from 'react';
+  export {Fragment} from 'react-dom';
+  type Element = import('react-native').View;
+  const load = () => import('react/jsx-runtime');
+  import React = require('react');
+  const runtime = require('react-dom/client');
+ `]]);
+ const forbiddenFrameworkImport=/^(?:react|react-dom|react-native)(?:\/|$)/;
+ const violations=result.moduleSpecifiersByFile.get(file('knowledge-contract.ts')).filter(specifier=>forbiddenFrameworkImport.test(specifier));
+ assert.deepEqual(violations,['react','react-dom','react-native','react/jsx-runtime','react','react-dom/client']);
 });
