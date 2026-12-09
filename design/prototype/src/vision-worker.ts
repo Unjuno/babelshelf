@@ -11,12 +11,12 @@ import type {VisionModelIdentity} from './vision-model-identity.ts';
 import {validateVisionOutput} from './vision-output.ts';
 import {withTensorResources} from './tensor-resources';
 
-const networkFetch=globalThis.fetch.bind(globalThis);
+const networkFetch=typeof globalThis.fetch==='function'?globalThis.fetch.bind(globalThis):undefined;
 const runtimeURLs=new Set([wasmURL,mjsURL].map(url=>new URL(url,location.href).href));
-globalThis.fetch=(input,options)=>{
+if(networkFetch){globalThis.fetch=(input,options)=>{
  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href).href;
  return runtimeURLs.has(url)?networkFetch(input,options):Promise.reject(Error('Network disabled for vision inference'));
-};
+};}
 env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/vision-model/';
 env.useBrowserCache=false;env.useFSCache=false;env.useCustomCache=true;
 configureLocalTransformerRuntime(env,wasmURL,mjsURL);
