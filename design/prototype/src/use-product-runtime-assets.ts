@@ -60,10 +60,15 @@ export function useProductRuntimeAssets(){
  const invalidate=useCallback((role?:ProductRuntimeRole)=>{
   if(role===undefined){
    for(const current of generations.current.keys())begin(current);
+   const controllers=[...activeAborts.current.values()];
+   activeAborts.current.clear();
+   for(const controller of controllers)controller.abort();
    setReady({});
    return;
   }
   begin(role);
+  const controller=activeAborts.current.get(role);
+  if(controller){activeAborts.current.delete(role);controller.abort();}
   setReady(current=>({...current,[role]:undefined}));
  },[begin]);
 
@@ -80,30 +85,27 @@ export function useProductRuntimeAssets(){
   if(canReusePreparedRuntime(readyRef.current[role]===true,forceCheck)&&!onProgress&&!onPrepared&&!signal)return;
   const generation=begin(role);
   setProgress(`${acquire?'Preparing':'Checking'} ${role} runtime`);
+  activeAborts.current.get(role)?.abort();
+  const controller=new AbortController();
+  activeAborts.current.set(role,controller);
+  const abort=()=>controller.abort();
+  signal?.addEventListener('abort',abort,{once:true});
   try{
    let result:ProductRuntimeResult;
+   if(signal?.aborted)throw Error('Stopped');
    if(acquire){
-    activeAborts.current.get(role)?.abort();
-    const controller=new AbortController();
-    activeAborts.current.set(role,controller);
-    const abort=()=>controller.abort();
-    signal?.addEventListener('abort',abort,{once:true});
-    try{
-     if(signal?.aborted)throw Error('Stopped');
-     if(role==='vision')await requireVisionWebGPU((globalThis.navigator as Navigator&{gpu?:{requestAdapter:(options?:{powerPreference?:'low-power'|'high-performance'})=>Promise<unknown|null>}}|undefined)?.gpu,8000,controller.signal);
-     result=await prepareProductRuntimeAssets(role,{signal:controller.signal,onProgress:value=>{if(isCurrent(role,generation)){setProgress(productRuntimeProgressLabel(value));onProgress?.(value);}}});
-    }finally{
-     signal?.removeEventListener('abort',abort);
-     if(activeAborts.current.get(role)===controller)activeAborts.current.delete(role);
-    }
+    if(role==='vision')await requireVisionWebGPU((globalThis.navigator as Navigator&{gpu?:{requestAdapter:(options?:{powerPreference?:'low-power'|'high-performance'})=>Promise<unknown|null>}}|undefined)?.gpu,8000,controller.signal);
+    result=await prepareProductRuntimeAssets(role,{signal:controller.signal,onProgress:value=>{if(isCurrent(role,generation)){setProgress(productRuntimeProgressLabel(value));onProgress?.(value);}}});
    }else{
-    result=await verifyProductRuntimeAssets(role,{signal,onProgress:value=>{if(isCurrent(role,generation)){setProgress(productRuntimeProgressLabel(value));onProgress?.(value);}}});
+    result=await verifyProductRuntimeAssets(role,{signal:controller.signal,onProgress:value=>{if(isCurrent(role,generation)){setProgress(productRuntimeProgressLabel(value));onProgress?.(value);}}});
    }
    if(isCurrent(role,generation)){setReady(current=>({...current,[role]:true}));onPrepared?.(result);}
   }catch(error){
    if(isCurrent(role,generation))setReady(current=>({...current,[role]:false}));
    throw error;
   }finally{
+   signal?.removeEventListener('abort',abort);
+   if(activeAborts.current.get(role)===controller)activeAborts.current.delete(role);
    if(isCurrent(role,generation))setProgress('');
   }
  },[begin,isCurrent]);
