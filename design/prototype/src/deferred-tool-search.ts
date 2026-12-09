@@ -1,5 +1,6 @@
 import type {AgentToolCapability} from './agent-loop.ts';
 import {AGENT_DISCOVERY_TOOL_IDS} from './agent-limits.ts';
+import {boundedPrefix} from './utf8-text.ts';
 
 export const [DEFERRED_TOOL_SEARCH_ID,DEFERRED_TOOL_READ_SKILL_ID]=AGENT_DISCOVERY_TOOL_IDS;
 export const DEFERRED_TOOL_SEARCH_CAPABILITY:AgentToolCapability=Object.freeze({
@@ -41,7 +42,7 @@ function terms(value:string){
 
 /** Search only enabled custom-tool metadata. Results never create registrations. */
 export function searchDeferredTools(query:unknown,enabled:readonly AgentToolCapability[],limit=3){
- if(typeof query!=='string'||!query.trim()||new TextEncoder().encode(query).byteLength>480)throw Error('Invalid tool search query');
+ if(typeof query!=='string'||!query.trim()||query.length>240||new TextEncoder().encode(query).byteLength>960)throw Error('Invalid tool search query');
  if(!Number.isSafeInteger(limit)||limit<1||limit>3)throw Error('Invalid tool search limit');
  const needle=normalized(query),queryTerms=terms(query);
  if(!needle||!queryTerms.length)return [];
@@ -50,7 +51,7 @@ export function searchDeferredTools(query:unknown,enabled:readonly AgentToolCapa
   const matched=queryTerms.filter(term=>haystack.includes(term)).length;
   const score=haystack.includes(needle)?100:matched/queryTerms.length;
   return {tool,score,matched};
- }).filter(item=>item.score===100||item.matched>=Math.max(1,Math.ceil(queryTerms.length*0.35))).sort((a,b)=>b.score-a.score||a.tool.id.localeCompare(b.tool.id)).slice(0,limit).map(({tool})=>({id:tool.id,usage:(tool.usage??'').slice(0,360)}));
+ }).filter(item=>item.score===100||item.matched>=Math.max(1,Math.ceil(queryTerms.length*0.35))).sort((a,b)=>b.score-a.score||a.tool.id.localeCompare(b.tool.id)).slice(0,limit).map(({tool})=>({id:tool.id,usage:boundedPrefix(tool.usage??'',360)}));
 }
 
 export function deferredToolReferences(value:unknown,enabled:readonly AgentToolCapability[]){

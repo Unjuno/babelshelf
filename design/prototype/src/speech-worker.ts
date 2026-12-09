@@ -8,6 +8,12 @@ import {speechReady,speechRuntimeResponse} from './speech-assets';
 import {getSpeechManifest} from './speech-models';
 import {customSpeechRuntimeResponse,speechModelDescriptor,readCustomSpeechRawFile} from './custom-speech-assets';
 import type {CustomSpeechModel} from './model-registry-contract.ts';
+const networkFetch=typeof globalThis.fetch==='function'?globalThis.fetch.bind(globalThis):undefined;
+const runtimeURLs=new Set([wasmURL,mjsURL].map(url=>new URL(url,location.href).href));
+if(networkFetch){globalThis.fetch=(input,options)=>{
+ const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href).href;
+ return runtimeURLs.has(url)?networkFetch(input,options):Promise.reject(Error('Network disabled for speech inference'));
+};}
 env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/asr-model/';
 env.useBrowserCache=false;env.useFSCache=false;env.useCustomCache=true;
 let activeCustomModels:CustomSpeechModel[]=[];

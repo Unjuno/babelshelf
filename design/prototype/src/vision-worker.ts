@@ -11,6 +11,12 @@ import type {VisionModelIdentity} from './vision-model-identity.ts';
 import {validateVisionOutput} from './vision-output.ts';
 import {withTensorResources} from './tensor-resources';
 
+const networkFetch=typeof globalThis.fetch==='function'?globalThis.fetch.bind(globalThis):undefined;
+const runtimeURLs=new Set([wasmURL,mjsURL].map(url=>new URL(url,location.href).href));
+if(networkFetch){globalThis.fetch=(input,options)=>{
+ const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.href).href;
+ return runtimeURLs.has(url)?networkFetch(input,options):Promise.reject(Error('Network disabled for vision inference'));
+};}
 env.allowRemoteModels=false;env.allowLocalModels=true;env.localModelPath='/vision-model/';
 env.useBrowserCache=false;env.useFSCache=false;env.useCustomCache=true;
 configureLocalTransformerRuntime(env,wasmURL,mjsURL);
@@ -64,8 +70,9 @@ self.onmessage=async({data}:MessageEvent<any>)=>{
  const progress=(text:string)=>self.postMessage({id:data.id,progress:text});
  try{
   const selected=typeof data.model==='string'?data.model:visionManifest.id;
-  activeCustomModel=data.customModel?validateCustomVisionModel(data.customModel):undefined;
-  if(activeCustomModel&&activeCustomModel.id!==selected||selected!==visionManifest.id&&!activeCustomModel)throw Error('Vision model not registered');
+  const nextCustomModel=data.customModel?validateCustomVisionModel(data.customModel):undefined;
+  if(nextCustomModel&&nextCustomModel.id!==selected||selected!==visionManifest.id&&!nextCustomModel)throw Error('Vision model not registered');
+  activeCustomModel=nextCustomModel;
   activeModelId=activeCustomModel?.id??'lfm25-vl-450m';
   activeIdentity=activeCustomModel?customVisionModelDescriptor(activeCustomModel):{model:visionManifest.id,revision:visionManifest.revision,runtime:visionManifest.runtime};
   let value:any;
