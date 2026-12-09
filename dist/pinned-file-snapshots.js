@@ -9,9 +9,12 @@ export function createPinnedFileSnapshots({read,hash,maxEntries=2}){
  function invalidate(name){files.delete(name);}
  async function verify(name,pin,options){
   if(!pin||!Number.isSafeInteger(pin.bytes)||pin.bytes<1||!/^[a-f0-9]{64}$/.test(pin.sha256))throw Error('Invalid pinned file digest');
-  const file=await get(name);if(file.size!==pin.bytes)throw Error('Local verification failed · pinned file size mismatch');
+  const file=await get(name);
+  if(file.size!==pin.bytes){invalidate(name);throw Error('Local verification failed · pinned file size mismatch');}
   if(verified.get(file)===pin.sha256)return file;
-  if(await hash(file,options)!==pin.sha256)throw Error('Local verification failed · pinned file integrity mismatch');
+  let actual;
+  try{actual=await hash(file,options);}catch(error){invalidate(name);throw error;}
+  if(actual!==pin.sha256){invalidate(name);throw Error('Local verification failed · pinned file integrity mismatch');}
   verified.set(file,pin.sha256);return file;
  }
  return {get,verify,invalidate,remember};

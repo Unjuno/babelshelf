@@ -93,8 +93,8 @@
     },
     {
       "path": "./lfm-adapter.js",
-      "bytes": 21098,
-      "sha256": "b3763ea48d5a09fb939b0e864d43d04da62d8323e2aca34682e7675a13cf5527"
+      "bytes": 21245,
+      "sha256": "a33f178e777fed6eb2ac9978093d33d18f89905159d15e719a3ac1bd74f34d3a"
     },
     {
       "path": "./lfm-model-manifest.json",
@@ -113,8 +113,8 @@
     },
     {
       "path": "./local-models.js",
-      "bytes": 10531,
-      "sha256": "be7fe0023b9c8f065369bc74df6b8b4aa94ddc8d5595f9b6f72be2a8744e347f"
+      "bytes": 10777,
+      "sha256": "b5c66d71db8bd0f418d72e012a5ccfa61e95ddb757d80717249227baee28ff58"
     },
     {
       "path": "./manifest.webmanifest",
@@ -128,13 +128,13 @@
     },
     {
       "path": "./model-worker.js",
-      "bytes": 16407,
-      "sha256": "b22997e7537c939ce4db1759c3e064afb5437e2ad082c3d981100e4e828265ba"
+      "bytes": 16717,
+      "sha256": "5cbdbdf3a874400f8a67a0677ed17866aa2d1edb6bae4a460e91951743c806b4"
     },
     {
       "path": "./native-answer-preview.js",
-      "bytes": 1997,
-      "sha256": "c8fb5f426c5c774e3812725bb157eefafe064935889c69bd73c2ecd1ece588e9"
+      "bytes": 4532,
+      "sha256": "a5b19db40f19052344cf9dd1f064434fdc59427b042ddb47df00e0714e93188c"
     },
     {
       "path": "./native-response.js",
@@ -143,8 +143,8 @@
     },
     {
       "path": "./pinned-file-snapshots.js",
-      "bytes": 1621,
-      "sha256": "fd77f17341b24f15caef6c5add35f81235b88373063948671b277da9dcaaa371"
+      "bytes": 1741,
+      "sha256": "938d0c741cbe5657c047c4cbcbc1bf369038b42eb60f98b409c36334dac684cd"
     },
     {
       "path": "./qwen3-adapter.js",
@@ -189,7 +189,7 @@
     {
       "path": "./sw.js",
       "bytes": 2124,
-      "sha256": "54f3adb74dff3b07bd24df975afd59fc67631fc786ba8b3e332040a5a4e7a9ad"
+      "sha256": "ec1c0f156b4129134461f874b81980cf87e8e857c14dccfbcff78413fb1bb524"
     },
     {
       "path": "./ui.js",

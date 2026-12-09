@@ -49,11 +49,16 @@ async function verifyStored(id,size){
  const m=manifest.models.find(m=>m.id===size);if(!m)throw Error('Unsupported model');
  const f=await pinnedFiles.get(m.file.sha256),runtime=await pinnedFiles.get(manifest.runtime.file.sha256);
  send(id,'progress','Verifying…');
- if(m.localModel)await verifyLocalModelFile(f,m.localModel,{signal:controller.signal,progress:(n,total)=>send(id,'progress','Verifying model · '+Math.round(n/total*100)+'%')});
- if(!m.localModel)await pinnedFiles.verify(m.file.sha256,m.file,{signal:controller.signal,progress:ratio=>send(id,'progress','Verifying model · '+Math.round(ratio*100)+'%')});
- await pinnedFiles.verify(manifest.runtime.file.sha256,manifest.runtime.file,{signal:controller.signal});
- if(f.size!==m.file.bytes||runtime.size!==manifest.runtime.file.bytes)throw Error('Local verification failed');
- controller.signal.throwIfAborted();return {f,runtime};
+ try{
+  if(m.localModel)await verifyLocalModelFile(f,m.localModel,{signal:controller.signal,progress:(n,total)=>send(id,'progress','Verifying model · '+Math.round(n/total*100)+'%')});
+  if(!m.localModel)await pinnedFiles.verify(m.file.sha256,m.file,{signal:controller.signal,progress:ratio=>send(id,'progress','Verifying model · '+Math.round(ratio*100)+'%')});
+  await pinnedFiles.verify(manifest.runtime.file.sha256,manifest.runtime.file,{signal:controller.signal});
+  if(f.size!==m.file.bytes||runtime.size!==manifest.runtime.file.bytes)throw Error('Local verification failed');
+  controller.signal.throwIfAborted();return {f,runtime};
+ }catch(error){
+  pinnedFiles.invalidate(m.file.sha256);pinnedFiles.invalidate(manifest.runtime.file.sha256);
+  throw error;
+ }
 }
 async function load(id,size){
  const started=performance.now();
@@ -66,7 +71,7 @@ async function load(id,size){
  const localURL=new URL('__model/'+m.file.name,self.location.href).href;
  const localFetch=async(url,options={})=>{if(String(url)!==localURL)throw Error('Blocked resource: '+url);return fileResponse(f,options);};
  const loadStarted=performance.now();model=await api.Qwen3_5ForConditionalGeneration.from_pretrained(localURL,{mmproj:null,fetch:localFetch,cache:false,maxLength:manifest.contextTokens,prefixSnapshotStore:null,decodePipelineDepth:1,signal:controller.signal,chatTemplateArgs:{enable_thinking:false},onProgress:p=>send(id,'progress',p.message??p.status)});const runtimeLoadMs=performance.now()-loadStarted;
- controller.signal.throwIfAborted();session=model.create_session();loadedModelInfo={model:size,revision:m.revision,runtimeRevision:manifest.runtime.revision,quantization:m.localModel?{container:'GGUF',tensorTypes:m.localModel.inspection.tensorTypes}:m.format,contextTokens:model.contextLength};const loadedModel=model;model.lost.then(e=>{if(model!==loadedModel)return;send(0,'lost',String(e?.message??e));model=null;session=null;loadedModelInfo=null;});
+ controller.signal.throwIfAborted();session=model.create_session();loadedModelInfo={model:size,revision:m.revision,runtimeRevision:manifest.runtime.revision,quantization:m.localModel?{container:'GGUF',tensorTypes:m.localModel.inspection.tensorTypes}:m.format,contextTokens:model.contextLength};const loadedModel=model;model.lost.then(e=>{if(model!==loadedModel)return;send(0,'lost',String(e?.message??e));model=null;session=null;loadedModelInfo=null;controller?.abort(new DOMException('WebGPU device lost','AbortError'));}).catch(()=>{});
  return {...loadedModelInfo,device:model.deviceInfo(),memory:model.memoryStats(),timings:{verificationMs,importMs,runtimeModuleReused,runtimeLoadMs,totalLoadMs:performance.now()-started,hashBackend:streamingSHA256Backend(),decodePipelineDepth:1}};
 }
 async function unload(){
@@ -102,7 +107,7 @@ onmessage=async({data})=>{
     }
     const files=args.localFiles??[];const match=e=>files.find(f=>f.name===e.name||f.name===e.sha256);
     if(args.localFiles&&(!match(m.file)||!match(manifest.runtime.file)))throw Error('Model GGUF and runtime.js required');
-    const runtimeAsset=await storeAsset(manifest.runtime.file,id,match(manifest.runtime.file),bytes=>preparingDownloadedBytes+=bytes),modelAsset=await storeAsset(m.file,id,match(m.file),bytes=>preparingDownloadedBytes+=bytes);
+    const runtimeAsset=await storeAsset(manifest.runtime.file,id,match(manifest.runtime.file),bytes=>preparingDownloadedBytes+=bytes),modelAsset=await storeAsset(m.file,id,match(m.file),bytes=>preparingDownloadedBytes+=bytes);controller.signal.throwIfAborted();
     const ready={model:m.id,modelHash:m.file.sha256,runtimeHash:manifest.runtime.file.sha256,verifiedAt:new Date().toISOString(),generationVerified:false,offlineVerified:false,preparation:{downloadedBytes:modelAsset.downloadedBytes+runtimeAsset.downloadedBytes,downloadedAssets:Number(!modelAsset.reused)+Number(!runtimeAsset.reused)}};await writeJSON('ready-'+m.id+'.json',ready);result=ready;break;
    }
    case 'load':result=await load(id,args.model);break;
@@ -125,8 +130,9 @@ onmessage=async({data})=>{
     for await(const event of stream){if(event.type==='text'){text+=event.text;first??=performance.now();last=performance.now();chunks++;send(id,'text',event.text);}else if(event.type==='tool_call'&&args.responseTool)toolCalls.push(event.tool_call);else if(event.type==='prefill')send(id,'progress',`Prefill · ${event.done} / ${event.total}`);}
     const raw=await stream.result,elapsedMs=performance.now()-start,outputTokens=raw?.usage?.completion_tokens,reported=key=>Number.isFinite(raw?.timings?.[key])&&raw.timings[key]>=0?raw.timings[key]:null;
     const reportedTokens=key=>Number.isSafeInteger(raw?.usage?.[key])&&raw.usage[key]>=0?raw.usage[key]:null;
+    if(!model)throw Error('WebGPU device lost');
     if(args.responseTool){controller.signal.throwIfAborted();text=nativeResponseText(raw,args.responseTool,toolCalls);}
-    result={text,inputTokens:count.prompt_tokens,ttftMs:first===null?null:first-start,elapsedMs,textChunks:chunks,rawSummary:raw?Object.keys(raw):[],finishReason:raw?.finish_reason,outputTokens,usage:raw?.usage,stopped:controller.signal.aborted,metrics:{identity:loadedModelInfo,device:model.deviceInfo?.()??null,runtimePromptTokens:reportedTokens('prompt_tokens'),runtimeCachedTokens:reportedTokens('cached_tokens'),countMs,visibleTextTtftMs:first===null?null:first-start,lastVisibleTextMs:last===null?null:last-start,generationMs:elapsedMs,outputTokens:Number.isSafeInteger(outputTokens)?outputTokens:null,generationTokensPerSecond:Number.isSafeInteger(outputTokens)&&outputTokens>0&&elapsedMs>0?outputTokens*1000/elapsedMs:null,runtimeTtftMs:reported('ttft_ms'),runtimePrefillMs:reported('prefill_ms'),runtimeDecodeMs:reported('decode_ms'),runtimeDecodeTokensPerSecond:reported('tokens_per_second'),memoryBefore,memoryAfter:model.memoryStats?.()??null,decodePipelineDepth:args.decodePipelineDepth??1,samplingProfile:args.profile??'greedy'}};break;
+    result={text,inputTokens:count.prompt_tokens,ttftMs:first===null?null:first-start,elapsedMs,textChunks:chunks,rawSummary:raw?Object.keys(raw):[],finishReason:raw?.finish_reason,outputTokens,usage:raw?.usage,stopped:controller.signal.aborted,metrics:{identity:loadedModelInfo,device:model?.deviceInfo?.()??null,runtimePromptTokens:reportedTokens('prompt_tokens'),runtimeCachedTokens:reportedTokens('cached_tokens'),countMs,visibleTextTtftMs:first===null?null:first-start,lastVisibleTextMs:last===null?null:last-start,generationMs:elapsedMs,outputTokens:Number.isSafeInteger(outputTokens)?outputTokens:null,generationTokensPerSecond:Number.isSafeInteger(outputTokens)&&outputTokens>0&&elapsedMs>0?outputTokens*1000/elapsedMs:null,runtimeTtftMs:reported('ttft_ms'),runtimePrefillMs:reported('prefill_ms'),runtimeDecodeMs:reported('decode_ms'),runtimeDecodeTokensPerSecond:reported('tokens_per_second'),memoryBefore,memoryAfter:model?.memoryStats?.()??null,decodePipelineDepth:args.decodePipelineDepth??1,samplingProfile:args.profile??'greedy'}};break;
    }
    default:throw Error('Unknown action');
   }

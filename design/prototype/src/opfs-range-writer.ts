@@ -3,6 +3,8 @@
  * without staging a second full-size copy. Callers commit only whole ranges. */
 export async function writeOpfsRange(handle:FileSystemFileHandle,start:number,expected:number,reader:ReadableStreamDefaultReader<Uint8Array>,signal:AbortSignal,onBytes:(count:number)=>void){
  const access=await handle.createSyncAccessHandle();let committed=false,ownsRange=false,received=0;
+ const onAbort=()=>{void reader.cancel().catch(()=>{});};
+ signal.addEventListener('abort',onAbort,{once:true});
  try{
   // The caller's range offset is a snapshot. Another tab may have committed
   // further ranges before this worker acquired the exclusive access handle.
@@ -22,6 +24,6 @@ export async function writeOpfsRange(handle:FileSystemFileHandle,start:number,ex
   // aligned starting offset before releasing the exclusive file lock.
   if(ownsRange)try{access.truncate(start);access.flush();}catch{/* A later retry trims to the last aligned boundary. */}
   throw error;
- }finally{try{access.close();}catch{/* preserve the primary range error */}}
+ }finally{signal.removeEventListener('abort',onAbort);try{access.close();}catch{/* preserve the primary range error */}}
  if(!committed)throw Error('Model range was not committed');
 }

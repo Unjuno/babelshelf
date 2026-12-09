@@ -116,6 +116,8 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
        if(response.headers.get('content-range')!==range){await reader.cancel().catch(()=>{});reader.releaseLock();throw Error('Model download range changed');}
        const length=response.headers.get('content-length');if(length&&Number(length)!==expected){await reader.cancel().catch(()=>{});reader.releaseLock();throw Error('Model download range size changed');}
        let writer:FileSystemWritableFileStream|undefined,received=0,closed=false;
+       const onAbort=()=>{void reader.cancel().catch(()=>{});};
+       signal?.addEventListener('abort',onAbort,{once:true});
        try{
         await forgetSnapshot(pin);
         if(io.writeRange){await io.writeRange(handle,start,expected,reader,signal,count=>{received+=count;downloadedBytes+=count;progress(start+received,pin.bytes,'downloading');});closed=true;offset=end+1;}
@@ -123,6 +125,7 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
           while(true){stopped(signal);const part=await reader.read();stopped(signal);if(part.done)break;if(part.value.byteLength>expected-received)throw Error('Model range exceeds requested size');received+=part.value.byteLength;downloadedBytes+=part.value.byteLength;progress(start+received,pin.bytes,'downloading');await writer.write(part.value.slice().buffer);}
          if(received!==expected)throw Error('Model range incomplete');stopped(signal);await writer.close();writer=undefined;closed=true;offset=end+1;}
        }finally{
+        signal?.removeEventListener('abort',onAbort);
         if(writer)await writer.abort().catch(()=>{});
         await reader.cancel().catch(()=>{});reader.releaseLock();
        }
