@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {bindMixedSourceLabelAnswer} from '../src/agent-evidence.ts';
+import {AgentToolExecutionError, runReadOnlyAgentLoop} from '../src/agent-loop.ts';
+import {readInputOriginal} from '../src/automatic-reading.ts';
+import {prepareOriginal} from '../src/original-assets.ts';
+import {recordProcessingOperation} from '../src/processing-history.ts';
+import {createWebCitation, createWebSnapshot} from '../src/web-evidence.ts';
+
+const timestamp = '2026-11-11T12:00:00.000Z';
+const policy = {ocrModel: 'tesseract-7', ocrReady: true, ocrLanguage: 'eng', speechModel: 'whisper-tiny', speechReady: true, speechLanguage: 'en'};
+const record = (events, signal) => (tool, input, work, project) => recordProcessingOperation(tool, input, work, async a => { events.push(a); }, project, () => signal.aborted);
+const raw = async (name = 'image.png', type = 'image/png') => prepareOriginal(new File(['controlled bytes'], name, {type}));
+const memoryTools = [
+ {id: 'memory.search', effect: 'read', network: 'none'},
+ {id: 'memory.read', effect: 'read', network: 'none'}
+];
+
+test('bindMixedSourceLabelAnswer allows literal UUIDs/revisions quoted from cited Web snapshots while rejecting leaked snapshot IDs', () => {
+ const page = createWebSnapshot({
+  id: 'a14e399e-4248-4fba-a899-6311126bd211',
+  sessionId: 'f64a73f8-854e-468e-97bd-41107ad11f96',
+  provider: 'RustXNG',
+  url: 'https://docs.example.test/rfc',
+  title: 'RFC Guide',
+  retrievedAt: timestamp,
+  text: 'Example UUID 550e8400-e29b-41d4-a716-446655440000 appears in revision 2.'
+ });
+ const citation = createWebCitation(page, {start: 0, end: page.text.length});
+ const bound = bindMixedSourceLabelAnswer(
+  {answer: 'The guide lists 550e8400-e29b-41d4-a716-446655440000 in revision 2.', sources: ['S1']},
+  [],
+  [{label: 'S1', citation}],
+  [page],
+  {userText: 'What does the RFC guide list?'}
+ );
+ assert.equal(bound.webSources?.length, 1);
+ assert.throws(
+  () => bindMixedSourceLabelAnswer(
+   {answer: 'Snapshot a14e399e-4248-4fba-a899-6311126bd211 lists revision 2.', sources: ['S1']},
+   [],
+   [{label: 'S1', citation}],
+   [page],
+   {userText: 'What does the RFC guide list?'}
+  ),
+  /implementation details/i
+ );
+});
+
+test('runReadOnlyAgentLoop normalizes undefined object properties identically to omitted properties for repeat detection', async () => {
+ let executions = 0;
+ const plans = [
+  {kind: 'tool', tool: 'memory.search', arguments: {query: 'meeting'}},
+  {kind: 'tool', tool: 'memory.search', arguments: {query: 'meeting', limit: undefined}},
+  {kind: 'tool', tool: 'memory.search', arguments: {query: 'meeting'}}
+ ];
+ await assert.rejects(runReadOnlyAgentLoop({
+  allowedTools: [memoryTools[0]],
+  plan: async () => plans.shift(),
+  execute: async () => { executions++; throw new AgentToolExecutionError('memory.search', Error('failed')); },
+  check: () => {}
+ }), /same failed tool call/);
+ assert.equal(executions, 1);
+});
+
+test('runReadOnlyAgentLoop catches alternating failed tool calls (A -> B -> A -> B)', async () => {
+ let executions = 0;
+ const a = {kind: 'tool', tool: 'memory.search', arguments: {query: 'a'}};
+ const b = {kind: 'tool', tool: 'memory.read', arguments: {query: 'b'}};
+ const plans = [a, b, a, b, a];
+ await assert.rejects(runReadOnlyAgentLoop({
+  allowedTools: memoryTools,
+  plan: async () => plans.shift(),
+  execute: async call => { executions++; throw new AgentToolExecutionError(call.tool, Error('failed')); },
+  check: () => {}
+ }), /same failed tool call/);
+ assert.equal(executions, 2);
+});
+
+test('readInputOriginal rejects malformed/null adapter outputs and non-Error rejections cleanly without raw TypeError', async () => {
+ const asset = await raw('image.png', 'image/png');
+ const pdf = await raw('scan.pdf', 'application/pdf');
+ const controller = new AbortController();
+ for (const bad of [null, undefined, {}, {text: 123}]) {
+  const events = [];
+  const res = await readInputOriginal(asset, policy, {ocr: async () => bad}, controller.signal, () => {}, record(events, controller.signal));
+  assert.equal(res.reading, undefined);
+  assert.equal(res.status, 'Reading failed');
+  assert.equal(events.at(-1).status, 'failed');
+ }
+ const pdfEvents = [];
+ const badPdf = await readInputOriginal(pdf, policy, {pdf: async () => ({text: ''})}, controller.signal, () => {}, record(pdfEvents, controller.signal));
+ assert.equal(badPdf.reading, undefined);
+ assert.match(badPdf.status, /OCR required/i);
+ assert.equal(pdfEvents.at(-1).status, 'failed');
+
+ const nullReject = await readInputOriginal(asset, policy, {ocr: async () => { throw null; }}, controller.signal, () => {}, record([], controller.signal));
+ assert.equal(nullReject.reading, undefined);
+ assert.equal(nullReject.status, 'Reading failed');
+});
+
+test('automatic-reading gates video vision pre-check on video.frames rather than image.describe', () => {
+ const src = fs.readFileSync(new URL('../src/automatic-reading.ts', import.meta.url), 'utf8');
+ assert.match(src, /capabilityState\(asset\.kind==='video'\?'video\.frames':'image\.describe'/);
+});

@@ -50,9 +50,9 @@ function exactKeys(value:Record<string,unknown>,expected:string[]){
 function validRecord(value:unknown):value is Record<string,unknown>{
  return !!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
 }
-function stableJson(value:unknown):string{
- if(Array.isArray(value))return `[${value.map(stableJson).join(',')}]`;
- if(validRecord(value))return `{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+function stableJson(value:unknown):string|undefined{
+ if(Array.isArray(value))return `[${value.map(item=>stableJson(item)??'null').join(',')}]`;
+ if(validRecord(value))return `{${Object.keys(value).sort().flatMap(key=>{const serialized=stableJson(value[key]);return serialized===undefined?[]:[`${JSON.stringify(key)}:${serialized}`];}).join(',')}}`;
  return JSON.stringify(value);
 }
 function sameCall(left:AgentToolCall,right:AgentToolCall){
@@ -168,9 +168,17 @@ export async function runReadOnlyAgentLoop<Final>(input:{
    // Skipped batch members are protocol placeholders, not failed executions.
    // Look through them so useful unrun work can be retried, while a trailing
    // placeholder cannot hide a no-progress signal for the guarded call.
-   let previousIndex=history.length-1;
-   while(previousIndex>=0&&history[previousIndex].error?.code==='batch_not_executed')previousIndex--;
-   const previous=history[previousIndex];
+   // Also scan across an uninterrupted trailing run of failures so alternating
+   // failed calls (A -> B -> A -> B) cannot bypass the loop guard, stopping at
+   // the most recent completed call where intervening progress occurred.
+   let previous:AgentToolAttempt|undefined;
+   for(let i=history.length-1,scanned=0;i>=0&&scanned<16;i--){
+    const item=history[i];
+    if(item.error?.code==='batch_not_executed')continue;
+    if(!item.error)break;
+    scanned++;
+    if(sameCall(call,{kind:'tool',tool:item.tool,arguments:item.arguments})){previous=item;break;}
+   }
    if(previous?.error&&sameCall(call,{kind:'tool',tool:previous.tool,arguments:previous.arguments})){
     // Give the planner one explicit recovery step after it ignored a typed
     // failure. Do not execute the failed operation again; if the planner
