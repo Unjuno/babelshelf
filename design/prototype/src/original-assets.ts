@@ -58,8 +58,9 @@ function originalNoteWithBytes(asset:OriginalAsset,bytes?:Uint8Array){
 }
 export function originalNote(asset:OriginalAsset){return originalNoteWithBytes(asset);}
 export function validateOriginalLinks(notes:any[],settings:{key:string;value:any}[],runs:{key:string;value:any}[]){
- const map=new Map<string,OriginalAsset>(),verifiedBytes=new Map<string,Uint8Array>();for(const {key,value} of runs)if(key.startsWith('ui-v1-original-')||value?.type==='original-asset'){const bytes=readOriginal(value);if(key!==originalKey(value.id))throw Error('Original storage identity invalid');map.set(value.id,value);verifiedBytes.set(value.id,bytes);}
- for(const asset of map.values())if(!notes.some(n=>n.id===asset.id&&n.originalAsset?.id===asset.id))throw Error('Original note unavailable');
+ const map=new Map<string,OriginalAsset>(),verifiedBytes=new Map<string,Uint8Array>();for(const {key,value} of runs)if(key.startsWith('ui-v1-original-')||value?.type==='original-asset'){const bytes=readOriginal(value);if(key!==originalKey(value.id))throw Error('Original storage identity invalid');map.set(value.id,value);if(value.kind==='text')verifiedBytes.set(value.id,bytes);}
+ const notesById=new Map<string,any>();for(const n of notes)if(!notesById.has(n.id))notesById.set(n.id,n);
+ for(const asset of map.values()){const n=notesById.get(asset.id);if(!n||n.originalAsset?.id!==asset.id)throw Error('Original note unavailable');}
  const check=(ref:OriginalRef)=>{const asset=map.get(ref?.id);if(!asset)throw Error('Original unavailable');if(ref.revision!==1||asset.sha256!==ref.sha256)throw Error('Original reference invalid');return asset;};
  for(const n of notes)if(n.originalAsset){const asset=check(n.originalAsset);if(n.id!==asset.id)throw Error('Original note identity invalid');
   const original=originalNoteWithBytes(asset,verifiedBytes.get(asset.id));if(JSON.stringify(n.attachmentText)!==JSON.stringify(original.attachmentText)||n.revisions[0].body!==original.revisions[0].body)throw Error('Original text provenance invalid');

@@ -1,7 +1,7 @@
 import {validatePendingCorrection,PENDING_CORRECTION_KEY} from './pending-correction.ts';
 import {validatePendingNoteReview,PENDING_NOTE_REVIEW_KEY} from './pending-note-review.ts';
 import {encodeBackupValue,stateHash} from './backup-hash.ts';
-import {validateHistoricalSourceRefs as sourceRefs} from './historical-source-refs.ts';
+import {createHistoricalSourceRefsValidator} from './historical-source-refs.ts';
 import {validateDialogueCopyRecord} from './dialogue-copy.ts';
 import {assertFolderNamespace} from './storage-namespaces.ts';
 import {validateFileResultLinks} from './file-discovery.ts';
@@ -58,16 +58,17 @@ export function validateState(state:StateSnapshot){
  jsonOnly(state);checkNotes(state.notes);entries(state.settings);entries(state.runs);const dialogues=conversationDialogueEntries(state.settings);validateOriginalLinks(state.notes,state.settings,state.runs);validateTranscriptLinks(state.notes,state.runs);validatePdfLinks(state.notes,state.runs);validateOcrLinks(state.notes,state.runs);validateVisionLinks(state.notes,state.runs);for(const {dialogue} of dialogues){validateVoiceInputs(dialogue,state.runs);validateInputReadings(dialogue,state.notes,state.runs);}
  validateTurnActivityBackup(state.settings,state.runs);
  const notesById=new Map<string,any>();for(const note of state.notes)if(!notesById.has(note.id))notesById.set(note.id,note);
+ const checkSourceRefs=createHistoricalSourceRefsValidator(state.notes);
  for(const n of state.notes){validateDialogueCopyRecord(n);const path=notePath(n),group=preferenceGroup(path);
   if(n.ui?.managed&&group)parsePreference(group,latest(n).body);
   if(n.ui?.recordType==='schedule')parseTask(latest(n).body);
-  if(n.ui?.recordType==='execution'){const r=taskRunView(n);if(typeof r.startedAt!=='string'||!['running','succeeded','failed','stopped','missed','interrupted','skipped'].includes(r.status)||!notesById.get(r.taskId)?.revisions.some((v:any)=>v.version===r.taskRevision))throw Error('Invalid execution target');sourceRefs(state.notes,r.sources??[]);for(const revision of n.revisions){const history=taskRunView({...n,revisions:[revision]});if(history.calculation!==undefined){validateRunCalculation(history);const source=notesById.get(history.taskId)?.revisions.find((v:any)=>v.version===history.taskRevision);if(!source||parseTask(source.body).prompt!==history.prompt||taskDefinition(parseTask(source.body))!==history.definition)throw Error('Invalid scheduled calculation target');}}}
+  if(n.ui?.recordType==='execution'){const r=taskRunView(n);if(typeof r.startedAt!=='string'||!['running','succeeded','failed','stopped','missed','interrupted','skipped'].includes(r.status)||!notesById.get(r.taskId)?.revisions.some((v:any)=>v.version===r.taskRevision))throw Error('Invalid execution target');checkSourceRefs(r.sources??[]);for(const revision of n.revisions){const history=taskRunView({...n,revisions:[revision]});if(history.calculation!==undefined){validateRunCalculation(history);const source=notesById.get(history.taskId)?.revisions.find((v:any)=>v.version===history.taskRevision);if(!source||parseTask(source.body).prompt!==history.prompt||taskDefinition(parseTask(source.body))!==history.definition)throw Error('Invalid scheduled calculation target');}}}
   if(n.ui?.recordType==='notification')validateNoticeLinks(state.notes,n);
  }
  for(const {key,value} of state.settings){
   if(key===PENDING_CORRECTION_KEY)validatePendingCorrection(value);
   if(key===PENDING_NOTE_REVIEW_KEY)validatePendingNoteReview(value);
-  if(key==='ui-v1-dialogue'||isConversationDialogueKey(key)){const d=validateDialogue(value);if(d.currentFile)validateWorkingFileLink(state.notes,d.currentFile);for(const turn of d.turns){if(turn.files!==undefined)validateFileResultLinks(state.notes,turn.files);sourceRefs(state.notes,turn.refs??[]);sourceRefs(state.notes,turn.results??[]);if(turn.attachments!==undefined&&(!Array.isArray(turn.attachments)||turn.attachments.some(a=>!a||['id','name','kind','status'].some(k=>typeof (a as any)[k]!=='string'))))throw Error('Invalid dialogue attachments');}}
+  if(key==='ui-v1-dialogue'||isConversationDialogueKey(key)){const d=validateDialogue(value);if(d.currentFile)validateWorkingFileLink(state.notes,d.currentFile);for(const turn of d.turns){if(turn.files!==undefined)validateFileResultLinks(state.notes,turn.files);checkSourceRefs(turn.refs??[]);checkSourceRefs(turn.results??[]);if(turn.attachments!==undefined&&(!Array.isArray(turn.attachments)||turn.attachments.some(a=>!a||['id','name','kind','status'].some(k=>typeof (a as any)[k]!=='string'))))throw Error('Invalid dialogue attachments');}}
   if(key===CONVERSATION_SESSIONS_KEY)validateConversationSessions(value);
   if(key==='ui-v1-folders'){if(!Array.isArray(value)||new Set(value).size!==value.length)throw Error('Invalid folder metadata');assertFolderNamespace(state.notes,value);for(const path of value){if(typeof path!=='string')throw Error('Invalid folder metadata');const parts=path.split('/');memoryFolderPath(parts.slice(0,-1).join('/'),parts.at(-1)!);}}
   if(key==='ui-v1-trash'){if(!Array.isArray(value))throw Error('Invalid recovery metadata');for(const batch of value){if(!batch||typeof batch.id!=='string'||typeof batch.label!=='string'||!Array.isArray(batch.notes)||!Array.isArray(batch.folders))throw Error('Invalid recovery metadata');for(const n of batch.notes)if(notesById.get(n.id)?.state!=='withdrawn')throw Error('Recovery target unavailable');}}
@@ -95,7 +96,7 @@ export async function parseStateBackupEnvelope(text:string):Promise<{payload:Sta
   // or wrapper with unrecognized state bypass schema-2 validation through the
   // legacy parser, even if its checksum is internally consistent.
   if(!exactObjectKeys(pack,['format','payload','sha256'])||!exactObjectKeys(pack.payload,['createdAt','notes','schema'])||typeof pack.payload.createdAt!=='string')throw Error('Backup verification failed · legacy backup contains unsupported state');
-  const legacy=await parseBackup(text);if(legacy.notes.some((n:any)=>n.originalAsset||n.mediaSource||n.transcription||n.pdfText||n.ocrText||n.visionText))throw Error('Originals require state backup');return {payload:legacy,sha256:pack.sha256};
+  const legacy=await parseBackup(text);if(legacy.notes.some((n:any)=>n.originalAsset||n.mediaSource||n.transcription||n.pdfText||n.ocrText||n.visionText||n.attachmentText))throw Error('Originals require state backup');return {payload:legacy,sha256:pack.sha256};
  }
  if(!exactObjectKeys(pack,['format','payload','sha256'])||pack.format!=='mobile-local-brainpack'||pack.payload?.schema!==2||!exactObjectKeys(pack.payload,['createdAt','excluded','notes','runs','schema','settings','undefinedPaths'])||pack.sha256!==stateHash(pack.payload)||typeof pack.payload.createdAt!=='string'||!equal(pack.payload.excluded,excluded))throw Error('Backup verification failed · unsupported backup fields');
  // JSON.parse owns this graph; restoring optional values cannot mutate caller data.
@@ -140,11 +141,12 @@ export function planStateRestore(current:StateSnapshot,incoming:StatePayload,mod
  const mergedNotes=[...current.notes,...writes.notes];
  if(mode==='new-only'){
   const mergedNotesById=new Map<string,any>();for(const note of mergedNotes)if(!mergedNotesById.has(note.id))mergedNotesById.set(note.id,note);
+  const checkMergedSourceRefs=createHistoricalSourceRefsValidator(mergedNotes);
   for(const note of writes.notes.filter(n=>n.ui?.recordType==='execution'))for(const revision of note.revisions){
    const run=taskRunView({...note,revisions:[revision]}),task=mergedNotesById.get(run.taskId),source=task?.ui?.recordType==='schedule'?task.revisions.find((v:any)=>v.version===run.taskRevision):undefined;
    if(!source)throw Error('New execution source unavailable');const definition=parseTask(source.body);
    if(run.prompt!==definition.prompt||run.definition!==taskDefinition(definition))throw Error('New execution source changed');
-   sourceRefs(mergedNotes,run.sources??[]);
+   checkMergedSourceRefs(run.sources??[]);
   }
  }
  validateState({notes:mergedNotes,settings:[...current.settings,...writes.settings],runs:[...current.runs,...writes.runs]});
