@@ -26,19 +26,20 @@ export class InternalImplementationLeakError extends Error {
 const internalAnswerPatterns=[/\bmemory\.(?:read|search|sources|list)\s*(?:\(|\b)/giu,/\bsourceReferences?\s*\[\s*\d+\s*\]/giu,/\b(?:noteId|sourceId|runtimeRevision)\s*[:=]/giu,/\bpartial\s*:\s*(?:true|false)\b/giu,/\b(?:revision|レビジョン)\s*[:=]?\s*\d+\b/giu,/(?<![\w-])[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\w-])/giu,/<\|(?:tool_call|tool_result|function_call|function_result)(?:\||\b)/giu,/(?:^|\n)\s*(?:tool[_ -]?calls?|function[_ -]?calls?)\s*[:=]/giu,/\bto=(?:memory|user)\.[a-z][\w.-]*/giu,/\b(?:arguments|recipient)\s*[:=]\s*(?:\{|\[|to=)/giu,/\b(?:Inbox|Notes|Schedule|Notifications|Attachments|Tools|Settings)\/[^\s"'<>]*\.md\b/giu];
 function asksAboutImplementation(userText:string){return /\b(?:(?:how (?:does|do|is|are)\b.{0,60}\b(?:work|implemented|structured))|(?:explain|describe|document)\b.{0,50}\b(?:tools?|apis?|schemas?|json fields?|identifiers?|record ids?|source ids?|note ids?|revisions?)|(?:explain|describe)\s+how\s+[\w.-]+\s+works|(?:what (?:is|does)\b.{0,50}\b(?:memory\.(?:read|search|sources|list)|api|schema|field|identifier|record id|source id|note id|revision))|(?:memory\.(?:read|search|sources|list)|api|schema|json fields?|identifiers?|record ids?|source ids?|note ids?|revisions?)\b.{0,24}\b(?:mean|means|work|works|implemented|structured|specification))|(?:ツール|API|スキーマ|JSONフィールド|識別子|レコードID|出典ID|ノートID|リビジョン|内部仕様).{0,30}(?:仕様|意味|構造|実装|とは|について|教えて|説明|何)/iu.test(userText);}
 /** Detect protocol-shaped implementation details, while preserving explicitly requested technical content or literal source text. */
-export function hasInternalImplementationLeak(answer:string,userText:string,sources:readonly SourceRef[]=[]){
+export function hasInternalImplementationLeak(answer:string,userText:string,sources:readonly SourceRef[]=[],webSources:readonly WebCitation[]=[]){
  if(asksAboutImplementation(userText))return false;
+ const citedQuotes=[...sources.map(source=>source.quote),...webSources.map(source=>source.quote)];
  // Store IDs are normally UUIDs, but managed Memory records can use stable
  // slugs. Detect the exact IDs bound to this answer as well; the generic UUID
  // pattern below cannot recognize those application-owned identifiers.
- for(const id of new Set(sources.map(source=>source.noteId).filter(id=>id.length>=8))){
+ for(const id of new Set([...sources.map(source=>source.noteId),...webSources.flatMap(source=>[source.snapshotId,source.sessionId])].filter(id=>id.length>=8))){
   const escaped=id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),pattern=new RegExp(`(?<![\\p{L}\\p{N}_-])${escaped}(?![\\p{L}\\p{N}_-])`,'iu');
-  if(pattern.test(answer)&&!sources.some(source=>source.quote.includes(id))&&!pattern.test(userText))return true;
+  if(pattern.test(answer)&&!citedQuotes.some(quote=>quote.includes(id))&&!pattern.test(userText))return true;
  }
  for(const pattern of internalAnswerPatterns){
   pattern.lastIndex=0;
   for(const match of answer.matchAll(pattern)){
-   if(sources.some(source=>source.quote.includes(match[0])))continue;
+   if(citedQuotes.some(quote=>quote.includes(match[0])))continue;
    // A filename explicitly supplied in the user's request is task content;
    // only the unrequested private folder prefix is implementation leakage.
    if(pattern===internalAnswerPatterns.at(-1)){
@@ -106,7 +107,7 @@ export function bindMixedSourceLabelAnswer(raw:unknown,evidence:readonly Labelle
   const literalInCitedSource=evidence.some(item=>item.label===ref.label&&selectedLabels.includes(item.label)&&mentionsLabel(item.quote,ref.label))||webEvidence.some(item=>item.label===ref.label&&selectedLabels.includes(item.label)&&mentionsLabel(item.citation.quote,ref.label));
   if(!explicitlyNamed&&!literalInCitedSource)throw new InternalSourceLabelLeakError();
  }
- if(hasInternalImplementationLeak(value.answer,options.userText??'',sources))throw new InternalImplementationLeakError();
+ if(hasInternalImplementationLeak(value.answer,options.userText??'',sources,webSources))throw new InternalImplementationLeakError();
  if(value.status==='insufficient_evidence'){
   // A refusal can mention which excerpts it checked, but those references are
   // not citations to claims in the refusal. The caller keeps them in the
