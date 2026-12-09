@@ -1,4 +1,4 @@
-import {nativeAnswerPreview} from './native-answer-preview.js';
+import {createNativeAnswerPreview} from './native-answer-preview.js';
 import {hashLocalModel,localTextContextOptions} from './local-models.js';
 import {inferenceThreadCount} from './inference-threads.js';
 import {requestHighPerformanceAdapter} from './webgpu-preflight.js';
@@ -65,7 +65,7 @@ export class PreparedGgufAdapter {
   // token-prefix/checkpoint validation owns compatibility; never cache answers.
   const cachePrompt=this.promptCacheEnabled&&this.promptCacheReady;this.promptCacheReady=false;
   try{check();this.onProgress('Generating');const stream=await runtime.createChatCompletion({messages,...this.templateOptions(!!tools),...(tools?{tools,tool_choice:'required'}:{}),max_tokens:maxTokens,...this.samplingOptions(),seed:0,cache_prompt:cachePrompt,stream:true,...(this.architecture==='lfm3'?{return_progress:true}:{}),return_tokens:true,...(json?{response_format:{type:'json_object'}}:{}),...(jsonSchema?{json_schema:jsonSchema}:{}),abortSignal:controller.signal});
-   const calls=new Map();let lastAnswerPreview='',lastPhase='',lastProgressAt=start,lastPromptProcessed=-1,lastReportedMetrics='';
+   const calls=new Map(),nextAnswerPreview=createNativeAnswerPreview();let lastAnswerPreview='',lastPhase='',lastProgressAt=start,lastPromptProcessed=-1,lastReportedMetrics='';
    for await(const chunk of stream){
     check();const choice=chunk.choices?.[0],delta=choice?.delta,content=delta?.content;
     const promptProgress=chunk.prompt_progress;
@@ -82,7 +82,9 @@ export class PreparedGgufAdapter {
      if(firstContent===null&&content.trim())firstContent=this.clock();
      text+=content;checkStreamRepetition(text,content,messages,controller);onContent(content);
     }
+    let toolCallsChanged=false;
     if(Array.isArray(delta?.tool_calls))for(const part of delta.tool_calls){
+     toolCallsChanged=true;
      const index=part?.index;
      if(!Number.isSafeInteger(index)||index<0||index>=MAX_NATIVE_TOOL_CALLS)throw Error('Invalid native tool-call stream');
      let call=calls.get(index);
@@ -101,7 +103,7 @@ export class PreparedGgufAdapter {
       call.arguments+=fn.arguments;checkStreamRepetition(call.arguments,fn.arguments,messages,controller);
      }
     }
-    const preview=tools||calls.size?nativeAnswerPreview(calls):json?'':text;
+    const preview=tools||calls.size?(toolCallsChanged?nextAnswerPreview(calls):lastAnswerPreview):json?'':text;
     // Report actual received work, never private reasoning or tool arguments.
     // These events also renew the worker's inactivity deadline; no timer fakes progress.
     const phase=preview||content?'Generating answer':delta?.tool_calls?.length?'Selecting action':delta?.reasoning_content?'Thinking':'';
