@@ -59,6 +59,18 @@ function readSnapshot(tx:IDBTransaction,done:(value:StateSnapshot)=>void){
   keys.onsuccess=()=>{finish();complete();};values.onsuccess=()=>{finish();complete();};
  }
 }
+function readInputSubmissionSnapshot(tx:IDBTransaction,done:(value:StateSnapshot)=>void){
+ const result:StateSnapshot={notes:[],settings:[],runs:[]};let pending=5;
+ const complete=()=>{if(!--pending)done(result);};
+ const notes=tx.objectStore('notes').getAll();notes.onsuccess=()=>{result.notes=notes.result;complete();};
+ const settings=tx.objectStore('settings'),dialogue=settings.get('ui-v1-dialogue'),folders=settings.get('ui-v1-folders');
+ dialogue.onsuccess=()=>{if(dialogue.result!==undefined)result.settings.push({key:'ui-v1-dialogue',value:dialogue.result});complete();};
+ folders.onsuccess=()=>{if(folders.result!==undefined)result.settings.push({key:'ui-v1-folders',value:folders.result});complete();};
+ const runs=tx.objectStore('runs'),originalRange=IDBKeyRange.bound('ui-v1-original-','ui-v1-original-\uffff');
+ const keys=runs.getAllKeys(originalRange),values=runs.getAll(originalRange);
+ const finishRuns=()=>{if(keys.readyState==='done'&&values.readyState==='done')result.runs=keys.result.map((key,i)=>({key:key as string,value:values.result[i]}));};
+ keys.onsuccess=()=>{finishRuns();complete();};values.onsuccess=()=>{finishRuns();complete();};
+}
 function searchableRecords(all:Canonical[],query:string,pathPrefix?:string){const explicit=/\b(?:Tools|Settings|Notifications|Schedule)\//i.test(query)||typeof pathPrefix==='string'&&/^(?:Tools|Settings|Notifications|Schedule)(?:\/|$)/i.test(pathPrefix);return explicit?all:all.filter(n=>!n.ui?.protected&&!['schedule','execution','notification'].includes(n.ui?.recordType)&&! /^(?:Tools|Settings|Notifications)\/|^Schedule\//i.test(notePath(n)));}
 export class KnowledgeStore {
  private database:IDBDatabase|null=null;
@@ -162,7 +174,7 @@ export class KnowledgeStore {
  async submitInput(expected:Dialogue|undefined,next:Dialogue,originals:OriginalAsset[],readings:ReviewedText[]=[],expectedSettingsRevisions?:ExpectedInputSettingsRevisions){
   const submission=prepareInputSubmission(expected,next,originals,readings,expectedSettingsRevisions);
   return this.transaction<any[]>(['notes','settings','runs'],'readwrite',(tx,done,fail)=>{
-   readSnapshot(tx,current=>{try{
+   readInputSubmissionSnapshot(tx,current=>{try{
     const plan=planInputSubmission(current,submission);
     for(const note of [...plan.created,...plan.derived])tx.objectStore('notes').add(note);for(const asset of submission.originals)tx.objectStore('runs').add(asset,originalKey(asset.id));tx.objectStore('settings').put(plan.next,'ui-v1-dialogue');
     done(plan.inputNotes);

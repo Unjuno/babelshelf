@@ -110,16 +110,19 @@ async function historicalShell(file){
  return null;
 }
 function recoveryResponse(){return new Response(RECOVERY_DOCUMENT,{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':RECOVERY_CSP,'X-Content-Type-Options':'nosniff'}});}
-async function appShellStatus(){
- const names=await caches.keys();if(!names.includes(CACHE))return 'missing';
+async function verifyAppShell(){
+ const names=await caches.keys();if(!names.includes(CACHE))return {status:'missing',indexResponse:null};
  const cache=await caches.open(CACHE),pool=names.includes(SHARED)?await caches.open(SHARED):null;
+ let indexResponse=null;
  for(const file of INSTALL_FILES){
-  if(await cachedAppAsset(file,cache,pool))continue;
-  if(file.path==='./index.html'&&await historicalShell(file))continue;
-  return 'missing';
+  const found=await cachedAppAsset(file,cache,pool);
+  if(found){if(file.path==='./index.html')indexResponse=found;continue;}
+  if(file.path==='./index.html'){const old=await historicalShell(file);if(old){indexResponse=old;continue;}}
+  return {status:'missing',indexResponse:null};
  }
- return 'ready';
+ return {status:'ready',indexResponse};
 }
+async function appShellStatus(){return (await verifyAppShell()).status;}
 async function predecessorUnavailable(){
  // A legacy error document has no activation button. Inspect its known cache
  // contract after this installation succeeds, and activate only when that
@@ -206,21 +209,25 @@ self.addEventListener('fetch',event=>{
   // Serving HTML without its entry modules strands the user before React can
   // render StartupRecovery. Verify the small app shell, never model/runtime
   // assets, before serving a controlled navigation. This check is read-only.
-  if(request.mode==='navigate'&&FILES.some(file=>file.path==='./index.html')&&await appShellStatus()!=='ready')return recoveryResponse();
+  if(request.mode==='navigate'&&FILES.some(file=>file.path==='./index.html')){
+   const shell=await verifyAppShell();
+   if(shell.status!=='ready')return recoveryResponse();
+   if(shell.indexResponse)return shell.indexResponse;
+  }
   const current=FILES.find(file=>file.path===path),hit=await cache.match(absolute(path));
   if(hit&&(!current||await verified(hit,current)))return hit;
   if(path==='./index.html'&&current){const old=await historicalShell(current);if(old)return old;}
-  if(current&&path!=='./index.html'){const old=await historicalAsset(current);if(old)return old;}
   if(immutable(path)){
    const pool=await caches.open(SHARED);
    if(current){const saved=await pool.match(poolKey(current));if(saved&&await verified(saved,current))return saved;}
+   if(current&&path!=='./index.html'){const old=await historicalAsset(current);if(old)return old;}
    for(const name of (await caches.keys()).reverse()){
     if(name===CACHE||! /^babelshelf-product-[a-f0-9]{16}$/.test(name))continue;
     const previous=await caches.open(name),old=await previous.match(absolute(path));if(old&&(!current||await verified(old,current)))return old;
     const manifest=await historicalManifest(previous,name),file=manifest?.find(file=>file.path===path);
     if(file&&(!current||file.sha256===current.sha256&&file.bytes===current.bytes)){const saved=await pool.match(poolKey(file));if(saved&&await verified(saved,file))return saved;}
    }
-  }
+  }else if(current&&path!=='./index.html'){const old=await historicalAsset(current);if(old)return old;}
   return missing();
  })().then(response=>{
   // Controlled navigation opts into isolation. Worker entry responses must
@@ -241,11 +248,13 @@ self.addEventListener('message',event=>{
   const work=(async()=>{
    const cache=await caches.open(CACHE),pool=await caches.open(SHARED),assets=[];
    for(const file of INSTALL_FILES){
-    check();const direct=await cache.match(absolute(file.path)),shared=immutable(file.path)?await pool.match(poolKey(file)):null,historical=await historicalAsset(file);
+    check();
+    const direct=await cache.match(absolute(file.path));
     if(direct&&await verified(direct,file)){if(immutable(file.path))assets.push(file);continue;}
+    const shared=immutable(file.path)?await pool.match(poolKey(file)):null;
     if(shared&&await verified(shared,file)){if(immutable(file.path))assets.push(file);continue;}
-    if(historical){if(immutable(file.path))assets.push(file);continue;}
-    let response=shared&&await verified(shared,file)?shared:null;
+    if(await historicalAsset(file)){if(immutable(file.path))assets.push(file);continue;}
+    let response=null;
     if(!response){
      if(event.data.localOnly===true)throw Error('Browser offline');
      // The independent recovery screen is itself an explicit app-only prepare
