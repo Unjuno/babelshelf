@@ -1,7 +1,6 @@
-import {safeRuntimeGenerationProgress,safeRuntimeLoadMetrics,safeRuntimeMetrics} from './runtime-metrics-contract.ts';
+import {safeRuntimeGenerationProgress,safeRuntimeLoadMetrics,safeRuntimeMetrics,type RuntimeLoadMetrics} from './runtime-metrics-contract.ts';
 import type {EngineGenerationFormat,GenerationResult,TextEngine,TextRuntime} from './text-inference-contract.ts';
 // Local inference only. This port has no preparation, network, knowledge or write API.
-import type {RuntimeLoadMetrics} from './runtime-metrics-contract.ts';
 export function checkTextStorageStatus(assets:TextRuntime['assets'],model:string){if(assets[model]?.statusError)throw Error('Model files unavailable · Check status in Settings');}
 const MAX_COUNT_MEMO_ENTRIES=8,MAX_COUNT_MEMO_CHARS=262144;
 export function createTextInference(read:()=>TextRuntime):TextRuntime{

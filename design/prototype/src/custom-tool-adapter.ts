@@ -1,11 +1,10 @@
-import type {CustomToolPackage} from './custom-tool-types.ts';
+import {type CustomToolPackage,isCustomToolCapability} from './custom-tool-types.ts';
 import type {ToolPackage} from './tools/tool-registry.ts';
 import type {ToolHost} from './tools/tool-host.ts';
 import {validateToolArguments} from './tools/tool-input.ts';
 import {calculate as evaluateExpression} from './tools/math.calculate/tool.ts';
 import {makeDecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
 import {run as readClock} from './tools/time.now/tool.ts';
-import {isCustomToolCapability} from './custom-tool-types.ts';
 type CustomToolRunner=typeof import('./custom-tool-runtime.ts')['runCustomToolSource'];
 
 const utf8=new TextEncoder();

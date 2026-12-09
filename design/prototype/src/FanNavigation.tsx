@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import {useEffect,useRef,useState,type KeyboardEvent,type MouseEvent,type PointerEvent,type RefObject} from 'react';
 import { Bell, ChatCircle, Clock, FolderSimple, GearSix } from '@phosphor-icons/react';
-import type { KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 import type { Page } from './view-location';
 
 const destinations = [

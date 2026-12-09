@@ -1,8 +1,7 @@
 import {MAX_CONFIGURED_AGENT_TOOLS} from './agent-limits.ts';
 import {builtinToolIds as SAFE_AGENT_TOOL_IDS} from './tools/builtin-tools.ts';
-import {createToolRegistry} from './tools/tool-registry.ts';
+import {createToolRegistry,type ToolPackage} from './tools/tool-registry.ts';
 import type {CustomToolPackage,CustomToolSourceRecord} from './custom-tool-types.ts';
-import type {ToolPackage} from './tools/tool-registry.ts';
 
 const customEntry=/^Tools\/(user\.[a-z][a-z0-9-]{0,47})\/(SKILL\.md|tool\.js)$/;
 

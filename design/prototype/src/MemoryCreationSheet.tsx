@@ -1,5 +1,4 @@
-import type {FormEvent,ReactNode} from 'react';
-import {useState} from 'react';
+import {type FormEvent,type ReactNode,useState} from 'react';
 import {FolderSimple} from '@phosphor-icons/react';
 import {KeyboardInput,KeyboardTextarea} from './mobile';
 

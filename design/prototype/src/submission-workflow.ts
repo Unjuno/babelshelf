@@ -18,7 +18,7 @@ import {workingFileNote,workingFileMetadata} from './working-file.ts';
 import {resolveSubmittedTurnIntent,resolveTurnRoute,scopeResolvedTurnRequest,searchScopeFailure,unspecifiedSavedSearch,clarifiedSavedSearch,cancelClarifiedSavedSearch,explicitCurrentAnswerProseRewrite} from './turn-router.ts';
 import {routeWithDecision} from './decision-routing.ts';
 import {readInputOriginal} from './automatic-reading.ts';
-import {createAutomaticReadingAdapters} from './automatic-reading-adapters.ts';
+import {createAutomaticReadingAdapters,type AutomaticReadingAdapterPorts} from './automatic-reading-adapters.ts';
 import {decisionAssetInput} from './asset-activity.ts';
 import {appendDiagnosticLog} from './diagnostic-logs.ts';
 import {recordUnclassifiedTurnFailure} from './turn-failure-log.ts';
@@ -31,7 +31,7 @@ import {activityLabel,createTurnActivityTracer,persistTurnActivity,MAX_ACTIVITY_
 import {inspectDialogueText} from './text-transform.ts';
 import {resolveDialogueTarget,dialogueTargetInput} from './conversation.ts';
 import type {Dialogue,DialogueTurn,DialogueContext} from './dialogue-contract.ts';
-import type {TextEngine} from './text-inference-contract.ts';
+import type {TextEngine,TextRuntime} from './text-inference-contract.ts';
 import {plannerContextFits} from './dialogue-planner.ts';
 import {prepareTurnContext} from './turn-context-preparation.ts';
 import {PENDING_CORRECTION_STATE} from './pending-correction.ts';
@@ -49,13 +49,11 @@ import {decisionMayRouteRequest,requestsImplicitSearchReadAnswer} from './saved-
 
 import type {SubmissionRun} from './submission-controller.ts';
 import type {KnowledgeStore} from './knowledge-store.ts';
-import type {TextRuntime} from './text-inference-contract.ts';
 import type {HarnessPreferences,HarnessProfile} from './harness-preference-contract.ts';
 import type {ModelPreferences} from './model-preference-contract.ts';
 import type {ConnectionPreferences} from './connection-preference-contract.ts';
 import type {DecisionRuntime} from './decision-port.ts';
 
-import type {AutomaticReadingAdapterPorts} from './automatic-reading-adapters.ts';
 import type {ProcessingTool} from './processing-history.ts';
 import type {ProductRuntimeRole} from './product-runtime-assets.ts';
 import {resolveCorrectionTarget,type CorrectionProposal} from './note-corrections.ts';

@@ -9,16 +9,14 @@ import {parseAnswer,searchNotes,validateGroundingRefs} from '../../../dist/core.
 // @ts-expect-error The shared canonical path resolver is JavaScript.
 import {notePath} from '../../../dist/files.js';
 import type {KnowledgeStore} from './knowledge-store';
-import type {TextRuntime} from './text-inference-contract.ts';
+import type {TextRuntime,GenerationFormat,GenerationResult} from './text-inference-contract.ts';
 import {readingEvidence} from './input-readings.ts';
 import type {CurrentInputRef} from './input-reading-contract.ts';
 import {historyMessages,parseChatAnswer} from './conversation.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 import {groundingQuery,audioOnlySuffix} from './current-input-scope.ts';
-import type {GenerationFormat,GenerationResult} from './text-inference-contract.ts';
-import type {AgentCalculation} from './agent-evidence.ts';
-import {checkedCalculation,agentCustomResultsFromCalls,agentToolInfoFromCalls,bindEvidenceLabels,bindMixedSourceLabelAnswer,bindSourceLabelAnswer,bindRetriedSourceLabels,hasInternalImplementationLeak,InternalImplementationLeakError,InternalSourceLabelLeakError,sourceComparisonInstruction,type LabelledWebSource,type SourceLabelAnswer} from './agent-evidence.ts';
+import {type AgentCalculation,checkedCalculation,agentCustomResultsFromCalls,agentToolInfoFromCalls,bindEvidenceLabels,bindMixedSourceLabelAnswer,bindSourceLabelAnswer,bindRetriedSourceLabels,hasInternalImplementationLeak,InternalImplementationLeakError,InternalSourceLabelLeakError,sourceComparisonInstruction,type LabelledWebSource,type SourceLabelAnswer} from './agent-evidence.ts';
 import {validateWebCitation,type WebCitation,type WebSnapshot} from './web-evidence.ts';
 import {validateClockReading,type ClockReading} from './tools/time.now/tool.ts';
 import {AGENT_DISCOVERY_TOOL_IDS,MAX_CONTEXT_SOURCE_REFS,MAX_PLANNER_AGENT_TOOLS} from './agent-limits.ts';

@@ -34,10 +34,17 @@ export function collectSourceImportGraph({files,sourceByFile,resolveRelative}){
  for(const file of files){
   const source=sourceByFile.get(file);
   const ast=parseAst(source,{lang:languageFor(file)},file);
+  const declaredImports=new Set();
   const visit=node=>{
    if(node.type==='ImportDeclaration'||node.type==='ExportNamedDeclaration'||node.type==='ExportAllDeclaration'){
     const specifier=moduleSpecifier(node.source);
-    if(specifier)add(file,specifier);
+    if(specifier){
+     if(node.type==='ImportDeclaration'){
+      if(declaredImports.has(specifier))throw Error(`Combine repeated static imports from '${specifier}' in ${path.relative('design/prototype/src',file)}`);
+      declaredImports.add(specifier);
+     }
+     add(file,specifier);
+    }
    }else if(node.type==='TSImportType'){
     const specifier=moduleSpecifier(node.source);
     if(specifier)add(file,specifier,{kind:'type'});
