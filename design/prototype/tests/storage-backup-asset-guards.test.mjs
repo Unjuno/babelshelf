@@ -78,11 +78,11 @@ test('schema-1 restore enforces full validateState on merged notes (rejects inva
 
 test('validateHistoricalSourceRefs and createHistoricalSourceRefsValidator validate withdrawn notes, mediaSource links, and reject malformed refs', async () => {
  const textAsset = await prepareOriginal(new File(['Raw text body'], 'doc.txt', {type: 'text/plain'}));
- const origNote = withdrawNote(originalNote(textAsset));
+ const origNote = withdrawNote(originalNote(textAsset), 1);
  const derived = withdrawNote({
   ...createNote({path: 'Inbox/derived.md', body: 'Derived excerpt'}),
   mediaSource: {id: textAsset.id, revision: 1, sha256: textAsset.sha256}
- });
+ }, 1);
  const notes = [origNote, derived];
  const validRef = [{noteId: derived.id, revision: 1, start: 0, end: 7, quote: 'Derived'}];
 
