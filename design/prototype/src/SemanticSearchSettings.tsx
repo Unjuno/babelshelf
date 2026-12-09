@@ -8,9 +8,10 @@ type FilesState='Not checked'|'Files present · not verified'|'Files verified'|'
 export function SemanticSearchSettings({modelId,downloads,disabled,onSelect}:{modelId:string;downloads:boolean;disabled?:boolean;onSelect:(modelId:string)=>void}){
  const selected=!!modelId,manifest=semanticEmbeddingManifestFor(selected?modelId:semanticEmbeddingManifest.id),assetBytes=semanticEmbeddingAssetBytesFor(manifest);
  const [filesState,setFilesState]=useState<FilesState>(selected?'Not checked':'Files not prepared'),[runtimeReady,setRuntimeReady]=useState(false),[loaded,setLoaded]=useState(false),[progress,setProgress]=useState(''),[busy,setBusy]=useState(false),[indexed,setIndexed]=useState<{sources:number;chunks:number;needsUpdate?:boolean}|null>(null),[testResult,setTestResult]=useState(''),[error,setError]=useState('');
- const operation=useRef<AbortController|null>(null),initialProbe=useRef<Promise<void>|null>(null);
+ const operation=useRef<AbortController|null>(null),initialProbe=useRef<Promise<void>|null>(null),mounted=useRef(true);
  const blocked=!!disabled||busy,canLoad=selected&&runtimeReady&&(filesState==='Files verified'||filesState==='Files prepared');
  const select=(next:string)=>{void semanticSearchRuntime.close();setTestResult('');setIndexed(null);setProgress('');setLoaded(false);setRuntimeReady(false);setFilesState(next?'Not checked':'Files not prepared');setError('');onSelect(next);};
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;operation.current?.abort();operation.current=null;};},[]);
  useEffect(()=>{
   if(!selected){setFilesState('Files not prepared');setRuntimeReady(false);setLoaded(false);return;}
   let active=true;const controller=new AbortController();
@@ -22,11 +23,12 @@ export function SemanticSearchSettings({modelId,downloads,disabled,onSelect}:{mo
    if(active){setFilesState(state.filesPresent?'Files present · not verified':'Files not prepared');setError('');}
   }).catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'Search status unavailable');});
   initialProbe.current=probe;
-  return()=>{active=false;controller.abort();if(initialProbe.current===probe)initialProbe.current=null;};
+  return()=>{active=false;controller.abort();operation.current?.abort();if(initialProbe.current===probe)initialProbe.current=null;};
  },[selected,modelId]);
  const run=async(kind:'check-files'|'prepare-runtime'|'check-runtime'|'prepare-model'|'load'|'test'|'index'|'unload',label:string,work:(runtime:Awaited<ReturnType<typeof semanticSearchRuntime.get>>,signal:AbortSignal)=>Promise<unknown>)=>{
   if(operation.current)return;const controller=new AbortController();operation.current=controller;setBusy(true);setError('');setProgress(label);
   try{const pending=initialProbe.current;if(pending)await pending;controller.signal.throwIfAborted();const runtime=await semanticSearchRuntime.get(modelId),result=await work(runtime,controller.signal);controller.signal.throwIfAborted();
+   if(!mounted.current||operation.current!==controller)return;
    if(kind==='check-files'){const files=result as {filesPresent?:boolean};setFilesState(files.filesPresent?'Files verified':'Files not prepared');}
    if(kind==='prepare-runtime'||kind==='check-runtime')setRuntimeReady(true);
    if(kind==='prepare-model')setFilesState('Files prepared');
@@ -36,10 +38,10 @@ export function SemanticSearchSettings({modelId,downloads,disabled,onSelect}:{mo
    if(kind==='test'&&result&&typeof result==='object'){const receipt=result as {passed:boolean;matchRank:number};setTestResult(receipt.passed?`Local embedding check passed · matching passage ranked ${receipt.matchRank}${receipt.matchRank===1?'st':'nd'}`:'Local embedding check failed · matching passage ranked below the distractor');}
    setProgress('');
   }
-  catch(cause){setError(controller.signal.aborted?'Stopped':semanticSearchOperationMessage(cause,downloads));setProgress('');if(kind==='check-runtime'||kind==='prepare-runtime')setRuntimeReady(false);if(kind==='check-files'||kind==='prepare-model')setFilesState('Files not prepared');if(kind==='load'||kind==='unload')setLoaded(false);}
-  finally{if(operation.current===controller)operation.current=null;setBusy(false);}
+  catch(cause){if(!mounted.current||operation.current!==controller)return;setError(controller.signal.aborted?'Stopped':semanticSearchOperationMessage(cause,downloads));setProgress('');if(kind==='check-runtime'||kind==='prepare-runtime')setRuntimeReady(false);if(kind==='check-files'||kind==='prepare-model')setFilesState('Files not prepared');if(kind==='load'||kind==='unload')setLoaded(false);}
+  finally{if(operation.current===controller){operation.current=null;if(mounted.current)setBusy(false);}}
  };
- const events=(type:string,value:unknown)=>{if(type==='progress'&&typeof value==='string')setProgress(value);if(type==='index-progress'&&value&&typeof value==='object'){const item=value as {completed?:number;total?:number};setProgress(`Indexing notes · ${(item.completed??0).toLocaleString('en')} / ${(item.total??0).toLocaleString('en')} passages`);}};
+ const events=(type:string,value:unknown)=>{if(!mounted.current)return;if(type==='progress'&&typeof value==='string')setProgress(value);if(type==='index-progress'&&value&&typeof value==='object'){const item=value as {completed?:number;total?:number};setProgress(`Indexing notes · ${(item.completed??0).toLocaleString('en')} / ${(item.total??0).toLocaleString('en')} passages`);}};
  const cancel=()=>operation.current?.abort();
  return <section className="model-settings" data-model-role="search" tabIndex={-1}>
   <div className="speech-heading"><h2>Search model</h2><CaretRight size={18} aria-hidden="true"/></div>
