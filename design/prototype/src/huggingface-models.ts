@@ -83,20 +83,21 @@ export async function downloadHuggingFaceModel(repository:HuggingFaceRepository,
    const end=Math.min(file.bytes-1,start+HUGGINGFACE_MODEL_RANGE_BYTES-1),expected=end-start+1,range=`bytes ${start}-${end}/${file.bytes}`;let complete=false;
    for(let attempt=0;!complete;attempt++){
     signal?.throwIfAborted();let reader:ReadableStreamDefaultReader<Uint8Array>|undefined,retryable=false;
+    const onAbort=()=>{void reader?.cancel().catch(()=>{});};
     try{
      const response=await fetcher(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',headers:{Range:`bytes=${start}-${end}`}});
      if(response.status===429||response.status>=500){await response.body?.cancel().catch(()=>{});throw Object.assign(Error(`Model server error · ${response.status}`),{retryable:true});}
-     if(response.status!==206||!response.body)throw Error('Model download requires range requests');
-     if(response.headers.get('content-range')!==range)throw Error('Model range changed · refresh the repository');
-     const contentLength=response.headers.get('content-length');if(contentLength&&Number(contentLength)!==expected)throw Error('Model range size changed');
-     reader=response.body.getReader();let received=0;
+     if(response.status!==206||!response.body){await response.body?.cancel().catch(()=>{});throw Error('Model download requires range requests');}
+     if(response.headers.get('content-range')!==range){await response.body.cancel().catch(()=>{});throw Error('Model range changed · refresh the repository');}
+     const contentLength=response.headers.get('content-length');if(contentLength&&Number(contentLength)!==expected){await response.body.cancel().catch(()=>{});throw Error('Model range size changed');}
+     reader=response.body.getReader();signal?.addEventListener('abort',onAbort,{once:true});let received=0;
      while(true){signal?.throwIfAborted();const part=await reader.read();signal?.throwIfAborted();if(part.done)break;if(part.value.byteLength>expected-received)throw Error('Model range exceeds requested size');await writer.write(part.value.slice().buffer);received+=part.value.byteLength;progress(start+received,file.bytes);}
      if(received!==expected)throw Object.assign(Error('Model download incomplete'),{retryable:true});complete=true;
     }catch(error){
      signal?.throwIfAborted();retryable=!!(error as Error&{retryable?:boolean}).retryable||error instanceof TypeError;
      if(!retryable||attempt>=2)throw error;
      await writer.seek(start);await writer.truncate(start);progress(start,file.bytes);await retryDelay(signal,250*(attempt+1));
-    }finally{if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}}
+    }finally{signal?.removeEventListener('abort',onAbort);if(reader){await reader.cancel().catch(()=>{});reader.releaseLock();}}
    }
   }
   signal?.throwIfAborted();await writer.close();writer=undefined;

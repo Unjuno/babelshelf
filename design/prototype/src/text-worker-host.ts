@@ -7,6 +7,7 @@ export function createTextWorkerHost(readRuntime:(progress:(value:string)=>void,
  const progress=(value:string)=>{if(busy&&activeId!==null)send({id:activeId,type:'progress',value:String(value).slice(0,2000)});};
  const getRuntime=async(configuration?:any)=>{try{return await(ready??=Promise.resolve().then(()=>readRuntime(progress,configuration)));}catch(error){ready=undefined;throw error;}};
  return async({data}:{data:TextWorkerRequest})=>{
+  if(!data||typeof data!=='object')return;
   const {id,cmd,args={}}=data;if(id===0&&cmd==='dispose'){
    disposed=true;let cleanupFailed=false;
    try{current?.stop();}catch{cleanupFailed=true;}
@@ -15,7 +16,7 @@ export function createTextWorkerHost(readRuntime:(progress:(value:string)=>void,
   }if(!Number.isSafeInteger(id)||id<1)return;if(disposed){send({id,type:'error',value:'Stopped'});return;}
   if(!isTextWorkerCommand(cmd)){send({id,type:'error',value:'Unknown text operation'});return;}
   if(busy){send({id,type:'error',value:'Model busy'});return;}busy=true;activeId=id;
-  try{const runtime=await getRuntime(cmd==='init'?args:undefined);if(disposed)throw Error('Stopped');current=runtime;let value:any;
+  try{const runtime=await getRuntime(cmd==='init'?args:undefined);if(disposed){try{runtime.stop();}catch{}try{disposeChildren();}catch{}throw Error('Stopped');}current=runtime;let value:any;
    if(cmd==='init'||cmd==='status')value=runtime.assets;
    else if(cmd==='load')value=await runtime.load(args.model);
    else if(cmd==='unload'){await runtime.unload();value=true;}
