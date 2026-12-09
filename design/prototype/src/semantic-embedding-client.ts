@@ -20,7 +20,7 @@ export function createSemanticEmbeddingClient(worker:WorkerLike,{loadTimeoutMs=3
   return new Promise<any>((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject,progress});try{worker.postMessage({id,cmd,args});}catch(error){pending.delete(id);reject(error);}});
  };
  return {
-  get loaded(){return loaded;},
+  get loaded(){return loaded&&!stopped;},
   get failed(){return stopped;},
   status:()=>call('status'),
   verify:()=>call('verify'),
@@ -28,11 +28,11 @@ export function createSemanticEmbeddingClient(worker:WorkerLike,{loadTimeoutMs=3
   async load(progress?:(value:string)=>void){
    let timer:ReturnType<typeof setTimeout>|undefined;
    const timeout=new Promise<never>((_resolve,reject)=>{timer=setTimeout(()=>{const error=Error('Embedding model load timed out · retry');fail(error);try{worker.terminate();}catch{}reject(error);},loadTimeoutMs);});
-   try{await Promise.race([call('load',{},progress),timeout]);loaded=true;}
+   try{await Promise.race([call('load',{},progress),timeout]);if(stopped)throw Error('Stopped');loaded=true;}
    finally{if(timer)clearTimeout(timer);}
   },
-  async embed(texts:readonly string[]){if(!loaded)throw Error('Embedding model not loaded');if(!Array.isArray(texts)||texts.length<1||texts.length>8||texts.some(text=>typeof text!=='string'||!text.trim()||text.length>8000))throw Error('Embedding batch must contain 1–8 short texts');return call('embed',{texts:[...texts]});},
-  async unload(){if(loaded)await call('unload');loaded=false;},
+  async embed(texts:readonly string[]){if(!loaded||stopped)throw Error('Embedding model not loaded');if(!Array.isArray(texts)||texts.length<1||texts.length>8||texts.some(text=>typeof text!=='string'||!text.trim()||text.length>8000))throw Error('Embedding batch must contain 1–8 short texts');return call('embed',{texts:[...texts]});},
+  async unload(){if(loaded&&!stopped)await call('unload');loaded=false;},
   abort(){if(stopped)return;fail(Error('Stopped'));try{worker.terminate();}finally{stopped=true;}},
   worker:{terminate(){if(!stopped){fail(Error('Stopped'));worker.terminate();}}},
  };

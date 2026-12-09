@@ -35,7 +35,7 @@ export function createSemanticEmbeddingWorkerHandler(ports:{
    const outputs=await model(inputs);for(const tensor of Object.values(outputs??{}))own(tensor);const hidden=outputs?.last_hidden_state??outputs?.token_embeddings;
    if(!hidden||hidden.dims?.length!==3||hidden.dims[0]!==texts.length||hidden.dims[2]!==manifest.dimensions)throw Error('Embedding output shape mismatch');
    const pooled=own(hidden.slice(null,0)),normalized=own(pooled.normalize(2,-1)),rows=normalized.tolist();
-   if(!Array.isArray(rows)||rows.length!==texts.length||rows.some(row=>!Array.isArray(row)||row.length!==manifest.dimensions||row.some(value=>!Number.isFinite(value))))throw Error('Invalid embedding output');
+   if(!Array.isArray(rows)||rows.length!==texts.length||rows.some(row=>{if(!Array.isArray(row)||row.length!==manifest.dimensions)return true;let normSq=0;for(const value of row){if(typeof value!=='number'||!Number.isFinite(value))return true;normSq+=value*value;}return !(normSq>0)||!Number.isFinite(normSq);}))throw Error('Invalid embedding output');
    check();return rows.map(row=>Float32Array.from(row));
   });
  }
