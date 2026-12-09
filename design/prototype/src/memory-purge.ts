@@ -1,5 +1,6 @@
 import {validateState} from './backup-state.ts';
 import {assertMutableFolder} from './memory-paths.ts';
+import {isSynthesizedRecoveryBatch} from './memory-trash.ts';
 import {isConversationDialogueKey} from './conversation-sessions.ts';
 import {validateDialogue} from './conversation.ts';
 import {withoutWorkingFile} from './working-file.ts';
@@ -29,7 +30,7 @@ export function planMemoryPurge(current:StateSnapshot,batches:RecoveryBatch[],ex
  const trash:RecoveryBatch[]=actualTrash??[],noteBatch=new Map<string,string>();
  for(const batch of batches){
   const saved=trash.find(item=>item.id===batch.id);
-  if(saved?!equal(saved,batch):batch.notes.length!==1||batch.folders.length!==0||batch.id!=='recovered-'+batch.notes[0].id)throw new TrashPurgeError('changed','Recovery batch changed · reopen Trash');
+  if(saved?!equal(saved,batch):!isSynthesizedRecoveryBatch(batch))throw new TrashPurgeError('changed','Recovery batch changed · reopen Trash');
   for(const path of batch.folders)try{assertMutableFolder(path);}catch{throw new TrashPurgeError('protected','Built-in folder is protected');}
   for(const snapshot of batch.notes){
    if(noteBatch.has(snapshot.id))throw Error('Recovery batch overlap');noteBatch.set(snapshot.id,batch.id);

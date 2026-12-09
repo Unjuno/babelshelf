@@ -1,4 +1,10 @@
 import { assertMutableFolder } from './memory-paths.ts';
+import type { RecoveryBatch } from './memory-trash-contract.ts';
+
+/** The store accepts an unstored recovery batch only for one withdrawn note. */
+export function isSynthesizedRecoveryBatch(batch:RecoveryBatch):boolean{
+ return batch.notes.length===1&&batch.folders.length===0&&batch.id==='recovered-'+batch.notes[0].id;
+}
 
 /** Show a location only when the stored batch identifies one unambiguous root. */
 export function trashLocation(batch:{notes:{path:string}[];folders:string[]}):string|undefined{
