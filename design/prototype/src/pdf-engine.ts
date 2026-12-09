@@ -1,11 +1,13 @@
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {readOriginal,type OriginalAsset} from './original-assets';
-import type {PdfPage} from './pdf-text';
+import {PDF_MAX_TEXT,type PdfPage} from './pdf-text';
 import {readPdfPages} from './pdf-pages';
 import type {OcrLanguage} from './ocr-assets';
 const cmaps=import.meta.glob('../node_modules/pdfjs-dist/cmaps/*.bcmap',{eager:true,query:'?url',import:'default'}) as Record<string,string>;
 const fonts=import.meta.glob('../node_modules/pdfjs-dist/standard_fonts/*.{pfb,ttf}',{eager:true,query:'?url',import:'default'}) as Record<string,string>;
 const assets=new Map(Object.entries({...cmaps,...fonts}).map(([path,url])=>[path.split('/').at(-1)!,url]));
+const PDF_MAX_PAGE_REGIONS=10000;
+function sanitizePdfStr(raw:string){return raw.replace(/\0/g,'').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,'\uFFFD');}
 class LocalPdfData {async fetch({kind,filename}:{kind:string;filename:string}){if(!['cMapUrl','standardFontDataUrl'].includes(kind))throw Error('PDF resource unsupported');const path=assets.get(filename);if(!path)throw Error('PDF resource missing');const url=new URL(path,location.href);if(url.origin!==location.origin&&url.protocol!=='data:')throw Error('PDF resource not local');const r=await fetch(url.href,{credentials:'same-origin'});if(!r.ok)throw Error('PDF resource unavailable');return new Uint8Array(await r.arrayBuffer());}}
 async function withPdf<T>(asset:OriginalAsset,signal:AbortSignal,work:(doc:any,api:typeof import('pdfjs-dist'))=>Promise<T>):Promise<T>{
  if(signal.aborted)throw Error('Stopped');const api=await import('pdfjs-dist');api.GlobalWorkerOptions.workerSrc=workerUrl;if(signal.aborted)throw Error('Stopped');
@@ -15,8 +17,8 @@ async function withPdf<T>(asset:OriginalAsset,signal:AbortSignal,work:(doc:any,a
 export async function extractPdf(asset:OriginalAsset,signal:AbortSignal,progress:(page:number,total:number)=>void,ocr?:{language:OcrLanguage;progress:(s:string)=>void;beforeOcr?:()=>Promise<void>}){
  return withPdf(asset,signal,async(doc,api)=>readPdfPages(asset,doc.numPages,async number=>{
   const page=await doc.getPage(number);try{const viewport=page.getViewport({scale:1}),content=await page.getTextContent();let text='';const regions:PdfPage['regions']=[];
-   for(const item of content.items){if(typeof item.str!=='string')continue;const start=text.length;text+=item.str;const end=text.length;if(end>start){const tr=api.Util.transform(viewport.transform,item.transform),height=Math.max(1,Math.hypot(tr[2],tr[3])),x=Math.max(0,Math.min(.999,tr[4]/viewport.width)),y=Math.max(0,Math.min(.999,(tr[5]-height)/viewport.height)),w=Math.min(1-x,Math.abs(item.width)/viewport.width),h=Math.min(1-y,height/viewport.height);if(w>0&&h>0)regions.push({start,end,rect:[x,y,w,h]});}text+=item.hasEOL?'\n':' ';}
-   text=text.trimEnd();return {page:number,text,regions:regions.filter(r=>r.end<=text.length)};
+   for(const item of content.items){if(typeof item.str!=='string')continue;const str=sanitizePdfStr(item.str),start=text.length;text+=str;const end=text.length;if(end>start&&str.trim()&&regions.length<PDF_MAX_PAGE_REGIONS){const tr=api.Util.transform(viewport.transform,item.transform),height=Math.max(1,Math.hypot(tr[2],tr[3])),x=Math.max(0,Math.min(.999,tr[4]/viewport.width)),y=Math.max(0,Math.min(.999,(tr[5]-height)/viewport.height)),w=Math.min(1-x,Math.abs(item.width)/viewport.width),h=Math.min(1-y,height/viewport.height);if(w>0&&h>0)regions.push({start,end,rect:[x,y,w,h]});}text+=item.hasEOL?'\n':' ';if(text.length>PDF_MAX_TEXT)break;}
+   text=text.trimEnd();return {page:number,text,regions:regions.filter(r=>r.start<text.length).map(r=>r.end>text.length?{...r,end:text.length}:r)};
   }finally{page.cleanup();}
  },signal,progress,ocr?async number=>{
   ocr.progress('Page '+number+' / '+doc.numPages+' · Rendering');const page=await doc.getPage(number),canvas=document.createElement('canvas');let render:any;const stop=()=>render?.cancel();signal.addEventListener('abort',stop,{once:true});
