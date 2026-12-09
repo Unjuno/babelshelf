@@ -1,9 +1,8 @@
-import type {CustomToolCapability} from './custom-tool-types.ts';
+import {type CustomToolCapability,isCustomToolCapability} from './custom-tool-types.ts';
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import {validateMemoryListArgs} from './tools/tool-host.ts';
 import type {DecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
 import {MAX_CONTEXT_SOURCE_REFS} from './agent-limits.ts';
-import {isCustomToolCapability} from './custom-tool-types.ts';
 import type {ClockReading} from './tools/time.now/tool.ts';
 export type {CustomToolCapability} from './custom-tool-types.ts';
 export type CustomToolHost={search?:(query:string,signal:AbortSignal)=>Promise<unknown>;list?:(path:string,offset:number,limit:number,signal:AbortSignal)=>Promise<unknown>;read?:(query:string,signal:AbortSignal)=>Promise<unknown>;calculate?:(expression:string)=>number|Promise<number>;calculateDecimal?:(expression:string)=>DecimalReceipt|Promise<DecimalReceipt>;now?:()=>ClockReading|Promise<ClockReading>};

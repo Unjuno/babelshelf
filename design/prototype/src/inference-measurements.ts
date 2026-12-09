@@ -1,7 +1,6 @@
 import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
-import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress} from './runtime-metrics-contract.ts';
-import type {RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
 import {TurnInferenceBudgetError} from './turn-inference-budget.ts';
 
 export function addMeasurement(total:number|undefined,value:unknown,integer=false){

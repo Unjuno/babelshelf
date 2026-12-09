@@ -45,6 +45,15 @@ test('architecture import graph rejects a non-literal dynamic import expression'
  assert.throws(()=>scan([['source.ts',"const load = (name: string) => import('./modules/' + name);"]]),/Dynamic imports must use a literal module path: .*source\.ts/);
 });
 
+test('architecture import graph rejects repeated static imports from one module',()=>{
+ assert.throws(()=>scan([['source.ts',String.raw`
+  import {run} from './shared';
+  import type {Result} from './shared';
+ `],['shared.ts','export const run = () => {}; export type Result = string;']]),/Combine repeated static imports from '\.\/shared' in .*source\.ts/);
+ const combined=scan([['source.ts',String.raw`import {run,type Result} from './shared';`],['shared.ts','export const run = () => {}; export type Result = string;']]);
+ assert.deepEqual(combined.graph.get(file('source.ts')),[file('shared.ts')]);
+});
+
 test('architecture import graph permits external imports without adding repository edges',()=>{
  const result=scan([['source.ts',String.raw`
   // import React from 'react';

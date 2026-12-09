@@ -1,8 +1,7 @@
-import type {ReplyStyle} from './reply-style-contract.ts';
+import {type ReplyStyle,REPLY_STYLES} from './reply-style-contract.ts';
 import {MAX_AGENT_RESULT_CHARS,MAX_CONFIGURED_AGENT_TOOLS} from './agent-limits.ts';
 import {builtinToolIds as SAFE_AGENT_TOOL_IDS} from './tools/builtin-tools.ts';
 import {MAX_TURN_GENERATION_MS,MAX_TURN_GENERATION_TOKENS} from './turn-inference-budget.ts';
-import {REPLY_STYLES} from './reply-style-contract.ts';
 import {validateHarnessGuidance} from './harness-guidance.ts';
 
 export type HarnessProfile={id:string;label:string;enabledTools:string[];maxToolCalls:number|null;maxResultChars:number;maxGenerationTokens?:number|null;maxGenerationMs?:number|null};

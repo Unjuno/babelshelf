@@ -1,6 +1,5 @@
 import {validateCustomToolPackageSources} from './custom-tool-validation.ts';
-import type {CustomToolCapability,CustomToolPackage,CustomToolSourceRecord} from './custom-tool-types.ts';
-import {CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
+import {type CustomToolCapability,type CustomToolPackage,type CustomToolSourceRecord,CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
 import {CUSTOM_TOOL_STARTER_CODE,CUSTOM_TOOL_STARTER_INPUT_SCHEMA} from './tool-package-authoring-contract.ts';
 export type {CustomInputField,CustomInputSchema,CustomToolPackage} from './custom-tool-types.ts';
 

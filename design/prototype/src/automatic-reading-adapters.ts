@@ -1,9 +1,8 @@
-import {makeVisionText} from './vision-text.ts';
+import {makeVisionText,type VisionText} from './vision-text.ts';
 import {readOriginal,type OriginalAsset} from './original-assets.ts';
 import {speechModelProvenance} from './speech-models.ts';
 import {transcribeOriginal} from './speech-input.ts';
 import type {Transcript} from './speech-transcript.ts';
-import type {VisionText} from './vision-text.ts';
 import type {OcrText} from './ocr-text.ts';
 import type {PdfText} from './pdf-text.ts';
 import type {OcrLanguage} from './ocr-assets.ts';
