@@ -189,7 +189,8 @@ export async function coordinateAgentTurn(input:{
   },undefined,()=>{const inference=readMetrics();return inference?{inference}:undefined;}),
   hasUsefulEvidence:history=>{
    const calls=history.filter(item=>!item.error);
-   return customEvidence.length>0||calls.some(call=>agentEvidenceFromCalls([call]).length>0||agentCalculationsFromCalls([call]).length>0||agentClockReadingsFromCalls([call]).length>0||agentCustomResultsFromCalls([call]).length>0||agentToolInfoFromCalls([call]).length>0);
+   const hasWebEvidence=calls.some(call=>call.tool==='web.search')&&[...webSourcesByAttempt.values()].some(snapshots=>snapshots.length>0);
+   return hasWebEvidence||customEvidence.length>0||calls.some(call=>agentEvidenceFromCalls([call]).length>0||agentCalculationsFromCalls([call]).length>0||agentClockReadingsFromCalls([call]).length>0||agentCustomResultsFromCalls([call]).length>0||agentToolInfoFromCalls([call]).length>0);
   },
   selectNextPlan:history=>{
    // A literal selected package ID is already resolved. Prepare its current
