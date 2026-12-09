@@ -565,7 +565,7 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
  if(value.target==='current'&&(value.historyIndex!=null||value.historyPart!==undefined))invalid('competing target');
  if(value.target==='history'&&(value.historyIndex==null||!['user','assistant'].includes(value.historyPart)))invalid('history target');
  if(['recall','capture','transform'].includes(value.action)&&value.historyIndex!=null&&!['user','assistant'].includes(value.historyPart))invalid('historyPart','Invalid model action · select the original speaker');
- if(['recall','transform'].includes(value.action)&&value.target==='history'&&value.historyIndex==null||value.historyIndex!=null&&(!Number.isInteger(value.historyIndex)||value.historyIndex<0||value.historyIndex>=(context.turnCount??Infinity)))invalid('historyIndex');
+ if(['recall','transform'].includes(value.action)&&value.target==='history'&&value.historyIndex==null||value.historyIndex!=null&&(!Number.isInteger(value.historyIndex)||value.historyIndex<0||value.historyIndex>=scope.historyCount))invalid('historyIndex');
  if(value.historyPart!==undefined&&!['user','assistant'].includes(value.historyPart))invalid('historyPart');
  if(value.action==='capture'&&value.target!=='current'&&value.target!=='inputs'&&value.historyIndex==null&&(typeof value.body!=='string'||!value.body.trim()||value.body.length>30000))invalid('body');
  // Empty query is the canonical unused value for the body-only new-text form.

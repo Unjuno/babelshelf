@@ -81,6 +81,19 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
      if(capabilityWaitConsumed>=maxCapabilityWaitMs)return finish(Error('Custom tool time limit exceeded'));
      capabilityWaitStarted=Date.now();clearTimeout(timer);timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),Math.max(1,maxCapabilityWaitMs-capabilityWaitConsumed)+200);
     }
+    let released=false;
+    const releaseCapabilitySlot=()=>{
+     if(released)return;
+     released=true;
+     inFlightCapabilities--;
+     if(inFlightCapabilities===0){
+      capabilityWaitConsumed+=Math.max(0,Date.now()-capabilityWaitStarted);clearTimeout(timer);
+      if(!settled){
+       if(cpuConsumed>=timeoutMs)finish(Error('Custom tool time limit exceeded'));
+       else{cpuPhaseStarted=Date.now();timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),Math.max(1,timeoutMs-cpuConsumed)+200);}
+      }
+     }
+    };
     const operation=Promise.resolve().then(()=>{
      if(message.capability==='time.now')return (callback as ()=>unknown)();
      if(message.capability==='math.calculate'||message.capability==='math.calculate.decimal')return (callback as (expression:string)=>unknown)(message.query);
@@ -92,17 +105,14 @@ export function runCustomToolSource(options:CustomToolRunInput):Promise<unknown>
      return (callback as (query:string,signal:AbortSignal)=>unknown)(message.query,capabilityAbort.signal);
     }).then(value=>{
      if(settled)return;
-     const json=encodeJson(value,maxCapabilityResultBytes,'Memory capability result');worker.postMessage({type:'capability-result',requestId:message.requestId,value:JSON.parse(json)});
-    }).catch(()=>{if(!settled){try{worker.postMessage({type:'capability-error',requestId:message.requestId,message:message.capability==='math.calculate'||message.capability==='math.calculate.decimal'?'Calculation capability failed':message.capability==='time.now'?'Clock capability failed':'Memory capability failed'});}catch{finish(Error('Custom tool runtime could not start'));}}}).finally(()=>{
-     inFlightCapabilities--;
-     if(inFlightCapabilities===0){
-      capabilityWaitConsumed+=Math.max(0,Date.now()-capabilityWaitStarted);clearTimeout(timer);
-      if(!settled){
-       if(cpuConsumed>=timeoutMs)finish(Error('Custom tool time limit exceeded'));
-       else{cpuPhaseStarted=Date.now();timer=setTimeout(()=>finish(Error('Custom tool time limit exceeded')),Math.max(1,timeoutMs-cpuConsumed)+200);}
-      }
-     }
-    });
+     const json=encodeJson(value,maxCapabilityResultBytes,'Memory capability result');const parsed=JSON.parse(json);
+     releaseCapabilitySlot();
+     if(settled)return;
+     worker.postMessage({type:'capability-result',requestId:message.requestId,value:parsed});
+    }).catch(()=>{
+     releaseCapabilitySlot();
+     if(!settled){try{worker.postMessage({type:'capability-error',requestId:message.requestId,message:message.capability==='math.calculate'||message.capability==='math.calculate.decimal'?'Calculation capability failed':message.capability==='time.now'?'Clock capability failed':'Memory capability failed'});}catch{finish(Error('Custom tool runtime could not start'));}}
+    }).finally(releaseCapabilitySlot);
     requests.set(message.requestId,operation);
    }
   };

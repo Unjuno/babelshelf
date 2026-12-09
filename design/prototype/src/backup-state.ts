@@ -57,10 +57,11 @@ function entries(list:Entry[]){
 export function validateState(state:StateSnapshot){
  jsonOnly(state);checkNotes(state.notes);entries(state.settings);entries(state.runs);const dialogues=conversationDialogueEntries(state.settings);validateOriginalLinks(state.notes,state.settings,state.runs);validateTranscriptLinks(state.notes,state.runs);validatePdfLinks(state.notes,state.runs);validateOcrLinks(state.notes,state.runs);validateVisionLinks(state.notes,state.runs);for(const {dialogue} of dialogues){validateVoiceInputs(dialogue,state.runs);validateInputReadings(dialogue,state.notes,state.runs);}
  validateTurnActivityBackup(state.settings,state.runs);
+ const notesById=new Map<string,any>();for(const note of state.notes)if(!notesById.has(note.id))notesById.set(note.id,note);
  for(const n of state.notes){validateDialogueCopyRecord(n);const path=notePath(n),group=preferenceGroup(path);
   if(n.ui?.managed&&group)parsePreference(group,latest(n).body);
   if(n.ui?.recordType==='schedule')parseTask(latest(n).body);
-  if(n.ui?.recordType==='execution'){const r=taskRunView(n);if(typeof r.startedAt!=='string'||!['running','succeeded','failed','stopped','missed','interrupted','skipped'].includes(r.status)||!state.notes.some(t=>t.id===r.taskId&&t.revisions.some((v:any)=>v.version===r.taskRevision)))throw Error('Invalid execution target');sourceRefs(state.notes,r.sources??[]);for(const revision of n.revisions){const history=taskRunView({...n,revisions:[revision]});if(history.calculation!==undefined){validateRunCalculation(history);const source=state.notes.find(t=>t.id===history.taskId)?.revisions.find((v:any)=>v.version===history.taskRevision);if(!source||parseTask(source.body).prompt!==history.prompt||taskDefinition(parseTask(source.body))!==history.definition)throw Error('Invalid scheduled calculation target');}}}
+  if(n.ui?.recordType==='execution'){const r=taskRunView(n);if(typeof r.startedAt!=='string'||!['running','succeeded','failed','stopped','missed','interrupted','skipped'].includes(r.status)||!notesById.get(r.taskId)?.revisions.some((v:any)=>v.version===r.taskRevision))throw Error('Invalid execution target');sourceRefs(state.notes,r.sources??[]);for(const revision of n.revisions){const history=taskRunView({...n,revisions:[revision]});if(history.calculation!==undefined){validateRunCalculation(history);const source=notesById.get(history.taskId)?.revisions.find((v:any)=>v.version===history.taskRevision);if(!source||parseTask(source.body).prompt!==history.prompt||taskDefinition(parseTask(source.body))!==history.definition)throw Error('Invalid scheduled calculation target');}}}
   if(n.ui?.recordType==='notification')validateNoticeLinks(state.notes,n);
  }
  for(const {key,value} of state.settings){
@@ -69,13 +70,13 @@ export function validateState(state:StateSnapshot){
   if(key==='ui-v1-dialogue'||isConversationDialogueKey(key)){const d=validateDialogue(value);if(d.currentFile)validateWorkingFileLink(state.notes,d.currentFile);for(const turn of d.turns){if(turn.files!==undefined)validateFileResultLinks(state.notes,turn.files);sourceRefs(state.notes,turn.refs??[]);sourceRefs(state.notes,turn.results??[]);if(turn.attachments!==undefined&&(!Array.isArray(turn.attachments)||turn.attachments.some(a=>!a||['id','name','kind','status'].some(k=>typeof (a as any)[k]!=='string'))))throw Error('Invalid dialogue attachments');}}
   if(key===CONVERSATION_SESSIONS_KEY)validateConversationSessions(value);
   if(key==='ui-v1-folders'){if(!Array.isArray(value)||new Set(value).size!==value.length)throw Error('Invalid folder metadata');assertFolderNamespace(state.notes,value);for(const path of value){if(typeof path!=='string')throw Error('Invalid folder metadata');const parts=path.split('/');memoryFolderPath(parts.slice(0,-1).join('/'),parts.at(-1)!);}}
-  if(key==='ui-v1-trash'){if(!Array.isArray(value))throw Error('Invalid recovery metadata');for(const batch of value){if(!batch||typeof batch.id!=='string'||typeof batch.label!=='string'||!Array.isArray(batch.notes)||!Array.isArray(batch.folders))throw Error('Invalid recovery metadata');for(const n of batch.notes)if(!state.notes.some(x=>x.id===n.id&&x.state==='withdrawn'))throw Error('Recovery target unavailable');}}
+  if(key==='ui-v1-trash'){if(!Array.isArray(value))throw Error('Invalid recovery metadata');for(const batch of value){if(!batch||typeof batch.id!=='string'||typeof batch.label!=='string'||!Array.isArray(batch.notes)||!Array.isArray(batch.folders))throw Error('Invalid recovery metadata');for(const n of batch.notes)if(notesById.get(n.id)?.state!=='withdrawn')throw Error('Recovery target unavailable');}}
  }
  for(const {key,value} of state.runs)if(key.startsWith('ui-v1-processing-')||value?.type==='media-processing')validateProcessing(key,value);
  for(const {key,value} of state.runs)if(key.startsWith('ui-v1-note-restore-')||value?.type==='note-restore')validateNoteRestoreReceipt(key,value,state.notes);
  for(const {key,value} of state.runs)if(key.startsWith('ui-v1-settings-restore-')||value?.type==='settings-restore')validateSettingsRestoreReceipt(key,value,state.notes);
  for(const {key,value:r} of state.runs)if(key.startsWith('ui-v1-correction-')||r?.type==='note-correction'){
-  const n=state.notes.find(n=>n.id===r?.noteId),before=n?.revisions.find((v:any)=>v.version===r?.beforeVersion),after=n?.revisions.find((v:any)=>v.version===r?.afterVersion);
+  const n=notesById.get(r?.noteId),before=n?.revisions.find((v:any)=>v.version===r?.beforeVersion),after=n?.revisions.find((v:any)=>v.version===r?.afterVersion);
   if(r?.schema!==1||r.type!=='note-correction'||key!=='ui-v1-correction-'+r.id||!before||!after||r.afterVersion!==r.beforeVersion+1||!['applied','undone'].includes(r.status)||typeof r.appliedAt!=='string'||! /^[a-f0-9]{64}$/.test(r.afterHash)||r.proposalHash!==undefined&&(typeof r.proposalHash!=='string'||!/^[a-f0-9]{64}$/.test(r.proposalHash))||typeof r.path!=='string')throw Error('Invalid correction receipt');
   const raw=correctionOperationRaw(r.operation,after.body);
   const old={...n,state:'active',revisions:n.revisions.slice(0,r.beforeVersion)},prepared=verifyHistoricalCorrection(old,r.request,raw);
@@ -136,12 +137,16 @@ export function planStateRestore(current:StateSnapshot,incoming:StatePayload,mod
    if(changedNotes.has(run.taskId)||retained?.taskCursor?.definition===run.definition&&retained.taskCursor.nextAt===run.dueAt)throw Error('New execution conflicts with retained schedule');
   }
  }
- if(mode==='new-only')for(const note of writes.notes.filter(n=>n.ui?.recordType==='execution'))for(const revision of note.revisions){
-  const run=taskRunView({...note,revisions:[revision]}),task=[...current.notes,...writes.notes].find(n=>n.id===run.taskId&&n.ui?.recordType==='schedule'),source=task?.revisions.find((v:any)=>v.version===run.taskRevision);
-  if(!source)throw Error('New execution source unavailable');const definition=parseTask(source.body);
-  if(run.prompt!==definition.prompt||run.definition!==taskDefinition(definition))throw Error('New execution source changed');
-  sourceRefs([...current.notes,...writes.notes],run.sources??[]);
+ const mergedNotes=[...current.notes,...writes.notes];
+ if(mode==='new-only'){
+  const mergedNotesById=new Map<string,any>();for(const note of mergedNotes)if(!mergedNotesById.has(note.id))mergedNotesById.set(note.id,note);
+  for(const note of writes.notes.filter(n=>n.ui?.recordType==='execution'))for(const revision of note.revisions){
+   const run=taskRunView({...note,revisions:[revision]}),task=mergedNotesById.get(run.taskId),source=task?.ui?.recordType==='schedule'?task.revisions.find((v:any)=>v.version===run.taskRevision):undefined;
+   if(!source)throw Error('New execution source unavailable');const definition=parseTask(source.body);
+   if(run.prompt!==definition.prompt||run.definition!==taskDefinition(definition))throw Error('New execution source changed');
+   sourceRefs(mergedNotes,run.sources??[]);
+  }
  }
- validateState({notes:[...current.notes,...writes.notes],settings:[...current.settings,...writes.settings],runs:[...current.runs,...writes.runs]});
+ validateState({notes:mergedNotes,settings:[...current.settings,...writes.settings],runs:[...current.runs,...writes.runs]});
  return {conflicts,added,writes};
 }

@@ -223,7 +223,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   checkRepeatedOutput(parsed.answer);
   if(parsed.status!=='insufficient_evidence'){
    const webAsRefs=(parsed.webSources??[]).map(c=>({noteId:c.snapshotId,revision:1,start:c.start,end:c.end,quote:c.quote,title:c.title}));
-   try{checkAnswerConsistency(question,parsed.answer,[...parsed.sources,...webAsRefs],[...hits,...webAsRefs]);}
+   try{checkAnswerConsistency(question,parsed.answer,[...parsed.sources,...webAsRefs],[...eligibleHits,...webAsRefs]);}
    catch(error){
     if(!(error instanceof ConflictingSourceValuesError))throw error;
     const fresh=await store.all();check();if(workingFile)workingFileNote(fresh,workingFile);if(!validateGroundingRefs(fresh,hits).ok)throw Error('Source changed · retry');
@@ -236,7 +236,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   const fresh=await store.all();check();
   if(workingFile)workingFileNote(fresh,workingFile);
   if(!validateGroundingRefs(fresh,hits).ok)throw Error('Source changed · retry');
-  const conflictSources=parsed.status==='insufficient_evidence'?conflictingEvidence(question,hits):undefined;
+  const conflictSources=parsed.status==='insufficient_evidence'?conflictingEvidence(question,eligibleHits):undefined;
   return {...parsed,...(parsed.status!=='insufficient_evidence'&&parsed.webSources?.length?{webSources:parsed.webSources}:{}),...(parsed.status==='insufficient_evidence'?{checkedSources:bindEvidenceLabels(labelled.map(ref=>ref.label),labelled)}:{}),...(conflictSources?.length?{conflictSources}:{}),model:{id:model,revision:engine.manifest.models.find(m=>m.id===model)?.revision,runtime:engine.manifest.runtime.revision}};
  }
  if(mode==='answer'&&!workingFile&&!inputReadings.length&&hits.length===1){
