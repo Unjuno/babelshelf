@@ -36,22 +36,23 @@ async function run(message:Extract<Incoming,{type:'run'}>){
  const resultLimit=message.maxResultBytes??8_000;
  const deadline={value:Number.POSITIVE_INFINITY};
  activeDeadline=deadline;
- let runtime:QuickJSAsyncRuntime|undefined;
+ let runtime:QuickJSAsyncRuntime|undefined,capabilityObject:QuickJSHandle|undefined;
  let executing=false,evalFinished=false;
  try{
+  const serializedInput=checkedJson(message.input,8_000,'Custom tool input');
   runtime=await newAsyncRuntime({memoryLimitBytes:message.memoryLimitBytes,maxStackSizeBytes:256*1024,interruptHandler:()=>Date.now()>=deadline.value});
   context=runtime.newContext({intrinsics:{BaseObjects:true,Date:false,Eval:true,StringNormalize:true,RegExp:true,RegExpCompiler:true,JSON:true,Proxy:true,MapSet:true,TypedArrays:true,Promise:true}});
-  const capabilityObject=context.newObject();
+  capabilityObject=context.newObject();
   const search=hostCapability('memory.search',message.capabilities.includes('memory.search'));if(search){context.setProp(capabilityObject,'memorySearch',search);search.dispose();}
   const list=hostCapability('memory.list',message.capabilities.includes('memory.list'));if(list){context.setProp(capabilityObject,'memoryList',list);list.dispose();}
   const read=hostCapability('memory.read',message.capabilities.includes('memory.read'));if(read){context.setProp(capabilityObject,'memoryRead',read);read.dispose();}
   const calculate=hostCapability('math.calculate',message.capabilities.includes('math.calculate'));if(calculate){context.setProp(capabilityObject,'mathCalculate',calculate);calculate.dispose();}
   const calculateDecimal=hostCapability('math.calculate.decimal',message.capabilities.includes('math.calculate'));if(calculateDecimal){context.setProp(capabilityObject,'mathCalculateDecimal',calculateDecimal);calculateDecimal.dispose();}
   const now=hostCapability('time.now',message.capabilities.includes('time.now'));if(now){context.setProp(capabilityObject,'timeNow',now);now.dispose();}
-  const inputResult=context.evalCode(`JSON.parse(${JSON.stringify(checkedJson(message.input,8_000,'Custom tool input'))})`);
+  const inputResult=context.evalCode(`JSON.parse(${JSON.stringify(serializedInput)})`);
   if(inputResult.error){const detail=String(context.dump(inputResult.error)?.message??'Invalid custom tool input');inputResult.error.dispose();throw Error(detail);}
   context.setProp(context.global,'__babelshelfInput',inputResult.value);inputResult.value.dispose();
-  context.setProp(context.global,'__babelshelfCapabilities',capabilityObject);capabilityObject.dispose();
+  context.setProp(context.global,'__babelshelfCapabilities',capabilityObject);capabilityObject.dispose();capabilityObject=undefined;
   const source=`(()=>{ const tool=(\n${message.code}\n); if(typeof tool!=="function") throw new TypeError("Tool entry must be a function"); const caps=Object.create(null); ${message.capabilities.includes('memory.search')?'caps.memorySearch=q=>JSON.parse(__babelshelfCapabilities.memorySearch(q));':''} ${message.capabilities.includes('memory.list')?'caps.memoryList=(path="",offset=0,limit=25)=>JSON.parse(__babelshelfCapabilities.memoryList(JSON.stringify({path,offset,limit})));':''} ${message.capabilities.includes('memory.read')?'caps.memoryRead=q=>JSON.parse(__babelshelfCapabilities.memoryRead(q));':''} ${message.capabilities.includes('math.calculate')?'caps.calculate=q=>JSON.parse(__babelshelfCapabilities.mathCalculate(q)); caps.calculateDecimal=q=>JSON.parse(__babelshelfCapabilities.mathCalculateDecimal(q));':''} ${message.capabilities.includes('time.now')?'caps.timeNow=()=>JSON.parse(__babelshelfCapabilities.timeNow("now"));':''} const value=tool({input:__babelshelfInput,capabilities:caps}); if(value&&typeof value.then==="function") throw new TypeError("Tool entry must be synchronous"); return JSON.stringify(value); })()`;
   executing=true;
   deadline.value=Date.now()+message.timeoutMs;
@@ -67,8 +68,12 @@ async function run(message:Extract<Incoming,{type:'run'}>){
   // Release async host functions while their runtime callback registry still
   // exists. Leaving them on the global object until runtime disposal can make
   // QuickJS free a HostRef after the registry has already been removed.
+  if(capabilityObject){try{capabilityObject.dispose();}catch{}capabilityObject=undefined;}
   if(context){try{const cleanup=context.evalCode('delete globalThis.__babelshelfCapabilities; delete globalThis.__babelshelfInput');if(cleanup.error)cleanup.error.dispose();else cleanup.value.dispose();}catch{/* The disposable worker remains the final isolation boundary. */}}
-  context?.dispose();context=undefined;runtime?.dispose();pending.clear();capabilityWaitDepth=0;capabilityWaitStarted=0;activeDeadline=undefined;active=false;
+  try{context?.dispose();}catch{}
+  context=undefined;
+  try{runtime?.dispose();}catch{}
+  pending.clear();capabilityWaitDepth=0;capabilityWaitStarted=0;activeDeadline=undefined;active=false;
  }
 }
 

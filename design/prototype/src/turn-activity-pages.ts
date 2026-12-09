@@ -48,5 +48,6 @@ export function validateTurnActivityBackup(settings:{key:string;value:any}[],run
   if(count!==meta.count)throw Error('Activity count mismatch');
   total+=count;
  }
+ for(const turnId of pages.keys())if(!metas.has(turnId))throw Error('Dangling activity page');
  if(total!==indexes.size)throw Error('Dangling activity index');
 }
