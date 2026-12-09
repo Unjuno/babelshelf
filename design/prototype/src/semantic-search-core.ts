@@ -39,8 +39,8 @@ export function chunkSemanticText(note:ProjectedNote,{maxChars=480,overlapChars=
   const text=body.slice(start,end);
   if(text.trim())chunks.push({noteId:note.id,revision:revision!,title:note.title,path,text,start,end});
   if(end>=body.length)break;
-  let next=safeBoundary(body,Math.max(start+1,end-overlapChars),'right');
-  if(next>=end)next=safeBoundary(body,end-1,'left');
+  let next=overlapChars===0?end:safeBoundary(body,Math.max(start+1,end-overlapChars),'right');
+  if(overlapChars>0&&next>=end)next=safeBoundary(body,end-1,'left');
   start=next;
  }
  return chunks;
