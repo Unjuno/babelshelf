@@ -76,6 +76,7 @@ jobs:
           npm run build:app
           npm run test:app
           npm run test:editor:built
+          npm run test:startup:built
       - name: Review store and offline calculation
         run: |
           npm run test:quality:review-store

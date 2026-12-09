@@ -8,3 +8,7 @@
 .product-screen{background:var(--app-bg,#fff)}
 .product-screen .native-scroll{top:calc(env(safe-area-inset-top) + 96px)}
 .product-screen .conversation,.product-screen .secondary-screen{padding-top:30px}
+
+.product-startup{min-height:100dvh;display:grid;place-content:center;gap:10px;padding:24px;text-align:center;color:#14251c;background:#f4f6f3;font:inherit}
+.product-startup strong{font-size:1.5rem;font-weight:600}
+.product-startup span{color:#53635d}
