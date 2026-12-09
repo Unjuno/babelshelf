@@ -160,6 +160,14 @@ for(const [name,owner] of knowledgeValueOwners){
  for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\bexport\\s+function\\s+${name}\\s*\\(`,'g')))declarations.push(file);}
  if(declarations.length!==1||declarations[0]!==path.join(sourceRoot,owner))throw Error(`${name} must have one implementation in ${owner}`);
 }
+const synthesizedTrashOwners=[];
+for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+function\s+isSynthesizedRecoveryBatch\s*\(/g))synthesizedTrashOwners.push(file);
+if(synthesizedTrashOwners.length!==1||synthesizedTrashOwners[0]!==path.join(sourceRoot,'memory-trash.ts'))throw Error('Synthesized Trash recovery eligibility must have one owner in memory-trash.ts');
+for(const name of ['knowledge-mutations.ts','memory-purge.ts']){
+ const source=sourceByFile.get(path.join(sourceRoot,name));
+ if(!source||!source.includes('isSynthesizedRecoveryBatch(')||!/import\s+\{[^}]*\bisSynthesizedRecoveryBatch\b[^}]*\}\s+from\s+['"]\.\/memory-trash\.ts['"]/.test(source))throw Error(`${name} must import and use the canonical synthesized Trash recovery rule directly from memory-trash.ts`);
+ if(/batch\.notes\.length!==1\|\|batch\.folders\.length!==0\|\|batch\.id!==['"]recovered-['"]/.test(source))throw Error(`${name} must not duplicate the synthesized Trash recovery rule`);
+}
 for(const file of [...files,...testFiles,...qaFiles]){
  const source=sourceByFile.get(file)??testSourceByFile.get(file)??qaSourceByFile.get(file);
  for(const match of source.matchAll(/\bimport\s+\*\s+as\s+[\w$]+\s+from\s*['"]([^'"]+)['"]/g))if(resolveKnowledgeModule(file,match[1])===store)throw Error(`Knowledge behavior must not be accessed through a KnowledgeStore namespace import: ${path.relative(sourceRoot,file)}`);

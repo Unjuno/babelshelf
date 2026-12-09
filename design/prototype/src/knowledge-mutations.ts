@@ -4,7 +4,7 @@ import {projectNote} from './knowledge-view.ts';
 import type {NoteView} from './knowledge-contract.ts';
 import {stateHash} from './backup-hash.ts';
 import type {Dialogue} from './dialogue-contract.ts';
-import {deletionContents,canRestore} from './memory-trash.ts';
+import {deletionContents,canRestore,isSynthesizedRecoveryBatch} from './memory-trash.ts';
 import type {RecoveryBatch,RecoveryAction} from './memory-trash-contract.ts';
 import {validateMemoryFilePath,memoryFolderPath,assertMutableFolder,SYSTEM_FOLDERS,isSystemFolder,MAX_FOLDER_DEPTH} from './memory-paths.ts';
 import {parsePreference,preferenceGroup} from './preference-records.ts';
@@ -82,7 +82,7 @@ export function planMemoryRecovery(records:Canonical[],storedFolders:string[],st
  }
  if(action.kind!=='restore')throw Error('Invalid recovery action');
  const batch=action.batch,saved=storedTrash.find(b=>b.id===batch.id);
- if(saved?!equal(saved,batch):batch.notes.length!==1||batch.folders.length!==0||batch.id!=='recovered-'+batch.notes[0].id)throw Error('Recovery batch changed · reopen Trash');
+ if(saved?!equal(saved,batch):!isSynthesizedRecoveryBatch(batch))throw Error('Recovery batch changed · reopen Trash');
  if(!canRestore(batch,views,folders))throw Error('Restore conflict · name already exists');
  for(const path of batch.folders)assertMutableFolder(path);
  for(const snapshot of batch.notes){

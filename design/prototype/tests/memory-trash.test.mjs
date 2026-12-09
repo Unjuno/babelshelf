@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deletionContents,canRestore,trashLocation} from '../src/memory-trash.ts';
+import {deletionContents,canRestore,trashLocation,isSynthesizedRecoveryBatch} from '../src/memory-trash.ts';
+
+test('only the canonical one-note synthesized shape is accepted without a stored batch',()=>{
+ const valid={id:'recovered-note',label:'Notes/note.md',notes:[{id:'note',path:'Notes/note.md',body:'v1',version:1,history:[]}],folders:[]};
+ assert.equal(isSynthesizedRecoveryBatch(valid),true);
+ assert.equal(isSynthesizedRecoveryBatch({...valid,id:'other'}),false);
+ assert.equal(isSynthesizedRecoveryBatch({...valid,folders:['Notes']}),false);
+ assert.equal(isSynthesizedRecoveryBatch({...valid,notes:[...valid.notes,...valid.notes]}),false);
+});
 
 test('trash location identifies the folder root without guessing from ambiguous legacy data',()=>{
  assert.equal(trashLocation({notes:[{path:'Notes/work/a.md'}],folders:[]}), 'Notes/work/a.md');
