@@ -54,12 +54,13 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
   }
 
   async function refresh() {
+    const expectedRevision = ++revisionRef.current;
     try {
       const value = await read();
-      adoptSaved(value);
+      if (revisionRef.current === expectedRevision) adoptSaved(value);
       return value;
     } catch (cause) {
-      setError('Could not read saved note');
+      if (revisionRef.current === expectedRevision) setError('Could not read saved note');
       throw cause;
     }
   }
@@ -111,6 +112,7 @@ export function usePendingNoteReviewWorkflow({ read, update }: Ports) {
     clearPendingTimer();
     const expectedRevision = ++revisionRef.current;
     const write = writeQueue.current.then(async () => {
+      if (revisionRef.current !== expectedRevision) return reviewRef.current ?? next;
       const saved = await update(expected, next);
       if (revisionRef.current === expectedRevision) {
         reviewRef.current = saved;
