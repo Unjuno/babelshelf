@@ -63,6 +63,7 @@ function searchableRecords(all:Canonical[],query:string,pathPrefix?:string){cons
 export class KnowledgeStore {
  private database:IDBDatabase|null=null;
  private databasePromise:Promise<IDBDatabase>|null=null;
+ private openEpoch=0;
  private searchCache=createStoredSearchCache();
  private searchWorker:ReturnType<typeof createPagedSearchClient>|undefined;
  private name:string;
@@ -70,10 +71,17 @@ export class KnowledgeStore {
  async open(){
   if(this.database&&!isDBClosed(this.database))return this.database;
   this.database=null;
-  if(!this.databasePromise)this.databasePromise=openDB(this.name).then((database:IDBDatabase)=>{
-   if(isDBClosed(database))throw Error('Database connection closed while opening');
-   this.database=database;database.addEventListener('close',()=>{if(this.database===database)this.database=null;},{once:true});return database;
-  }).finally(()=>{this.databasePromise=null;});
+  if(!this.databasePromise){
+   const epoch=this.openEpoch;
+   const promise=openDB(this.name).then((database:IDBDatabase)=>{
+    if(epoch!==this.openEpoch||isDBClosed(database)){
+     if(!isDBClosed(database))closeDB(database);
+     throw Error('Database connection closed while opening');
+    }
+    this.database=database;database.addEventListener('close',()=>{if(this.database===database)this.database=null;},{once:true});return database;
+   }).finally(()=>{if(this.databasePromise===promise)this.databasePromise=null;});
+   this.databasePromise=promise;
+  }
   return this.databasePromise!;
  }
  /** Retry only transaction creation. Replaying a started write could duplicate
@@ -558,14 +566,14 @@ export class KnowledgeStore {
  async restore(text:string,expected?:string,mode:RestoreMode='strict'){
   if(mode!=='strict'&&mode!=='new-only')throw Error('Invalid restore mode');
   if(mode==='new-only'&&!expected)throw Error('Review backup before restoring new records');
-  const {parseStateBackup,planStateRestore,guardRestoredNote}=await import('./backup-state.ts'),incoming=await parseStateBackup(text);
+  const {parseStateBackup,planStateRestore,guardRestoredNote,validateState}=await import('./backup-state.ts'),incoming=await parseStateBackup(text);
   if(mode==='new-only'&&incoming.schema!==2)throw Error('New-only restore requires schema2');
   if(incoming.schema===1){for(const n of incoming.notes){if(n.ui?.recordType==='schedule')parseTask(latest(n).body);else if(n.ui?.recordType==='execution')taskRunView(n);else if(n.ui?.recordType==='notification')noticeView(n);}}
   const tx=await this.startTransaction(['notes','settings','runs'],'readwrite');return new Promise<{conflicts:any[];added:{notes:number;settings:number;runs:number};restored:boolean}>((resolve,reject)=>{
    let result:{conflicts:any[];added:{notes:number;settings:number;runs:number};restored:boolean},error:unknown;
    readSnapshot(tx,current=>{try{
     if(expected&&expected!==stateHash(current))throw Error('Local data changed · review backup again');
-    if(incoming.schema===1){const merged=mergeNotes(current.notes,incoming.notes);if(merged.conflicts.length){result={conflicts:merged.conflicts,added:{notes:0,settings:0,runs:0},restored:false};return;}const existingIds=new Set(current.notes.map(old=>old.id)),fresh=merged.notes.filter((n:any)=>!existingIds.has(n.id)).map(guardRestoredNote);for(const n of fresh)validateDialogueCopyRecord(n);assertFolderNamespace([...current.notes,...fresh],current.settings.find(s=>s.key==='ui-v1-folders')?.value??[]);for(const n of fresh)tx.objectStore('notes').add(n);result={conflicts:merged.conflicts,added:{notes:fresh.length,settings:0,runs:0},restored:true};return;}
+    if(incoming.schema===1){const merged=mergeNotes(current.notes,incoming.notes);if(merged.conflicts.length){result={conflicts:merged.conflicts,added:{notes:0,settings:0,runs:0},restored:false};return;}const existingIds=new Set(current.notes.map(old=>old.id)),fresh=merged.notes.filter((n:any)=>!existingIds.has(n.id)).map(guardRestoredNote),mergedNotes=[...current.notes,...fresh];for(const n of fresh)validateDialogueCopyRecord(n);assertFolderNamespace(mergedNotes,current.settings.find(s=>s.key==='ui-v1-folders')?.value??[]);validateState({notes:mergedNotes,settings:current.settings,runs:current.runs});for(const n of fresh)tx.objectStore('notes').add(n);result={conflicts:merged.conflicts,added:{notes:fresh.length,settings:0,runs:0},restored:true};return;}
     const plan=planStateRestore(current,incoming,mode);if(!plan.writes){result={conflicts:plan.conflicts,added:{notes:0,settings:0,runs:0},restored:false};return;}
     for(const note of plan.writes.notes)tx.objectStore('notes').add(note);
     for(const store of ['settings','runs'] as const)for(const entry of plan.writes[store])tx.objectStore(store).add(entry.value,entry.key);
@@ -574,5 +582,5 @@ export class KnowledgeStore {
    tx.oncomplete=()=>resolve(result);tx.onabort=tx.onerror=()=>reject(error??tx.error??Error('Restore failed'));
   });
  }
- close(){this.searchWorker?.close();this.searchWorker=undefined;this.searchCache.clear();if(this.database)closeDB(this.database);this.database=null;}
+ close(){this.openEpoch++;this.searchWorker?.close();this.searchWorker=undefined;this.searchCache.clear();this.databasePromise=null;if(this.database)closeDB(this.database);this.database=null;}
 }
