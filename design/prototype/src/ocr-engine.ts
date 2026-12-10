@@ -35,6 +35,7 @@ export async function createOcrSession(language:OcrLanguage,signal:AbortSignal,p
   await lease.release();
  };
  try{
+  signal.throwIfAborted();
   const langs=await readOcrData(language);signal.throwIfAborted();
   const core=await relaxedSimd()?'relaxedsimd-lstm':await simd()?'simd-lstm':'lstm';
   const runtime=await runtimeBlob('worker',signal);urls.push(runtime);
@@ -51,8 +52,8 @@ export async function createOcrSession(language:OcrLanguage,signal:AbortSignal,p
   worker.onmessage=({data})=>{
    if(!data||typeof data!=='object'){fail('OCR runtime failed');return;}
    if(data.bootstrap==='ready'&&pending&&!pending.jobId){const p=pending;pending=undefined;p.resolve(null);return;}
-   if(!pending||pending.jobId!==data.jobId)return;
-   if(data.status==='progress'){const info=data.data&&typeof data.data==='object'?data.data:null;currentProgress(info?.status==='recognizing text'&&Number.isFinite(info.progress)?'Reading · '+Math.round(info.progress*100)+'%':'Preparing reader');return;}
+   if(!pending||!pending.jobId||pending.jobId!==data.jobId)return;
+   if(data.status==='progress'){const info=data.data&&typeof data.data==='object'?data.data:null;try{currentProgress(info?.status==='recognizing text'&&Number.isFinite(info.progress)?'Reading · '+Math.round(info.progress*100)+'%':'Preparing reader');}catch(e){fail(e instanceof Error?e.message:'OCR runtime failed');}return;}
    const p=pending;pending=undefined;
    if(data.status==='resolve')p.resolve(data.data);else p.reject(Error(String(data.data)));
   };
@@ -74,7 +75,7 @@ export async function createOcrSession(language:OcrLanguage,signal:AbortSignal,p
     try{
      const result=await call('recognize',{image:bytes,options:{},output:{text:true,blocks:true}},pageSignal);
      pageSignal.throwIfAborted();
-     if(typeof result.text!=='string'||result.text.length>100000||result.text.includes('\0')||/[\uD800-\uDFFF]/u.test(result.text)||!(Array.isArray(result.blocks)||result.blocks===null&&!result.text.trim()))throw Error('Invalid OCR result');
+     if(!result||typeof result!=='object'||typeof result.text!=='string'||result.text.length>100000||result.text.includes('\0')||/[\uD800-\uDFFF]/u.test(result.text)||!(Array.isArray(result.blocks)||result.blocks===null&&!result.text.trim()))throw Error('Invalid OCR result');
      return {text:result.text,regions:ocrRegions(result.text,result.blocks??[],width,height),ocr:{processor:ocrManifest.processor,language,modelFiles:ocrModelPins(language),width,height}};
     }finally{
      clearTimer();

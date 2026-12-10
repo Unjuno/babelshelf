@@ -2,7 +2,7 @@ import type {InferenceLease} from './inference-lease.ts';
 
 type Pending = {
  id:number; type:string; resolve:(value:any)=>void; reject:(error:unknown)=>void;
- lease?:InferenceLease; starting?:Promise<void>; finishing:boolean;
+ lease?:InferenceLease; starting?:Promise<void>; finishing:boolean; worker?:any;
 };
 
 // Reserve before any await. A terminal operation owns its cleanup until both
@@ -11,6 +11,7 @@ type Pending = {
 export class ReaderOperationClient {
  private worker:any=null;
  private sequence=0;
+ private stopGeneration=0;
  private pending:Pending|null=null;
  private idleWaiters:Array<()=>void>=[];
  private label:string;private inferenceType:string;
@@ -25,11 +26,11 @@ export class ReaderOperationClient {
   acquire?:()=>Promise<InferenceLease>,
   assetFactory?:()=>any,
  ){this.label=label;this.inferenceType=inferenceType;this.factory=factory;this.update=update;this.before=before;this.acquire=acquire;this.assetFactory=assetFactory;}
- private finish(operation:Pending,value?:any,error?:unknown){
+ private finish(operation:Pending,value?:any,error?:unknown,failed=error!==undefined){
   if(operation.finishing)return;
   operation.finishing=true;
-  if(this.pending===operation && (operation.type===this.inferenceType || error)){
-   const worker=this.worker;this.worker=null;worker?.terminate();
+  if(this.pending===operation && (operation.type===this.inferenceType || failed)){
+   const worker=this.worker;this.worker=null;this.workerFactory=null;worker?.terminate();
   }
   const complete=(failure?:unknown)=>{
    if(this.pending===operation){this.pending=null;this.update(false,failure instanceof Error?failure.message:undefined);for(const resolve of this.idleWaiters.splice(0))resolve();}
@@ -44,14 +45,14 @@ export class ReaderOperationClient {
  }
  private dispatch(operation:Pending,values:any){
   const factory=operation.type===this.inferenceType?this.factory:this.assetFactory??this.factory;
-  if(this.worker&&this.workerFactory!==factory){this.worker.terminate();this.worker=null;}
+  if(this.worker&&this.workerFactory!==factory){this.worker.terminate();this.worker=null;this.workerFactory=null;}
   if(!this.worker){
    const worker=factory();this.worker=worker;this.workerFactory=factory;
    const onFault=()=>{
     if(this.worker!==worker)return;
     const current=this.pending;
-    if(current)this.finish(current,undefined,Error(`${this.label} runtime failed`));
-    else{this.worker=null;worker.terminate();}
+    if(current&&current.worker===worker)this.finish(current,undefined,Error(`${this.label} runtime failed`),true);
+    else{this.worker=null;this.workerFactory=null;worker.terminate();}
    };
    worker.onerror=onFault;
    worker.onmessageerror=onFault;
@@ -59,13 +60,14 @@ export class ReaderOperationClient {
   // Status/prepare workers may be reused, so their listener must follow the
   // current request rather than the request that originally created them.
   const worker=this.worker;
+  operation.worker=worker;
   worker.onmessage=({data}:any)=>{
    if(this.worker!==worker || this.pending!==operation || operation.finishing)return;
-   if(!data || typeof data!=='object'){this.finish(operation,undefined,Error(`${this.label} runtime failed`));return;}
+   if(!data || typeof data!=='object'){this.finish(operation,undefined,Error(`${this.label} runtime failed`),true);return;}
    if(data.id!==operation.id)return;
    if(data.progress){this.update(operation.type!=='status',data.progress);return;}
    const hasError='error' in data && data.error!==undefined;
-   this.finish(operation,data.value,hasError?Error(typeof data.error==='string'&&data.error?data.error:`${this.label} runtime failed`):undefined);
+   this.finish(operation,data.value,hasError?Error(typeof data.error==='string'&&data.error?data.error:`${this.label} runtime failed`):undefined,hasError);
   };
   worker.postMessage({...values,id:operation.id,type:operation.type});
  }
@@ -80,15 +82,16 @@ export class ReaderOperationClient {
      check();await this.before?.(check);check();
      if(this.acquire){operation.lease=await this.acquire();check();}
     })();
-    void operation.starting.then(()=>{check();this.dispatch(operation,values);}).catch(error=>this.finish(operation,undefined,error));
-   }else{try{this.dispatch(operation,values);}catch(error){this.finish(operation,undefined,error);}}
+    void operation.starting.then(()=>{check();this.dispatch(operation,values);}).catch(error=>this.finish(operation,undefined,error,true));
+   }else{try{this.dispatch(operation,values);}catch(error){this.finish(operation,undefined,error,true);}}
   });
  }
  whenIdle():Promise<void>{return this.pending?new Promise(resolve=>this.idleWaiters.push(resolve)):Promise.resolve();}
  async callAfterStatus(type:string,values:any={}):Promise<any>{
-  if(this.pending?.type==='status'){
+  const stopGeneration=this.stopGeneration;
+  while(this.pending?.type==='status'){
    const sequence=this.sequence;await this.whenIdle();
-   if(sequence!==this.sequence)throw Error('Stopped');
+   if(stopGeneration!==this.stopGeneration||sequence!==this.sequence)throw Error('Stopped');
   }
   return this.call(type,values);
  }
@@ -103,12 +106,12 @@ export class ReaderOperationClient {
   throw Error('Status check superseded');
  }
  stop(){
-  this.sequence++;
+  this.sequence++;this.stopGeneration++;
   if(this.pending){
    // Cancellation is observable immediately, but the reservation stays held
    // until any late lease acquisition has been released.
-   this.pending.reject(Error('Stopped'));this.finish(this.pending,undefined,Error('Stopped'));
+   this.pending.reject(Error('Stopped'));this.finish(this.pending,undefined,Error('Stopped'),true);
   }
-  else{const worker=this.worker;this.worker=null;worker?.terminate();this.update(false,'Stopped');}
+  else{const worker=this.worker;this.worker=null;this.workerFactory=null;worker?.terminate();this.update(false,'Stopped');}
  }
 }
