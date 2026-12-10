@@ -1,4 +1,5 @@
 import type {SourceRef} from './source-reference-contract.ts';
+import {isPlainRecord} from './record-shape.ts';
 const MAX_SNAPSHOT_BYTES=12_000;
 const MAX_QUOTE_CHARS=4_000;
 const MAX_MEMORY_QUOTE_CHARS=24_000;
@@ -29,10 +30,6 @@ export type WebCitation={
 
 export type BoundAnswerEvidence={kind:'memory';source:SourceRef}|{kind:'web';source:WebCitation};
 
-function record(value:unknown):value is Record<string,unknown>{
- return !!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
-}
-
 function safeWebUrl(value:unknown):value is string{
  if(typeof value!=='string'||value.length>4096)return false;
  try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password&&url.href===value;}catch{return false;}
@@ -44,7 +41,7 @@ function validTimestamp(value:unknown):value is string{
 
 /** Accept only bounded, host-identified snapshots from the current RustXNG session. */
 export function createWebSnapshot(value:unknown):WebSnapshot{
- if(!record(value)||Object.keys(value).some(key=>!['id','sessionId','provider','url','title','retrievedAt','text'].includes(key))||
+ if(!isPlainRecord(value)||Object.keys(value).some(key=>!['id','sessionId','provider','url','title','retrievedAt','text'].includes(key))||
   typeof value.id!=='string'||!/^[a-f0-9-]{16,80}$/i.test(value.id)||
   typeof value.sessionId!=='string'||!/^[a-f0-9-]{16,80}$/i.test(value.sessionId)||
   value.provider!=='RustXNG'||!safeWebUrl(value.url)||
@@ -64,7 +61,7 @@ export function createWebCitation(snapshot:WebSnapshot,range:{start:number;end:n
 
 /** Revalidate exact quote, URL and retrieval identity against a still-live session snapshot. */
 export function validateWebCitation(value:unknown,snapshots:readonly WebSnapshot[]):value is WebCitation{
- if(!record(value)||Object.keys(value).some(key=>!['kind','snapshotId','sessionId','provider','url','title','retrievedAt','start','end','quote'].includes(key))||
+ if(!isPlainRecord(value)||Object.keys(value).some(key=>!['kind','snapshotId','sessionId','provider','url','title','retrievedAt','start','end','quote'].includes(key))||
   value.kind!=='web'||typeof value.snapshotId!=='string'||typeof value.sessionId!=='string'||value.provider!=='RustXNG'||
   !safeWebUrl(value.url)||typeof value.title!=='string'||value.title.length>240||!validTimestamp(value.retrievedAt)||
   !Number.isSafeInteger(value.start)||Number(value.start)<0||!Number.isSafeInteger(value.end)||Number(value.end)<=Number(value.start)||
@@ -97,7 +94,7 @@ export function bindWebCitationLabels(labels:unknown,offered:readonly {label:str
 }
 
 function validMemorySource(value:unknown):value is SourceRef{
- if(!record(value)||typeof value.noteId!=='string'||!value.noteId||value.noteId.length>160||!Number.isSafeInteger(value.revision)||Number(value.revision)<1||!Number.isSafeInteger(value.start)||Number(value.start)<0||!Number.isSafeInteger(value.end)||Number(value.end)<Number(value.start)||typeof value.quote!=='string'||Number(value.end)-Number(value.start)!==value.quote.length||!value.quote.length||value.quote.length>MAX_MEMORY_QUOTE_CHARS)return false;
+ if(!isPlainRecord(value)||typeof value.noteId!=='string'||!value.noteId||value.noteId.length>160||!Number.isSafeInteger(value.revision)||Number(value.revision)<1||!Number.isSafeInteger(value.start)||Number(value.start)<0||!Number.isSafeInteger(value.end)||Number(value.end)<Number(value.start)||typeof value.quote!=='string'||Number(value.end)-Number(value.start)!==value.quote.length||!value.quote.length||value.quote.length>MAX_MEMORY_QUOTE_CHARS)return false;
  return (value.title===undefined||typeof value.title==='string'&&value.title.length<=240)&&(value.citedQuote===undefined||typeof value.citedQuote==='string'&&value.citedQuote.length<=MAX_QUOTE_CHARS)&&(value.groundingEligible===undefined||typeof value.groundingEligible==='boolean');
 }
 

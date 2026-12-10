@@ -28,6 +28,11 @@ test('Web snapshots reject unsafe identities, URLs, timestamps and oversized pag
  for(const patch of [{url:'javascript:alert(1)'},{url:'https://user:pass@docs.example.test/'},{retrievedAt:'yesterday'},{sessionId:'other'},{text:'x'.repeat(12_001)}])assert.throws(()=>createWebSnapshot({...base,...patch}),/Web source snapshot/);
 });
 
+test('Web evidence accepts null-prototype input through the shared record guard',()=>{
+ const value=Object.assign(Object.create(null),{id:'a14e399e-4248-4fba-a899-6311126bd211',sessionId:'f64a73f8-854e-468e-97bd-41107ad11f96',provider:'RustXNG',url:'https://docs.example.test/guide',title:'Guide',retrievedAt:timestamp,text:'body'});
+ assert.equal(createWebSnapshot(value).text,'body');
+});
+
 test('Web citations reject changed quotes, URL, timestamp and cross-session labels',()=>{
  const page=snapshot(),citation=createWebCitation(page,{start:19,end:35});
  assert.equal(citation.quote,'Beta source text');

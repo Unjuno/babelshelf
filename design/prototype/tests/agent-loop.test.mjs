@@ -427,3 +427,10 @@ test('non-finite tool observations fail explicitly instead of being converted to
  });
  assert.deepEqual(valid.calls[0].result,{zero:0,ratio:0.5,items:[-5,6]});
 });
+
+test('agent protocol accepts null-prototype records through the shared shape guards',async()=>{
+ const args=Object.assign(Object.create(null),{query:'hello'}),plan=Object.assign(Object.create(null),{kind:'tool',tool:'memory.search',arguments:args});
+ const final=Object.assign(Object.create(null),{kind:'final',value:'done'});let call;
+ const result=await runReadOnlyAgentLoop({allowedTools:[memoryTools[0]],plan:async history=>history.length?final:plan,execute:async value=>{call=value;return [];},check:()=>{}});
+ assert.equal(call.arguments.query,'hello');assert.equal(result.final,'done');
+});

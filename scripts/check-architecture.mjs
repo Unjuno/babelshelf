@@ -99,10 +99,11 @@ for(const [name,owner] of [['requestNamesWorkingFile','dialogue-request.ts'],['r
   for(const file of files){const source=sourceByFile.get(file);for(const match of source.matchAll(new RegExp(`\\bexport\\s+(?:async\\s+)?function\\s+${name}(?:<[^>]+>)?\\s*\\(`,'g')))declarations.push(file);}
  if(declarations.length!==1||declarations[0]!==path.join(sourceRoot,owner))throw Error(`${name} must have one implementation in ${owner}`);
 }
-for(const consumer of ['decision-control.ts','decision-routing.ts','tools/builtin-tool-results.ts']){
+for(const consumer of ['decision-control.ts','decision-routing.ts','tools/builtin-tool-results.ts','agent-loop.ts','web-evidence.ts']){
  const file=path.join(sourceRoot,consumer),source=sourceByFile.get(file);
  if(!moduleSpecifiersByFile.get(file)?.includes(consumer==='tools/builtin-tool-results.ts'?'../record-shape.ts':'./record-shape.ts'))throw Error(`Untrusted record boundaries must import their shared shape guards: ${consumer}`);
- if(/\bfunction\s+(?:plainRecord|record|exactKeys|isPlainRecord|hasExactKeys)\s*\(/.test(source))throw Error(`Untrusted record boundary must use record-shape.ts instead of local shape guards: ${consumer}`);
+ const duplicateGuard=consumer==='agent-loop.ts'?/\bfunction\s+(?:validRecord|exactKeys)\s*\(/:consumer==='web-evidence.ts'?/\bfunction\s+record\s*\(/:/\bfunction\s+(?:plainRecord|record|exactKeys|isPlainRecord|hasExactKeys)\s*\(/;
+ if(duplicateGuard.test(source))throw Error(`Untrusted record boundary must use record-shape.ts instead of local shape guards: ${consumer}`);
 }
 const automaticReading=path.join(sourceRoot,'automatic-reading.ts'),automaticReadingAdapters=path.join(sourceRoot,'automatic-reading-adapters.ts'),submissionWorkflow=path.join(sourceRoot,'submission-workflow.ts');
 for(const [owner,allowed] of [[automaticReading,new Set([automaticReadingAdapters,submissionWorkflow])],[automaticReadingAdapters,new Set([submissionWorkflow])]]){

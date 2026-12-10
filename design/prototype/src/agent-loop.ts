@@ -3,6 +3,7 @@
 // preference, while context capacity and cancellation remain hard boundaries.
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import {MAX_CONFIGURED_AGENT_TOOLS,MAX_AGENT_RESULT_CHARS} from './agent-limits.ts';
+import {hasExactKeys,isPlainRecord} from './record-shape.ts';
 
 export type AgentToolEffect='read'|'review'|'external';
 export type AgentToolCapability={id:string;effect:AgentToolEffect;network:'none'|'explicit-online';usage?:string;inputSchema?:Readonly<Record<string,unknown>>};
@@ -43,16 +44,9 @@ export class AgentSourceCapacityError extends AgentContextCapacityError {
  constructor(){super();this.message='Context limit · fewer sources';this.name='AgentSourceCapacityError';}
 }
 
-function exactKeys(value:Record<string,unknown>,expected:string[]){
- const actual=Object.keys(value).sort(),wanted=[...expected].sort();
- return actual.length===wanted.length&&actual.every((key,index)=>key===wanted[index]);
-}
-function validRecord(value:unknown):value is Record<string,unknown>{
- return !!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
-}
 function stableJson(value:unknown):string|undefined{
  if(Array.isArray(value))return `[${value.map(item=>stableJson(item)??'null').join(',')}]`;
- if(validRecord(value))return `{${Object.keys(value).sort().flatMap(key=>{const serialized=stableJson(value[key]);return serialized===undefined?[]:[`${JSON.stringify(key)}:${serialized}`];}).join(',')}}`;
+ if(isPlainRecord(value))return `{${Object.keys(value).sort().flatMap(key=>{const serialized=stableJson(value[key]);return serialized===undefined?[]:[`${JSON.stringify(key)}:${serialized}`];}).join(',')}}`;
  return JSON.stringify(value);
 }
 function sameCall(left:AgentToolCall,right:AgentToolCall){
@@ -91,8 +85,8 @@ function usableHistory(history:readonly AgentToolAttempt[]):AgentToolAttempt[]{
  // after a transient failure. The audited attempts themselves remain intact.
  const failedReads=history.flatMap((item,index)=>item.tool==='memory.read'&&item.error?.code==='tool_execution'&&typeof item.arguments.query==='string'&&Number.isSafeInteger(item.arguments.expectedRevision)?[{index,query:item.arguments.query,revision:item.arguments.expectedRevision}]:[]);
  const matchesRead=(row:Record<string,unknown>,query:string)=>row.noteId===query||row.path===query||typeof row.path==='string'&&row.path.split('/').at(-1)===query;
- const resolvedFailures=failedReads.map(failure=>({...failure,ids:new Set(history.slice(0,failure.index).flatMap(item=>item.tool==='memory.read'&&!item.error&&Array.isArray(item.result)?item.result.filter(row=>validRecord(row)&&row.revision===failure.revision&&matchesRead(row,failure.query)&&typeof row.noteId==='string').map(row=>row.noteId as string):[]))}));
- return history.filter((item,index)=>{const rows=Array.isArray(item.result)?item.result:validRecord(item.result)&&Array.isArray(item.result.hits)?item.result.hits:[];if(!item.error&&(item.tool==='memory.read'||item.tool==='memory.search')&&rows.some(row=>validRecord(row)&&resolvedFailures.some(failure=>index<failure.index&&(matchesRead(row,failure.query)||typeof row.noteId==='string'&&failure.ids.has(row.noteId))&&row.revision===failure.revision)))return false;if(item.error||!validRecord(item.result)||typeof item.result.snapshot!=='string')return true;if(item.tool==='memory.search')return !stale.has(JSON.stringify([item.arguments.query,item.result.snapshot]));if(item.tool==='memory.sources')return !staleSources.has(JSON.stringify([item.arguments.id,item.arguments.revision,item.result.snapshot]));return true;});
+ const resolvedFailures=failedReads.map(failure=>({...failure,ids:new Set(history.slice(0,failure.index).flatMap(item=>item.tool==='memory.read'&&!item.error&&Array.isArray(item.result)?item.result.filter(row=>isPlainRecord(row)&&row.revision===failure.revision&&matchesRead(row,failure.query)&&typeof row.noteId==='string').map(row=>row.noteId as string):[]))}));
+ return history.filter((item,index)=>{const rows=Array.isArray(item.result)?item.result:isPlainRecord(item.result)&&Array.isArray(item.result.hits)?item.result.hits:[];if(!item.error&&(item.tool==='memory.read'||item.tool==='memory.search')&&rows.some(row=>isPlainRecord(row)&&resolvedFailures.some(failure=>index<failure.index&&(matchesRead(row,failure.query)||typeof row.noteId==='string'&&failure.ids.has(row.noteId))&&row.revision===failure.revision)))return false;if(item.error||!isPlainRecord(item.result)||typeof item.result.snapshot!=='string')return true;if(item.tool==='memory.search')return !stale.has(JSON.stringify([item.arguments.query,item.result.snapshot]));if(item.tool==='memory.sources')return !staleSources.has(JSON.stringify([item.arguments.id,item.arguments.revision,item.result.snapshot]));return true;});
 }
 function plannerHistory(history:readonly AgentToolAttempt[]):AgentToolAttempt[]{
  const usable=new Set(usableHistory(history));
@@ -133,18 +127,18 @@ export async function runReadOnlyAgentLoop<Final>(input:{
    return {final,calls:usableHistory(history).filter(item=>!item.error),attempts:history,budgetExhausted:true,budgetCause:error instanceof AgentSourceCapacityError?'source-capacity':'context'};
   }
   input.check();
-  if(!validRecord(plan)||typeof plan.kind!=='string')throw new AgentProtocolError('Invalid agent plan');
+  if(!isPlainRecord(plan)||typeof plan.kind!=='string')throw new AgentProtocolError('Invalid agent plan');
   if(plan.kind==='final'){
-   if(!exactKeys(plan,['kind','value']))throw new AgentProtocolError('Invalid agent final plan');
+   if(!hasExactKeys(plan,['kind','value']))throw new AgentProtocolError('Invalid agent final plan');
    return {final:plan.value as Final,calls:usableHistory(history).filter(item=>!item.error),attempts:history,...(budgetExhausted?{budgetExhausted:true,budgetCause}: {})};
   }
   let calls:AgentToolCall[];
   const contentIsValid=(value:unknown)=>value===undefined||typeof value==='string'&&value.length<=32768;
   const toolKeys=(value:Record<string,unknown>)=>Object.keys(value).filter(key=>key!=='assistantContent').sort();
   if(plan.kind==='tool'&&toolKeys(plan).join(',')==='arguments,kind,tool'&&contentIsValid(plan.assistantContent))calls=[plan as unknown as AgentToolCall];
-  else if(plan.kind==='tools'&&toolKeys(plan).join(',')==='calls,kind'&&contentIsValid(plan.assistantContent)&&Array.isArray(plan.calls)&&plan.calls.length>=2&&plan.calls.every(call=>validRecord(call)&&exactKeys(call,['kind','tool','arguments'])&&call.kind==='tool'&&typeof call.tool==='string'&&allowed.has(call.tool)&&validRecord(call.arguments)))calls=plan.calls.map(call=>({...call,...(plan.assistantContent?{assistantContent:plan.assistantContent}:{})}));
+  else if(plan.kind==='tools'&&toolKeys(plan).join(',')==='calls,kind'&&contentIsValid(plan.assistantContent)&&Array.isArray(plan.calls)&&plan.calls.length>=2&&plan.calls.every(call=>isPlainRecord(call)&&hasExactKeys(call,['kind','tool','arguments'])&&call.kind==='tool'&&typeof call.tool==='string'&&allowed.has(call.tool)&&isPlainRecord(call.arguments)))calls=plan.calls.map(call=>({...call,...(plan.assistantContent?{assistantContent:plan.assistantContent}:{})}));
   else throw new AgentProtocolError('Tool is not registered or call is invalid');
-  if(calls.some(call=>call.kind!=='tool'||typeof call.tool!=='string'||!allowed.has(call.tool)||!validRecord(call.arguments)||!contentIsValid(call.assistantContent)))throw new AgentProtocolError('Tool is not registered or call is invalid');
+  if(calls.some(call=>call.kind!=='tool'||typeof call.tool!=='string'||!allowed.has(call.tool)||!isPlainRecord(call.arguments)||!contentIsValid(call.assistantContent)))throw new AgentProtocolError('Tool is not registered or call is invalid');
   const plannedCalls=calls;let overBudgetCalls:AgentToolCall[]=[];
   if(maxToolCalls!==null&&dispatchedCalls+calls.length>maxToolCalls){
    const remaining=maxToolCalls-dispatchedCalls;
