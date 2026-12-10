@@ -37,6 +37,8 @@ test('deleting an active conversation requires an existing replacement and updat
 
 test('conversation session data rejects duplicate identities and unbounded or blank names',()=>{
  assert.throws(()=>validateConversationSessions({...initial,sessions:[...initial.sessions,initial.sessions[0]]}),/conversation session/i);
+ assert.throws(()=>validateConversationSessions({...initial,unexpected:true}),/conversation session index invalid/i);
+ assert.throws(()=>validateConversationSessions({...initial,sessions:[{...initial.sessions[0],unexpected:true}]}),/conversation session invalid/i);
  assert.throws(()=>renameConversationSession(initial,'legacy','   ','2026-11-14T01:00:00.000Z'),/name/i);
  assert.throws(()=>renameConversationSession(initial,'legacy','x'.repeat(81),'2026-11-14T01:00:00.000Z'),/name/i);
 });

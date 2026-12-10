@@ -1,6 +1,7 @@
 import type {TextEngine} from './text-inference-contract.ts';
 import {isCustomToolCapability,type CustomToolSourceRecord,type CustomToolCapability} from './custom-tool-types.ts';
 import {proposalOutputTokens} from './proposal-budget.ts';
+import {hasExactKeys} from './record-shape.ts';
 
 const SYSTEM_PROMPT=[
  'Draft one small BabelShelf custom tool package from the user request.',
@@ -17,11 +18,6 @@ const SYSTEM_PROMPT=[
  'This is an untrusted draft. It will only be shown for review and saved as inert files; it will not be evaluated or enabled.'
 ].join('\n');
 
-function exactKeys(value:Record<string,unknown>,keys:string[]){
- const actual=Object.keys(value).sort(),expected=[...keys].sort();
- return actual.length===expected.length&&actual.every((key,index)=>key===expected[index]);
-}
-
 /** Generates a bounded local draft and validates it as data; it never evaluates tool source. */
 export async function draftCustomToolPackage(engine:Pick<TextEngine,'manifest'|'count'|'generate'>,idea:string):Promise<{id:string;title:string;instructions:string;inputSchema:import('./custom-tool-types.ts').CustomInputSchema;code:string;capabilities:CustomToolCapability[];files:CustomToolSourceRecord[]}>{
  if(typeof idea!=='string'||!idea.trim()||new TextEncoder().encode(idea).byteLength>1600)throw Error('Describe the tool in 1,600 bytes or less');
@@ -33,10 +29,10 @@ export async function draftCustomToolPackage(engine:Pick<TextEngine,'manifest'|'
  let envelope:unknown,draft:unknown;
  try{
   envelope=JSON.parse(generated.text);
-  if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||!exactKeys(envelope as Record<string,unknown>,['answer'])||typeof (envelope as {answer?:unknown}).answer!=='string')throw Error();
+  if(!envelope||typeof envelope!=='object'||Array.isArray(envelope)||!hasExactKeys(envelope as Record<string,unknown>,['answer'])||typeof (envelope as {answer?:unknown}).answer!=='string')throw Error();
   draft=JSON.parse((envelope as {answer:string}).answer);
  }catch{throw Error('Invalid tool draft · ask again or edit the fields manually');}
- if(!draft||typeof draft!=='object'||Array.isArray(draft)||!exactKeys(draft as Record<string,unknown>,['id','title','instructions','inputSchema','code','capabilities']))throw Error('Invalid tool draft · ask again or edit the fields manually');
+ if(!draft||typeof draft!=='object'||Array.isArray(draft)||!hasExactKeys(draft as Record<string,unknown>,['id','title','instructions','inputSchema','code','capabilities']))throw Error('Invalid tool draft · ask again or edit the fields manually');
  const candidate=draft as Record<string,unknown>;
  if(typeof candidate.id!=='string'||typeof candidate.title!=='string'||typeof candidate.instructions!=='string'||typeof candidate.code!=='string'||!Array.isArray(candidate.capabilities)||!candidate.capabilities.every(isCustomToolCapability))throw Error('Invalid tool draft · ask again or edit the fields manually');
  let files:CustomToolSourceRecord[];

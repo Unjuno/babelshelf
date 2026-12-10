@@ -14,6 +14,7 @@ test('task Markdown preserves exact prompt and validation rejects execution dire
  const body=formatTask(task);assert.equal(parseTask(body).prompt,task.prompt);
  assert.throws(()=>parseTask(body.replace('"enabled": true','"enabled": "yes"')),/Invalid/);
  assert.throws(()=>formatTask({...task,shell:'delete all'}),/Unknown/);
+ assert.throws(()=>formatTask({...task,'unexpected|field':true}),/Unknown or missing task fields/);
  assert.equal(taskDefinition(task),taskDefinition({...task,enabled:false}));
 });
 test('only registered, enabled tasks can be claimed; the same occurrence is idempotent',()=>{

@@ -7,12 +7,12 @@ import {validateScheduledCalculation} from './scheduled-calculation.ts';
 import {isSourceFreeConversationRequest} from './dialogue-planner.ts';
 import {isSchedulePromptEcho,schedulePromptBody} from './scheduled-prompt.ts';
 import type {RunAttemptReceipt,RunCompletion,RunData} from './task-run-contract.ts';
+import {hasExactKeys} from './record-shape.ts';
 
 const fields=['repeat','time','days','date','monthDay','interval','unit','timezone','enabled','notify','prompt'];
 const asDate=(value:string)=>{const date=new Date(value);if(!Number.isFinite(+date))throw Error('Invalid date');return date;};
-function exactKeys(value:any,keys:string[]){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join('|')!==[...keys].sort().join('|'))throw Error('Unknown or missing task fields');}
 export function validateTask(value:Task):Task{
- exactKeys(value,fields);
+ if(!value||typeof value!=='object'||Array.isArray(value)||!hasExactKeys(value as Record<string,unknown>,fields))throw Error('Unknown or missing task fields');
  if(typeof value.prompt!=='string'||!value.prompt.trim()||value.prompt.length>30000||typeof value.enabled!=='boolean'||typeof value.notify!=='boolean'||typeof value.timezone!=='string')throw Error('Invalid task');
  if(typeof value.repeat!=='string'||typeof value.time!=='string'||typeof value.date!=='string'||!Number.isInteger(value.monthDay)||value.monthDay<1||value.monthDay>31||!Number.isInteger(value.interval)||value.interval<1||value.interval>365||!['days','weeks'].includes(value.unit))throw Error('Invalid task fields');
  try{new Intl.DateTimeFormat('en',{timeZone:value.timezone});}catch{throw Error('Invalid timezone');}
