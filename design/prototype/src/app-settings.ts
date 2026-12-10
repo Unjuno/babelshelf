@@ -1,4 +1,5 @@
 import defaults from './app-settings.json' with { type: 'json' };
+import {hasExactKeys} from './record-shape.ts';
 
 type Settings = typeof defaults;
 const roots = ['Inbox','Notes','Schedule','Notifications','Attachments','Tools','Settings'];
@@ -10,7 +11,7 @@ const allowedDecision = defaults.models.decision.map(model=>model.value);
 function record(value:unknown):asserts value is Record<string,unknown> {
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid settings object');
 }
-function keys(value:unknown,expected:string[]){record(value);if(Object.keys(value).sort().join('|')!==[...expected].sort().join('|'))throw Error('Unknown or missing settings fields');}
+function keys(value:unknown,expected:string[]){record(value);if(!hasExactKeys(value,expected))throw Error('Unknown or missing settings fields');}
 function list(value:unknown,allowed:string[]){if(!Array.isArray(value)||value.length!==allowed.length||!allowed.every((x,i)=>value[i]===x))throw Error('Unsupported settings values');}
 function freeze<T>(value:T):T {if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;}
 

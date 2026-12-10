@@ -12,4 +12,5 @@ test('exact-key validation ignores order but rejects missing and extra fields',(
  assert.equal(hasExactKeys({second:2,first:1},['first','second']),true);
  assert.equal(hasExactKeys({first:1},['first','second']),false);
  assert.equal(hasExactKeys({first:1,second:2,extra:3},['first','second']),false);
+ assert.equal(hasExactKeys({'first|second':1},['first','second']),false);
 });
