@@ -64,7 +64,8 @@ export class ReaderOperationClient {
    if(!data || typeof data!=='object'){this.finish(operation,undefined,Error(`${this.label} runtime failed`));return;}
    if(data.id!==operation.id)return;
    if(data.progress){this.update(operation.type!=='status',data.progress);return;}
-   this.finish(operation,data.value,data.error?Error(data.error):undefined);
+   const hasError='error' in data && data.error!==undefined;
+   this.finish(operation,data.value,hasError?Error(typeof data.error==='string'&&data.error?data.error:`${this.label} runtime failed`):undefined);
   };
   worker.postMessage({...values,id:operation.id,type:operation.type});
  }
