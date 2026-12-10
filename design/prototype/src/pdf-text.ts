@@ -40,7 +40,7 @@ export function validatePdfText(v:PdfText,asset:OriginalAsset){
  if(!v?.original)throw Error('PDF extraction metadata invalid');
  readOriginal(asset,v.original);
  if(!isPdf(asset)||![1,2].includes(v?.schema)||v.processor!==PDF_PROCESSOR||!Number.isInteger(v.totalPages)||v.totalPages<1||v.totalPages>5000||!Array.isArray(v.pages)||!v.pages.length||v.pages.length>Math.min(PDF_MAX_PAGES,v.totalPages)||v.status!==(v.pages.length===v.totalPages?'complete':'partial')||typeof v.text!=='string'||/[\uD800-\uDFFF]/u.test(v.text)||v.text.includes('\0')||v.text.length>PDF_MAX_TEXT)throw Error('PDF extraction metadata invalid');
- if(v.schema===1&&v.pages.some(p=>p.ocr!==undefined)||v.schema===2&&!v.pages.some(p=>p.ocr!==undefined))throw Error('PDF OCR schema invalid');
+ if(v.schema===1&&v.pages.some(p=>p?.ocr!==undefined)||v.schema===2&&!v.pages.some(p=>p?.ocr!==undefined))throw Error('PDF OCR schema invalid');
  for(const p of v.pages)if(p?.ocr!==undefined)validatePdfOcr(p.ocr);
  let cursor=0;for(const [i,p] of v.pages.entries()){if(i)cursor+=2;if(!p||typeof p!=='object'||p.page!==i+1||typeof p.text!=='string'||p.start!==cursor||p.end!==cursor+p.text.length||!Array.isArray(p.regions)||p.regions.length>PDF_MAX_REGIONS)throw Error('PDF page range invalid');cursor=p.end;for(const r of p.regions)if(!r||typeof r!=='object'||!Number.isInteger(r.start)||!Number.isInteger(r.end)||r.start<0||r.end<=r.start||r.end>p.text.length||!Array.isArray(r.rect)||r.rect.length!==4||r.rect.some(x=>!Number.isFinite(x)||x<0||x>1)||r.rect[2]<=0||r.rect[3]<=0||r.rect[0]+r.rect[2]>1.00001||r.rect[1]+r.rect[3]>1.00001)throw Error('PDF text region invalid');}
  if(v.pages.map(p=>p.text).join('\n\n')!==v.text)throw Error('PDF extraction text invalid');

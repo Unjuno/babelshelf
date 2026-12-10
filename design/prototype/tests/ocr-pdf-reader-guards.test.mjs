@@ -97,7 +97,7 @@ test('pdf-text guards malformed viewports, null pages/regions, visionText exclus
   {page: 2, text: 'Page two', regions: [], ocr: {processor: ocrManifest.processor, language: 'eng', modelFiles: ocrModelPins('eng'), width: 100, height: 100}}
  ]);
  assert.throws(() => validatePdfText({...valid, original: undefined}, asset), /PDF extraction metadata invalid/);
- assert.throws(() => validatePdfText({...valid, pages: [null]}, asset), /PDF page range invalid/);
+ assert.throws(() => validatePdfText({...valid, schema: 1, totalPages: 1, status: 'complete', pages: [null]}, asset), /PDF page range invalid/);
  assert.throws(
   () => validatePdfLinks([{id: 'n1', mediaSource: valid.original, pdfText: valid, visionText: {}, revisions: [{body: valid.text}]}], [{key: 'k', value: asset}]),
   /PDF original unavailable/
