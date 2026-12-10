@@ -78,10 +78,11 @@ async function run(message:Extract<Incoming,{type:'run'}>){
   factoryResult.value.dispose();inputResult.value.dispose();codeHandle.dispose();capabilityObject.dispose();capabilityObject=undefined;
   if(runnerResult.error){const detail=String(context.dump(runnerResult.error)?.message??'Custom tool runtime could not start');runnerResult.error.dispose();throw Error(detail);}
   context.setProp(context.global,'__babelshelfRun',runnerResult.value);runnerResult.value.dispose();
+  const source='(()=>{const r=globalThis.__babelshelfRun;delete globalThis.__babelshelfRun;return r();})()';
   executing=true;
   deadline.value=Date.now()+message.timeoutMs;
   workerScope.postMessage({type:'running'});
-  const evaluated=await context.evalCodeAsync('(()=>{const r=globalThis.__babelshelfRun;delete globalThis.__babelshelfRun;return r();})()','custom-tool.js');
+  const evaluated=await context.evalCodeAsync(source,'custom-tool.js');
   if(evaluated.error){const detail=String(context.dump(evaluated.error)?.message??'Custom tool failed');evaluated.error.dispose();throw Error(detail);}
   evalFinished=true;
   const output=evaluated.value;let json:unknown;try{json=context.dump(output);}finally{output.dispose();}

@@ -20,9 +20,9 @@ test('validateCustomToolInputSchema rejects minLength > 2000 even when maxLength
  }));
 });
 
-test('custom-tool-worker wraps interpolated tool.js code with surrounding newlines for trailing // comments',async()=>{
+test('custom-tool-worker wraps compiled tool.js code with surrounding newlines for trailing // comments',async()=>{
  const source=await readFile(new URL('../src/custom-tool-worker.ts',import.meta.url),'utf8');
- assert.match(source,/const tool=\(\\n\$\{message\.code\}\\n\);/);
+ assert.match(source,/Fn\('"use strict"; return \(\\\\n'\+code\+'\\\\n\);'\)/);
 });
 
 test('feedback-api returns 400 for bodyless POST and 415 for non-exact application/json media types',async()=>{
