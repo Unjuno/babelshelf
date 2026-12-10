@@ -1,5 +1,6 @@
 import {emptyDialogue,validateDialogue} from './conversation.ts';
 import type {Dialogue} from './dialogue-contract.ts';
+import {hasExactKeys} from './record-shape.ts';
 export type ConversationSession={id:string;name:string;createdAt:string;updatedAt:string};
 export type ConversationSessions={schema:1;activeId:string;sessions:ConversationSession[]};
 export const CONVERSATION_SESSIONS_KEY='ui-v1-conversation-sessions';
@@ -23,16 +24,15 @@ export function conversationDialogueEntries(settings:{key:string;value:any}[]):{
 }
 
 const isRecord=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.getPrototypeOf(value)===Object.prototype;
-const exact=(value:Record<string,unknown>,keys:string[])=>Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 function validTime(value:unknown){return typeof value==='string'&&value.length<=64&&Number.isFinite(Date.parse(value));}
 function validName(value:unknown):value is string{return typeof value==='string'&&value.trim().length>0&&value.trim().length<=80;}
 function validId(value:unknown):value is string{return typeof value==='string'&&value.length>0&&value.length<=128;}
 
 export function validateConversationSessions(value:unknown):ConversationSessions{
- if(!isRecord(value)||!exact(value,['schema','activeId','sessions'])||value.schema!==1||!validId(value.activeId)||!Array.isArray(value.sessions)||value.sessions.length<1||value.sessions.length>1000)throw Error('Conversation session index invalid');
+ if(!isRecord(value)||!hasExactKeys(value,['schema','activeId','sessions'])||value.schema!==1||!validId(value.activeId)||!Array.isArray(value.sessions)||value.sessions.length<1||value.sessions.length>1000)throw Error('Conversation session index invalid');
  const ids=new Set<string>();
  for(const item of value.sessions){
-  if(!isRecord(item)||!exact(item,['id','name','createdAt','updatedAt'])||!validId(item.id)||ids.has(item.id)||!validName(item.name)||!validTime(item.createdAt)||!validTime(item.updatedAt))throw Error('Conversation session invalid');
+  if(!isRecord(item)||!hasExactKeys(item,['id','name','createdAt','updatedAt'])||!validId(item.id)||ids.has(item.id)||!validName(item.name)||!validTime(item.createdAt)||!validTime(item.updatedAt))throw Error('Conversation session invalid');
   ids.add(item.id);
  }
  if(!ids.has(value.activeId))throw Error('Active conversation unavailable');

@@ -105,6 +105,11 @@ for(const consumer of ['decision-control.ts','decision-routing.ts','tools/builti
  const duplicateGuard=consumer==='agent-loop.ts'?/\bfunction\s+(?:validRecord|exactKeys)\s*\(/:consumer==='web-evidence.ts'?/\bfunction\s+record\s*\(/:/\bfunction\s+(?:plainRecord|record|exactKeys|isPlainRecord|hasExactKeys)\s*\(/;
  if(duplicateGuard.test(source))throw Error(`Untrusted record boundary must use record-shape.ts instead of local shape guards: ${consumer}`);
 }
+for(const consumer of ['conversation-sessions.ts','custom-tool-draft.ts','task-records.ts']){
+ const file=path.join(sourceRoot,consumer),source=sourceByFile.get(file);
+ if(!moduleSpecifiersByFile.get(file)?.includes('./record-shape.ts'))throw Error(`Exact-key record validation must import the shared shape guard: ${consumer}`);
+ if(/\b(?:function\s+(?:exact|exactKeys)\s*\(|(?:const|let|var)\s+(?:exact|exactKeys)\s*=)/.test(source))throw Error(`Exact-key record validation must use record-shape.ts instead of a local comparator: ${consumer}`);
+}
 const automaticReading=path.join(sourceRoot,'automatic-reading.ts'),automaticReadingAdapters=path.join(sourceRoot,'automatic-reading-adapters.ts'),submissionWorkflow=path.join(sourceRoot,'submission-workflow.ts');
 for(const [owner,allowed] of [[automaticReading,new Set([automaticReadingAdapters,submissionWorkflow])],[automaticReadingAdapters,new Set([submissionWorkflow])]]){
  const unexpected=files.filter(file=>graph.get(file)?.includes(owner)&&!allowed.has(file));
