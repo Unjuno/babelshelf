@@ -9,6 +9,26 @@ let active=false,nextRequest=0,context:QuickJSAsyncContext|undefined,capabilityW
 const pending=new Map<number,Pending>();
 const encoder=new TextEncoder();
 
+const HARNESS_FACTORY=`(()=>{
+ const create=Object.create,parse=JSON.parse,stringify=JSON.stringify,TE=TypeError,Fn=Function;
+ return (input,rawCaps,code)=>{
+  const caps=create(null);
+  if(rawCaps.memorySearch)caps.memorySearch=q=>parse(rawCaps.memorySearch(q));
+  if(rawCaps.memoryList)caps.memoryList=(path='',offset=0,limit=25)=>parse(rawCaps.memoryList(stringify({path,offset,limit})));
+  if(rawCaps.memoryRead)caps.memoryRead=q=>parse(rawCaps.memoryRead(q));
+  if(rawCaps.mathCalculate){caps.calculate=q=>parse(rawCaps.mathCalculate(q));caps.calculateDecimal=q=>parse(rawCaps.mathCalculateDecimal(q));}
+  if(rawCaps.timeNow)caps.timeNow=()=>parse(rawCaps.timeNow('now'));
+  return ()=>{
+   const compile=Fn('"use strict"; return (\\n'+code+'\\n);');
+   const tool=compile();
+   if(typeof tool!=='function')throw new TE('Tool entry must be a function');
+   const value=tool({input,capabilities:caps});
+   if(value&&typeof value.then==='function')throw new TE('Tool entry must be synchronous');
+   return stringify(value);
+  };
+ };
+})()`;
+
 function checkedJson(value:unknown,limit:number,label:string):string{
  let serialized:string;try{serialized=JSON.stringify(value);}catch{throw Error(`${label} is not JSON data`);}
  if(typeof serialized!=='string'||encoder.encode(serialized).byteLength>limit)throw Error(`${label} exceeds its size limit`);
@@ -51,9 +71,14 @@ async function run(message:Extract<Incoming,{type:'run'}>){
   const now=hostCapability('time.now',message.capabilities.includes('time.now'));if(now){context.setProp(capabilityObject,'timeNow',now);now.dispose();}
   const inputResult=context.evalCode(`JSON.parse(${JSON.stringify(serializedInput)})`);
   if(inputResult.error){const detail=String(context.dump(inputResult.error)?.message??'Invalid custom tool input');inputResult.error.dispose();throw Error(detail);}
-  context.setProp(context.global,'__babelshelfInput',inputResult.value);inputResult.value.dispose();
-  context.setProp(context.global,'__babelshelfCapabilities',capabilityObject);capabilityObject.dispose();capabilityObject=undefined;
-  const source=`(()=>{ const tool=(\n${message.code}\n); if(typeof tool!=="function") throw new TypeError("Tool entry must be a function"); const caps=Object.create(null); ${message.capabilities.includes('memory.search')?'caps.memorySearch=q=>JSON.parse(__babelshelfCapabilities.memorySearch(q));':''} ${message.capabilities.includes('memory.list')?'caps.memoryList=(path="",offset=0,limit=25)=>JSON.parse(__babelshelfCapabilities.memoryList(JSON.stringify({path,offset,limit})));':''} ${message.capabilities.includes('memory.read')?'caps.memoryRead=q=>JSON.parse(__babelshelfCapabilities.memoryRead(q));':''} ${message.capabilities.includes('math.calculate')?'caps.calculate=q=>JSON.parse(__babelshelfCapabilities.mathCalculate(q)); caps.calculateDecimal=q=>JSON.parse(__babelshelfCapabilities.mathCalculateDecimal(q));':''} ${message.capabilities.includes('time.now')?'caps.timeNow=()=>JSON.parse(__babelshelfCapabilities.timeNow("now"));':''} const value=tool({input:__babelshelfInput,capabilities:caps}); if(value&&typeof value.then==="function") throw new TypeError("Tool entry must be synchronous"); return JSON.stringify(value); })()`;
+  const factoryResult=context.evalCode(HARNESS_FACTORY,'custom-tool-harness.js');
+  if(factoryResult.error){inputResult.value.dispose();const detail=String(context.dump(factoryResult.error)?.message??'Custom tool runtime could not start');factoryResult.error.dispose();throw Error(detail);}
+  const codeHandle=context.newString(message.code);
+  const runnerResult=context.callFunction(factoryResult.value,context.undefined,inputResult.value,capabilityObject,codeHandle);
+  factoryResult.value.dispose();inputResult.value.dispose();codeHandle.dispose();capabilityObject.dispose();capabilityObject=undefined;
+  if(runnerResult.error){const detail=String(context.dump(runnerResult.error)?.message??'Custom tool runtime could not start');runnerResult.error.dispose();throw Error(detail);}
+  context.setProp(context.global,'__babelshelfRun',runnerResult.value);runnerResult.value.dispose();
+  const source='(()=>{const r=globalThis.__babelshelfRun;delete globalThis.__babelshelfRun;return r();})()';
   executing=true;
   deadline.value=Date.now()+message.timeoutMs;
   workerScope.postMessage({type:'running'});
@@ -69,7 +94,7 @@ async function run(message:Extract<Incoming,{type:'run'}>){
   // exists. Leaving them on the global object until runtime disposal can make
   // QuickJS free a HostRef after the registry has already been removed.
   if(capabilityObject){try{capabilityObject.dispose();}catch{}capabilityObject=undefined;}
-  if(context){try{const cleanup=context.evalCode('delete globalThis.__babelshelfCapabilities; delete globalThis.__babelshelfInput');if(cleanup.error)cleanup.error.dispose();else cleanup.value.dispose();}catch{/* The disposable worker remains the final isolation boundary. */}}
+  if(context){try{const cleanup=context.evalCode('delete globalThis.__babelshelfRun');if(cleanup.error)cleanup.error.dispose();else cleanup.value.dispose();}catch{/* The disposable worker remains the final isolation boundary. */}}
   try{context?.dispose();}catch{}
   context=undefined;
   try{runtime?.dispose();}catch{}

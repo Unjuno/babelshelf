@@ -21,6 +21,7 @@ env.customCache={match:async(path:any)=>{const value=String(path);if(value.inclu
 configureLocalTransformerRuntime(env,wasmURL,mjsURL);
 let transcriber:any=null,transcriberModel='',busy=false;
 self.onmessage=async({data})=>{
+ if(!data||typeof data!=='object')return;
  if(busy){self.postMessage({id:data.id,error:'Speech model busy'});return;}busy=true;
  const progress=(text:string)=>self.postMessage({id:data.id,progress:text});
  try{let value:any;const custom=data.custom?data.custom as CustomSpeechModel:undefined,model=custom?speechModelDescriptor(custom).id:String(data.model||'whisper-tiny');activeCustomModels=custom?[custom]:[];
@@ -33,5 +34,8 @@ self.onmessage=async({data})=>{
    progress('Transcribing');value=await transcriber(data.samples,{return_timestamps:true,chunk_length_s:30,stride_length_s:5,task:'transcribe',language:data.language,max_new_tokens:256});
   }else throw Error('Speech action unavailable');
   self.postMessage({id:data.id,value});
- }catch(e){self.postMessage({id:data.id,error:(e as Error).message});}finally{busy=false;}
+ }catch(e){
+  const message=e instanceof Error&&e.message?e.message:typeof e==='string'&&e?e:'Speech transcription failed';
+  self.postMessage({id:data.id,error:message});
+ }finally{busy=false;}
 };
