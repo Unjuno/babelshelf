@@ -1,5 +1,14 @@
 import {readOriginal,type OriginalAsset} from './original-assets.ts';
 import {makeTranscript} from './speech-transcript.ts';
+function raceAbort<T>(work:Promise<T>,signal:AbortSignal):Promise<T>{
+ if(signal.aborted){work.catch(()=>{});return Promise.reject(Error('Stopped'));}
+ let onAbort=()=>{};
+ return new Promise<T>((resolve,reject)=>{
+  onAbort=()=>{work.catch(()=>{});reject(Error('Stopped'));};
+  signal.addEventListener('abort',onAbort,{once:true});
+  work.then(resolve,reject);
+ }).finally(()=>signal.removeEventListener('abort',onAbort));
+}
 // Reject a known oversized audio duration before allocating full decoded PCM.
 // Streaming/unknown metadata is only a hint; the decoded duration stays authoritative.
 async function checkAudioDuration(bytes:ArrayBuffer,mime:string,signal:AbortSignal){
@@ -29,9 +38,9 @@ export async function transcribeOriginal(asset:OriginalAsset,language:string,sig
   const result=await transcribe(decoded.samples,language);check();
   return makeTranscript(asset,decoded.durationMs,result,language,decoded.timing,model);
  }
- if(asset.kind==='audio')await checkAudioDuration(bytes,asset.mime,signal);check();
- const audio=new AudioContext();let decoded:AudioBuffer;try{decoded=await audio.decodeAudioData(bytes);}finally{await audio.close();}check();
- if(decoded.duration<=0||decoded.duration>120)throw Error('Audio too long · maximum 2 minutes');
- const offline=new OfflineAudioContext(1,Math.ceil(decoded.duration*16000),16000),node=offline.createBufferSource();node.buffer=decoded;node.connect(offline.destination);node.start();const mono=await offline.startRendering();check();
+ if(asset.kind==='audio'||asset.kind==='video')await checkAudioDuration(bytes,asset.mime,signal);check();
+ const audio=new AudioContext();let decoded:AudioBuffer;try{decoded=await raceAbort(audio.decodeAudioData(bytes),signal);}finally{await audio.close().catch(()=>{});}check();
+ if(!Number.isFinite(decoded.duration)||decoded.duration<=0||decoded.duration>120)throw Error('Audio too long · maximum 2 minutes');
+ const offline=new OfflineAudioContext(1,Math.max(1,Math.ceil(decoded.duration*16000)),16000),node=offline.createBufferSource();node.buffer=decoded;node.connect(offline.destination);node.start();const mono=await raceAbort(offline.startRendering(),signal);check();
  const result=await transcribe(mono.getChannelData(0),language);check();return makeTranscript(asset,Math.ceil(decoded.duration*1000),result,language,undefined,model);
 }

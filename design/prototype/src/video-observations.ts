@@ -23,12 +23,14 @@ export function makeVideoVisionText(asset:OriginalAsset,prompt:string,plan:Video
  validateVideoVisionText(value,asset);return value;
 }
 export function validateVideoVisionText(value:VideoVisionText,asset:OriginalAsset){
- readOriginal(asset,value?.original);
+ if(!value?.original)throw Error('Video observation metadata invalid');
+ readOriginal(asset,value.original);
  if(asset.kind!=='video'||value.schema!==2||value.scope!=='sampled-video'||!validVisionModelIdentity(value)||typeof value.prompt!=='string'||!value.prompt.trim()||value.prompt.length>2000||typeof value.text!=='string'||value.text.length>50000||value.text.includes('\0'))throw Error('Video observation metadata invalid');
  const p=value.plan,reconstructed=videoFramePlan({trackId:p?.trackId,start:p?.startUs/1e6,end:p?.endUs/1e6,width:p?.width,height:p?.height});
  if(JSON.stringify(p)!==JSON.stringify(reconstructed)||value.width!==p.width||value.height!==p.height||!Array.isArray(value.frames)||value.frames.length!==p.timestampsUs.length)throw Error('Video observation plan invalid');
  for(let i=0;i<value.frames.length;i++){
-  const f=value.frames[i];validateSampledFrame(p,f.requestedUs,{timestamp:f.timestampUs/1e6,duration:f.durationUs/1e6,width:f.width,height:f.height});
+  const f=value.frames[i];if(!f||typeof f!=='object')throw Error('Video frame observation invalid');
+  validateSampledFrame(p,f.requestedUs,{timestamp:f.timestampUs/1e6,duration:f.durationUs/1e6,width:f.width,height:f.height});
   if(f.requestedUs!==p.timestampsUs[i]||typeof f.text!=='string'||!f.text.trim()||f.text.length>16000||f.text.includes('\0')||typeof f.imageSha256!=='string'||!/^[a-f0-9]{64}$/.test(f.imageSha256))throw Error('Video frame observation invalid');
  }
  if(value.audio?.status==='processed')validateTranscript(value.audio.value,asset);

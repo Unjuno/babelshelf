@@ -1,9 +1,17 @@
 import {Input,BlobSource,MP4,WEBM,CanvasSink} from 'mediabunny';
 import {videoFramePlan,validateSampledFrame,type VideoFramePlan} from './video-frame-plan.ts';
 export type SampledVideoFrame=ReturnType<typeof validateSampledFrame>&{image:Blob};
-async function encodeFrame(canvas:HTMLCanvasElement|OffscreenCanvas):Promise<Blob>{
- if('convertToBlob' in canvas)return canvas.convertToBlob({type:'image/jpeg',quality:.85});
- return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Video frame encoding failed')),'image/jpeg',.85));
+async function encodeFrame(canvas:HTMLCanvasElement|OffscreenCanvas,signal:AbortSignal):Promise<Blob>{
+ if(signal.aborted)throw Error('Stopped');
+ const work='convertToBlob' in canvas
+  ?canvas.convertToBlob({type:'image/jpeg',quality:.85})
+  :new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('Video frame encoding failed')),'image/jpeg',.85));
+ let onAbort=()=>{};
+ return new Promise<Blob>((resolve,reject)=>{
+  onAbort=()=>{work.catch(()=>{});reject(Error('Stopped'));};
+  signal.addEventListener('abort',onAbort,{once:true});
+  work.then(resolve,reject);
+ }).finally(()=>signal.removeEventListener('abort',onAbort));
 }
 // Local Blob only. The consumer finishes each frame before the next decode;
 // no decoded-video queue, URL source, implicit download or model is owned here.
@@ -22,7 +30,7 @@ export async function readVideoFrames(blob:Blob,signal:AbortSignal,consume:(fram
    check();progress('Reading video frame · '+(index+1)+' / '+plan.timestampsUs.length);
    const requestedUs=plan.timestampsUs[index],sample=await sink.getCanvas(requestedUs/1e6);check();
    if(!sample)throw Error('Requested video frame unavailable');
-   const metadata=validateSampledFrame(plan,requestedUs,{timestamp:sample.timestamp,duration:sample.duration,width:sample.canvas.width,height:sample.canvas.height}),image=await encodeFrame(sample.canvas);check();
+   const metadata=validateSampledFrame(plan,requestedUs,{timestamp:sample.timestamp,duration:sample.duration,width:sample.canvas.width,height:sample.canvas.height}),image=await encodeFrame(sample.canvas,signal);check();
    if(image.type!=='image/jpeg'||image.size<1||image.size>2*1024*1024)throw Error('Video frame encoding unsupported');
    await consume({...metadata,image},plan,index);check();
   }
