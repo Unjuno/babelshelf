@@ -14,8 +14,8 @@ const hash=value=>createHash('sha256').update(value).digest('hex');
 function generation(number,feedbackEndpoint,remote=[]){
  const build=String(number).repeat(16);
  const html=`<!doctype html><title>Update fixture ${number}</title><p id="version">${build}</p><script type="module">
- import {refreshAppVersion,activeAppBuild} from './refresh.js';
- window.update=async()=>refreshAppVersion(await navigator.serviceWorker.getRegistration(),navigator.serviceWorker,5000);
+ import {createAppUpdate,activeAppBuild} from './refresh.js';
+ window.update=async()=>{const check=createAppUpdate(navigator.serviceWorker,5000);return check.update(await check.getRegistration());};
  window.activeBuild=()=>activeAppBuild(navigator.serviceWorker);
  window.events=[];
  // A first install now checks the same explicit Online preference as an

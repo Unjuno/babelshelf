@@ -27,7 +27,14 @@ test('production shell contains every asset with exact size/hash and install met
  const feedbackDeclaration=sw.match(/\bconst FEEDBACK=("(?:[^"\\]|\\.)*");/);
  assert.ok(feedbackDeclaration,'Worker feedback endpoint declaration missing');
  const connectionPolicy=await fs.readFile('dist/connection-policy.js','utf8'),recoverySource=await fs.readFile('scripts/product-recovery.mjs','utf8');
- assert.equal(manifest.build,createHash('sha256').update(JSON.stringify(manifest.files)).update(workerSource).update(recoverySource).update(connectionPolicy).update(JSON.stringify(remote)).update(JSON.parse(feedbackDeclaration[1])).digest('hex').slice(0,16));
+ const recovery=sw.match(/\bconst RECOVERY_DOCUMENT=("(?:[^"\\]|\\.)*"),RECOVERY_CSP=("(?:[^"\\]|\\.)*");/);
+ assert.ok(recovery,'Embedded recovery page and policy missing');
+ const document=JSON.parse(recovery[1]),policy=JSON.parse(recovery[2]);
+ const script=document.match(/<script>([\s\S]*?)<\/script>/);
+ assert.ok(script,'Missing recovery client');
+ const digest=createHash('sha256').update(script[1]).digest('base64');
+ assert.ok(policy.includes("'sha256-"+digest+"'"),'Recovery policy must match the emitted script');
+ assert.equal(manifest.build,createHash('sha256').update(JSON.stringify(manifest.files)).update(workerSource).update(recoverySource).update(document).update(policy).update(connectionPolicy).update(JSON.stringify(remote)).update(JSON.parse(feedbackDeclaration[1])).digest('hex').slice(0,16));
  assert.ok(manifest.files.length>=5);for(const entry of manifest.files){const bytes=await fs.readFile(root+entry.path.slice(2));assert.equal(bytes.length,entry.bytes);assert.equal(createHash('sha256').update(bytes).digest('hex'),entry.sha256);}
  const shell=manifest.files.find(file=>file.path==='./index.html');assert.equal(shell.downloadPath,'./offline-shell-'+shell.sha256+'.bin');assert.deepEqual(await fs.readFile(root+shell.downloadPath.slice(2)),await fs.readFile(root+'index.html'));
  const html=await fs.readFile(root+'index.html','utf8');assert.match(html,/viewport-fit=cover/);assert.match(html,/manifest.webmanifest/);assert.match(html,/<title>BabelShelf<\/title>/);

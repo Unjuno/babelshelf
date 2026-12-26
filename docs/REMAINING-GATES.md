@@ -1,4 +1,12 @@
-## Current PWA completion status · 2026-12-09 JST
+## Current PWA completion status · 2026-12-26 JST
+
+The integration baseline is `ba109ab3` from [#455](https://github.com/Unjuno/babelshelf/pull/455). Its [main workflow](https://github.com/Unjuno/babelshelf/actions/runs/51876618940) passed all 20 steps. The public [build manifest](https://babelshelf.com/build.json) still reported `37c8e49d6dff0939` and 173 entries during the 2026-12-26 no-cache check. GitHub integration and public deployment are tracked separately.
+
+The A432–A433 local candidate `68a7ed4313d6c8ca` retained the default Q4 model across an explicit worker update and cold offline restart. Two real WebGPU replies each repeated the correct city name. The pinned D1 Q4 graph completed a separate Chromium WASM classification. See A433 in [test results](TEST-RESULTS.txt) for measurement scope and [next work](../NEXT-REQUIREMENTS.md) for open tasks.
+
+General release remains **DO-NOT-SHIP**. Open checks include fresh public asset and offline installation, model availability under constrained quota and after public Repair, backup recovery in the affected profile, Decision with tools, source validation, long generation and physical iPhone and Android operation.
+
+## Prior PWA completion status · 2026-12-09 JST
 
 This 2026-12-09 review records product/source baseline `e2ea4d0454934014fda786208322e2807ac6f222` on GitHub `main`. PR #407 refreshed architecture/release branch accounting; PR #408 refreshed the post-merge branch inventory and this release ledger. Both were documentation-only. PR #408 merged as `c95b5523420022be0bddb934455b58367210a107`, and its post-merge main workflow [48130955516](https://github.com/Unjuno/babelshelf/actions/runs/48130955516) passed all 17 stages. Product candidate source commit `671b7d2e` remains on `main` through PR #360, merged as `e5650c9dc933ace74dfe0c8c84f9011ed831d27b`; the exact product candidate passed `npm run test:quality` on build `0a378e2103e90f40` (173 assets), including Node, architecture, Chromium/WebKit UI, backup/restore, update/recovery, storage-startup, offline-process and standalone installed-PWA checks. A no-cache public-origin check on 2026-12-09 JST returned build `37c8e49d6dff0939` with 173 manifest files; HTML, entry `index-D1XYdbwJ.js` (265,921 bytes; SHA-256 `0b977c4bd77c95b9b26900ece22f61f29ed4ee4b4529e528b8f6a91933e1477a`) and `/sw.js` returned HTTP 200, and the entry hash matched `build.json`. No product deployment occurred as part of either documentation-only PR. These are PC browser checks, not physical-device acceptance. General release remains **DO-NOT-SHIP** for the unresolved gates below.
 

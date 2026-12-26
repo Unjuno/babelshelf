@@ -1,8 +1,9 @@
 // Asset-independent recovery: this document must work when every app cache is
 // gone. Its explicit actions acquire only the pinned, same-origin app shell.
 import {createHash} from 'node:crypto';
+import {createWorkerDeadline} from '../design/prototype/src/offline-shell.ts';
 
-function recoveryClient(){
+function recoveryClient(createDeadline){
  const status=document.getElementById('status'),buttons=[...document.querySelectorAll('button')];
  let busy=false;
  const timeout=120000;
@@ -28,19 +29,18 @@ function recoveryClient(){
  }
  async function update(){
   status.textContent='Checking for an app update…';
-  const container=navigator.serviceWorker,registration=await container.getRegistration();
+  const container=navigator.serviceWorker;
+  const deadline=createDeadline(timeout,'Update timed out. Check your connection and retry.');
+  const registration=await deadline.call(()=>container.getRegistration());
   if(!registration)throw Error('App worker unavailable. Reload this page and retry.');
-  await new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>reject(Error('Update timed out. Check your connection and retry.')),timeout);
-   registration.update().then(resolve,reject).finally(()=>clearTimeout(timer));
-  });
+  await deadline.call(()=>registration.update());
   if(registration.installing){
    status.textContent='Preparing app update…';
    await new Promise((resolve,reject)=>{
     const worker=registration.installing;
     const finish=error=>{clearTimeout(timer);worker.removeEventListener('statechange',check);error?reject(error):resolve();};
     const check=()=>{if(worker.state==='installed'||worker.state==='activated')finish();else if(worker.state==='redundant')finish(Error('Update failed. Check your connection and retry.'));};
-    const timer=setTimeout(()=>finish(Error('Update timed out. Check your connection and retry.')),timeout);
+    const timer=setTimeout(()=>finish(Error('Update timed out. Check your connection and retry.')),deadline.remaining());
     worker.addEventListener('statechange',check);check();
    });
   }
@@ -49,10 +49,12 @@ function recoveryClient(){
    await new Promise((resolve,reject)=>{
     const finish=error=>{clearTimeout(timer);container.removeEventListener('controllerchange',check);error?reject(error):resolve();};
     const check=()=>{if(container.controller===waiting)finish();};
-    const timer=setTimeout(()=>finish(Error('Update activation timed out. Reload this page and retry.')),30000);
-    container.addEventListener('controllerchange',check);waiting.postMessage({type:'activate-update'});check();
+    const timer=setTimeout(()=>finish(Error('Update activation timed out. Reload this page and retry.')),Math.min(30000,deadline.remaining()));
+    container.addEventListener('controllerchange',check);
+    try{waiting.postMessage({type:'activate-update'});check();}catch(error){finish(error);}
    });
   }
+  deadline.remaining();
   // An unchanged server build can still have lost its cache. Repair it using
   // the same explicit app-only permission instead of reloading into a loop.
   await repair();
@@ -70,7 +72,7 @@ function recoveryClient(){
 }
 
 // HTML parsing normalizes CRLF before CSP hashing, including on Windows builds.
-const script=('('+recoveryClient.toString()+')();').replace(/\r\n/g,'\n');
+const script=('('+recoveryClient.toString()+')('+createWorkerDeadline.toString()+');').replace(/\r\n/g,'\n');
 export const recoveryCSP="default-src 'none'; script-src 'sha256-"+createHash('sha256').update(script).digest('base64')+"'; style-src 'unsafe-inline'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 export const recoveryDocument=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f4ed"><title>Repair app · BabelShelf</title><style>
 *{box-sizing:border-box}html{background:#f7f4ed;color:#242a26;font:17px/1.55 system-ui,sans-serif}body{margin:0}main{max-width:670px;margin:0 auto;padding:max(36px,env(safe-area-inset-top)) 24px max(36px,env(safe-area-inset-bottom));overflow-wrap:anywhere}h1{font-size:28px;font-weight:600;line-height:1.2;margin:30px 0 18px}p{margin:16px 0}small{font-size:14px}nav{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 20px}button{font:inherit;font-weight:600;min-height:48px;padding:12px 18px;border:1px solid #73796b;border-radius:8px;color:#242a26;background:#fffdf8;cursor:pointer}button:first-child{background:#2d493c;border-color:#2d493c;color:#fff}button:focus-visible{outline:3px solid #ae742b;outline-offset:3px}button:disabled{opacity:.65;cursor:wait}#status{min-height:3em}noscript{display:block;margin:20px 0}

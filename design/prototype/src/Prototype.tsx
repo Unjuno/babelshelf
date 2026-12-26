@@ -27,7 +27,7 @@ import {harnessGuidanceBytes,validateHarnessGuidance} from './harness-guidance';
 import {useGuidanceDraft} from './useGuidanceDraft';
 import type {ModelRole} from './model-role-contract.ts';
 import {readDialogueRecovery} from './dialogue-recovery';
-import {offlineShellStatus,subscribeOfflineShell,initializeOfflineShell,prepareOfflineAppShell,refreshAppVersion,activeAppBuild,enforceOfflineNetwork,checkOfflineAppShell,repairOfflineAppShell,createOfflineShellHealthProbe} from './offline-shell';
+import {offlineShellStatus,subscribeOfflineShell,initializeOfflineShell,prepareOfflineAppShell,createAppUpdate,activeAppBuild,enforceOfflineNetwork,checkOfflineAppShell,repairOfflineAppShell,createOfflineShellHealthProbe} from './offline-shell';
 import {CorrectionConflictError,canUndoCorrection,loadCorrectionHistory,runReviewedCorrection,type CorrectionProposal,type CorrectionReceipt} from './note-corrections';
 import {SemanticSearchSettings} from './SemanticSearchSettings';
 import {LocalFileActions} from './LocalFileActions';
@@ -537,17 +537,18 @@ export default function Prototype() {
   setAppRefreshing(true);
   try{
    setSheet(null);
-   const registration=await navigator.serviceWorker.getRegistration();
+   const update=createAppUpdate(navigator.serviceWorker);
+   const registration=await update.getRegistration();
    if(!registration){
     if(appRefreshState.current.blocked||!appRefreshState.current.online)return toast('Update paused · finish current work and select Online');
-    await initializeOfflineShell(navigator.serviceWorker,true);
+    await update.prepare();
     const status=offlineShellStatus();
     return toast(status==='Preparation failed'||status==='Unavailable'?'App preparation failed · try again':status==='Installed'?'App prepared · update again to reopen':'Preparing app · check Connection');
    }
    await settleKnowledgeWrites({metadata:true});
    if(appRefreshState.current.blocked||!appRefreshState.current.online)return toast('Update paused · finish current work and select Online');
    if(pageNeedsReload.current){try{sessionStorage.setItem('babelshelf.update-notice.v1','App updated');}catch{}window.location.reload();return;}
-   const outcome=await refreshAppVersion(registration,navigator.serviceWorker);
+   const outcome=await update.update(registration);
    // Read current render state: the user may type, start work or select Offline
    // while the browser verifies assets. Never reload using the click's snapshot.
    if(appRefreshState.current.blocked||!appRefreshState.current.online||composerSnapshot.current.text!==draftAtStart)return toast('Update checked · save current work, then update again');

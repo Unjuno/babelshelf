@@ -50,15 +50,40 @@ export function observeOfflineRegistration(registration:ServiceWorkerRegistratio
  };
  registration.addEventListener('updatefound',refresh);refresh();return()=>{stopped=true;registration.removeEventListener('updatefound',refresh);for(const worker of observed)worker.removeEventListener?.('statechange',refresh);};
 }
-export async function initializeOfflineShell(container:ServiceWorkerContainer|undefined,allowRegister=false){
+// Also embedded in the asset-independent recovery page. Keep this function self-contained.
+export function createWorkerDeadline(timeoutMs:number,message:string){
+ const expires=Date.now()+Math.max(0,timeoutMs);
+ function remaining(){
+  const ms=expires-Date.now();
+  if(ms<=0)throw Error(message);
+  return ms;
+ }
+ async function call<T>(start:()=>Promise<T>):Promise<T>{
+  const ms=remaining();
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+   const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error(message)),ms);});
+   const value=await Promise.race([start(),timeout]);
+   // After suspension the browser may deliver the reply before its overdue timer.
+   remaining();
+   return value;
+  }finally{clearTimeout(timer);}
+ }
+ return {call,remaining};
+}
+
+const preparationDeadline=(ms=120000)=>createWorkerDeadline(ms,'App preparation timed out · retry');
+const updateDeadline=(ms=120000)=>createWorkerDeadline(ms,'Update timed out · try again');
+
+export async function initializeOfflineShell(container:ServiceWorkerContainer|undefined,allowRegister=false,deadline=preparationDeadline()){
  const current=++initialization;stopObserving?.();stopObserving=null;
  if(!container){report('Unavailable');return;}report('Checking');
- try{const existing=await container.getRegistration();if(current!==initialization)return;
+ try{const existing=await deadline.call(()=>container.getRegistration());if(current!==initialization)return;
   // A failed first install leaves a registration but no usable worker. A later
   // explicit Prepare action must ask the browser to retry that exact app shell;
   // merely observing the same redundant registration would fail immediately.
   const failedFirstInstall=!!existing&&!existing.active&&!existing.installing&&!existing.waiting;
-  const registration=allowRegister&&(!existing||failedFirstInstall)?await container.register('./sw.js'):existing;
+  const registration=allowRegister&&(!existing||failedFirstInstall)?await deadline.call(()=>container.register('./sw.js')):existing;
   if(current!==initialization)return;if(!registration){report('Not prepared');return;}stopObserving=observeOfflineRegistration(registration,report);
  }catch{if(current===initialization)report('Preparation failed');}
 }
@@ -66,13 +91,17 @@ export async function initializeOfflineShell(container:ServiceWorkerContainer|un
 export async function prepareOfflineAppShell(container:ServiceWorkerContainer|undefined,online:boolean,timeoutMs=120000):Promise<void>{
  if(!container)throw Error('Offline app unavailable');
  if(!online)throw Error('Connect to prepare offline app');
- const deadline=Date.now()+Math.max(0,timeoutMs),remaining=()=>Math.max(0,deadline-Date.now());
- await initializeOfflineShell(container,true);
- await waitForOfflineShellInstallation(remaining());
+ const deadline=preparationDeadline(timeoutMs);
+ await initializeOfflineShell(container,true,deadline);
+ await waitForOfflineShellInstallation(deadline.remaining());
+ deadline.remaining();
  if(!container.controller)await new Promise<void>((resolve,reject)=>{
-  let done=false;const timer=setTimeout(()=>finish(Error('Offline app is not controlling this page · reopen app')),remaining());
+  let done=false;const timer=setTimeout(()=>finish(Error('Offline app is not controlling this page · reopen app')),deadline.remaining());
   const finish=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);container.removeEventListener('controllerchange',changed);error?reject(error):resolve();};
-  const changed=()=>{if(container.controller)finish();};
+  const changed=()=>{
+   if(!container.controller)return;
+   try{deadline.remaining();finish();}catch{finish(Error('Offline app is not controlling this page · reopen app'));}
+  };
   container.addEventListener('controllerchange',changed);changed();
  });
 }
@@ -85,10 +114,14 @@ function waitForOfflineShellInstallation(timeoutMs:number):Promise<void>{
  });
 }
 const updateTimeout=()=>Error('Update timed out · try again');
-async function boundedUpdateCheck(check:Promise<unknown>,timeoutMs:number){
- let timer:ReturnType<typeof setTimeout>|undefined;
- try{await Promise.race([check,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(updateTimeout()),Math.max(0,timeoutMs));})]);}
- finally{clearTimeout(timer);}
+/** Start one user update. Lookup, installation checks and activation share the same clock. */
+export function createAppUpdate(container:ServiceWorkerContainer,timeoutMs=120000){
+ const deadline=updateDeadline(timeoutMs);
+ return {
+  getRegistration:()=>deadline.call(()=>container.getRegistration()),
+  prepare:()=>initializeOfflineShell(container,true,deadline),
+  update:(registration:ServiceWorkerRegistration)=>refreshAppVersion(registration,container,deadline.remaining()),
+ };
 }
 export async function appUpdateOutcome(registration:ServiceWorkerRegistration,timeoutMs=120000):Promise<'Update ready'|'Up to date'>{
  const worker=registration.installing;
@@ -122,11 +155,12 @@ export async function activateWaitingUpdate(registration:ServiceWorkerRegistrati
 export async function refreshAppVersion(registration:ServiceWorkerRegistration,container:ServiceWorkerContainer,timeoutMs=120000):Promise<'Updated'|'Up to date'>{
  // Timeout releases the UI, not the browser-owned installation. A later
  // explicit refresh may finish applying that same verified worker.
- const deadline=Date.now()+timeoutMs,remaining=()=>Math.max(0,deadline-Date.now());
+ const deadline=updateDeadline(timeoutMs);
  // A waiting worker may predate the server. Check once before choosing which verified worker to activate.
- await boundedUpdateCheck(registration.update(),remaining());
- const outcome=await appUpdateOutcome(registration,remaining());
- if(outcome==='Update ready')await activateWaitingUpdate(registration,container,remaining());
+ await deadline.call(()=>registration.update());
+ const outcome=await appUpdateOutcome(registration,deadline.remaining());
+ if(outcome==='Update ready')await activateWaitingUpdate(registration,container,deadline.remaining());
+ deadline.remaining();
  return outcome==='Update ready'?'Updated':'Up to date';
 }
 

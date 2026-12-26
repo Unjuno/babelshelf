@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {refreshAppVersion} from '../src/offline-shell.ts';
+import {createAppUpdate,refreshAppVersion} from '../src/offline-shell.ts';
 
 function fixture(){
  const container=new EventTarget();
@@ -18,6 +18,46 @@ function fixture(){
  registration.waiting=makeWorker('staged');
  return {container,registration,activated,makeWorker};
 }
+test('a delayed registration and Update share one deadline without activating a stale worker',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
+ const {container,registration,activated}=fixture();
+ const drain=()=>new Promise(resolve=>setImmediate(resolve));
+ let complete,outcome='pending';
+ container.getRegistration=()=>new Promise(resolve=>setTimeout(()=>resolve(registration),35));
+ registration.update=()=>new Promise(resolve=>{complete=resolve;});
+ const check=createAppUpdate(container,60);
+ const task=check.getRegistration().then(check.update).then(value=>{outcome=value;},error=>{outcome=error.message;});
+ t.mock.timers.tick(35);
+ await drain();
+ assert.equal(typeof complete,'function');
+ t.mock.timers.tick(24);
+ await drain();
+ assert.equal(outcome,'pending');
+ t.mock.timers.tick(1);
+ await drain();
+ assert.match(outcome,/Update timed out/);
+ complete();
+ await task;
+ await drain();
+ assert.deepEqual(activated,[]);
+});
+
+test('Update recovers from an indefinitely blocked registration lookup on a later explicit retry',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
+ const {container,registration,activated}=fixture();
+ container.getRegistration=()=>new Promise(()=>{});
+ const check=createAppUpdate(container,60);
+ const task=assert.rejects(check.getRegistration(),/Update timed out/);
+ t.mock.timers.tick(60);
+ await task;
+ assert.deepEqual(activated,[]);
+ container.getRegistration=async()=>registration;
+ registration.update=async()=>{};
+ const retry=createAppUpdate(container,60);
+ assert.equal(await retry.update(await retry.getRegistration()),'Updated');
+ assert.deepEqual(activated,['staged']);
+});
+
 test('refresh checks the server before activating an older staged build',async()=>{
  const {container,registration,activated,makeWorker}=fixture();let checks=0;
  registration.update=async()=>{checks++;registration.waiting=makeWorker('latest');};
