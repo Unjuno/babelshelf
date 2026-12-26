@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A458 | Verify retained Search files within the explicit Load operation | Allow an offline cold start in one action. Verify the runtime and every pinned file before using the same snapshots during construction. | See ADR-A458 and the A458 [test results](TEST-RESULTS.txt). |
 | A457 | Share the scheduled prompt decision from the editor through completion | Use the same read-only classification for hints, execution, receipt checks and source requirements. Preserve the original prompt and keep personal questions grounded. | See ADR-A457 and the A457 [test results](TEST-RESULTS.txt). |
 | A456 | Preserve bounded execution evidence through the Activity tracer | Use one rule when accumulating generation routes and projecting their receipts. Require both offload counters in the same observation. | See ADR-A456 and the A456 [test results](TEST-RESULTS.txt). |
 | A455 | Distinguish evaluated input from requested prompt reuse | Expose native input work, reused tokens and the checkpoint decision in bounded generation evidence. Share the accumulation rule across calls and receipts. | See ADR-A455 and the A455 [test results](TEST-RESULTS.txt). |
@@ -234,6 +235,14 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A458 · Verify retained Search files within the explicit Load operation
+
+A457 reproduced an idle Load control with files present. Local availability came from a size probe. The UI also required session-only readiness flags that an offline restart could never recover until the user explicitly checked both groups.
+
+Rejected hashing on mount and a shortcut that treated presence as permission to use unverified bytes. Load already verifies its build-pinned runtime through the controlled worker. The embedding worker now checks the entire selected manifest first. The tokenizer and model share verified File objects for a single load only. Failure, Stop and completion remove access to those snapshots. Explicit Check files uses the same verifier and exposes its progress. Removing this boundary would again split integrity checks among the UI and optional file reads in the model library. No additional data is persisted.
+
+The UI reads the actual client status after Stop or failure. Offline preparation stays disabled. Test Search, index construction and model use require a live model. A different Search profile retains a separate asset directory and index.
 
 ## ADR-A457 · Share the scheduled prompt decision from the editor through completion
 

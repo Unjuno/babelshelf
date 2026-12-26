@@ -108,3 +108,18 @@ test('superseded Memory embedding discards its result without unloading the mode
   assert.deepEqual(await later,{filesPresent:true});assert.equal(backend.loaded,true);await backend.close();
  }finally{if(previous)Object.defineProperty(globalThis,'navigator',previous);else delete globalThis.navigator;}
 });
+
+test('Check files forwards verification progress without starting a load or acquisition',async()=>{
+ const worker=new FakeWorker(),backend=createSemanticEmbeddingBackend(()=>worker),events=[];
+ const response=worker.response.bind(worker);
+ worker.response=message=>{
+  worker.onmessage({data:{type:'progress',id:message.id,value:'Verifying local files'}});
+  return response(message);
+ };
+ try{
+  await backend.verify(undefined,(...event)=>events.push(event));
+  assert.deepEqual(events,[['progress','Verifying local files']]);
+  assert.deepEqual(worker.messages.map(item=>item.cmd),['verify']);
+  assert.equal(backend.loaded,false);
+ }finally{backend.close();}
+});

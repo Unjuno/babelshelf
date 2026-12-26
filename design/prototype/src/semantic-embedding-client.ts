@@ -23,7 +23,7 @@ export function createSemanticEmbeddingClient(worker:WorkerLike,{loadTimeoutMs=3
   get loaded(){return loaded&&!stopped;},
   get failed(){return stopped;},
   status:()=>call('status'),
-  verify:()=>call('verify'),
+  verify:(progress?:(value:string)=>void)=>call('verify',{},progress),
   prepare:(allowNetwork:boolean,localFiles:File[]=[],progress?:(value:string)=>void)=>call('prepare',{allowNetwork:allowNetwork===true,localFiles},progress),
   async load(progress?:(value:string)=>void){
    let timer:ReturnType<typeof setTimeout>|undefined;

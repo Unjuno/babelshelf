@@ -24,8 +24,23 @@ export function createSemanticEmbeddingWorkerHandler(ports:{
  const {manifest,store,loadTokenizer,loadModel,postMessage}=ports;
  const validateConfig=ports.validateConfig??validateSemanticEmbeddingConfig;
  let controller:AbortController|undefined,busy=false,model:any=null,tokenizer:any=null;
- let reportProgress:(value:string)=>void=()=>{};
+ let filesForLoad:ReadonlyMap<string,File>|undefined;
  const check=()=>controller!.signal.throwIfAborted();
+
+ // A size probe grants no access. Verify all five pins before either model
+ // constructor runs, then serve those exact File snapshots for this load only.
+ async function verifiedFiles(signal:AbortSignal,progress:(message:string)=>void){
+  const files=new Map<string,File>();
+  progress('Verifying embedding files');
+  for(const {path} of manifest.files){
+   signal.throwIfAborted();
+   progress('Verifying '+path);
+   const file=await store.read(path,signal,(done,total)=>progress('Verifying '+path+' · '+Math.floor(done/total*100)+'%'));
+   signal.throwIfAborted();
+   files.set(path,file);
+  }
+  return files;
+ }
 
  async function embed(value:unknown){
   if(!model||!tokenizer)throw Error('Embedding model not loaded');
@@ -41,26 +56,29 @@ export function createSemanticEmbeddingWorkerHandler(ports:{
  }
 
  return {
-  get signal(){return controller?.signal;},
-  reportProgress(value:string){reportProgress(value);},
+  fileForLoad(path:string){
+   controller?.signal.throwIfAborted();
+   return filesForLoad?.get(path);
+  },
   async handleMessage(data:WorkerMessage){
    if(data?.cmd==='abort'){controller?.abort(Error('Stopped'));return;}
    if(busy){postMessage({id:data?.id,type:'error',value:'Embedding worker busy'});return;}
    busy=true;const active=controller=new AbortController(),progress=(value:string)=>postMessage({id:data.id,type:'progress',value});
-   reportProgress=progress;
    try{
     const args=(data.args??{}) as Record<string,unknown>;let value:unknown;
     if(data.cmd==='status')value=await store.status(active.signal);
     else if(data.cmd==='verify'){
-     progress('Verifying embedding files');
-     for(const file of manifest.files){check();progress('Verifying '+file.path);await store.read(file.path,active.signal,(done,total)=>progress('Verifying '+file.path+' · '+Math.floor(done/total*100)+'%'));}
+     await verifiedFiles(active.signal,progress);
      value=true;
     }else if(data.cmd==='prepare'){
      const result=await store.prepare(args.allowNetwork===true,active.signal,(done,total)=>progress('Preparing embedding files · '+Math.floor(done/total*100)+'%'),(args.localFiles as File[]|undefined)??[]);value=result;
     }else if(data.cmd==='load'){
      if(model)throw Error('Embedding model already loaded');
-     progress('Verifying embedding model');
-     validateConfig(JSON.parse(await(await store.read('config.json',active.signal)).text()),manifest);
+     const files=await verifiedFiles(active.signal,progress);
+     const config=files.get('config.json');
+     if(!config||!validateConfig(JSON.parse(await config.text()),manifest))throw Error('Invalid semantic embedding model configuration');
+     check();
+     filesForLoad=files;
      progress('Loading embedding model · WASM');
      let loadedModel:any=null;
      try{
@@ -80,7 +98,7 @@ export function createSemanticEmbeddingWorkerHandler(ports:{
     }else throw Error('Unknown embedding operation');
     check();postMessage({id:data.id,type:'done',value});
    }catch(error){postMessage({id:data?.id,type:'error',value:active.signal.aborted?'Stopped':error instanceof Error?error.message:'Embedding operation failed'});}
-   finally{if(controller===active)controller=undefined;reportProgress=()=>{};busy=false;}
+   finally{filesForLoad=undefined;if(controller===active)controller=undefined;busy=false;}
   },
  };
 }
@@ -110,8 +128,8 @@ export function attachSemanticEmbeddingWorker({manifest,directoryName,wasmURL,mj
   async match(path:any){
    const requested=String(path),pin=manifest.files.find(file=>requested.replaceAll('\\','/').endsWith('/'+file.path)||requested==='/'+file.path);
    if(!pin)return new Response('Unknown embedding asset',{status:404});
-   try{return new Response(await store.read(pin.path,handler.signal!,(done,total)=>handler.reportProgress('Verifying '+pin.path+' · '+Math.floor(done/total*100)+'%')));}
-   catch{handler.signal?.throwIfAborted();return new Response('Embedding asset unavailable',{status:404});}
+   const file=handler.fileForLoad(pin.path);
+   return file?new Response(file):new Response('Embedding asset unavailable',{status:404});
   },
   async put(){throw Error('Use explicit embedding preparation');}
  };

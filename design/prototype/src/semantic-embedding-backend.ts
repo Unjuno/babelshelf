@@ -50,7 +50,7 @@ export function createSemanticEmbeddingBackend(modelIdOrWorker:string|(()=>Worke
   prepareRuntime:(allowNetwork:boolean,signal?:AbortSignal,events?:Events)=>allowNetwork?prepareProductRuntimeAssets('search',{signal,onProgress:progress=>events?.('progress',productRuntimeProgressLabel(progress))}):verifyProductRuntimeAssets('search',{signal,onProgress:progress=>events?.('progress',productRuntimeProgressLabel(progress))}),
   verifyRuntime:(signal?:AbortSignal,events?:Events)=>verifyProductRuntimeAssets('search',{signal,onProgress:progress=>events?.('progress',productRuntimeProgressLabel(progress))}),
   status:(signal?:AbortSignal)=>run((_signal,current)=>current.status(),signal),
-  verify:(signal?:AbortSignal,events?:Events)=>run((_signal,current)=>current.verify(),signal,events),
+  verify:(signal?:AbortSignal,events?:Events)=>run((_signal,current)=>current.verify(progress(events)),signal,events),
   prepare:(allowNetwork:boolean,localFiles:File[]=[],signal?:AbortSignal,events?:Events)=>run((_signal,current)=>current.prepare(allowNetwork,localFiles,progress(events)),signal,events),
   load:(signal?:AbortSignal,events?:Events)=>run(async(active,current)=>{await verifyProductRuntimeAssets('search',{signal:active,onProgress:item=>events?.('progress',productRuntimeProgressLabel(item))});active.throwIfAborted();await current.load(progress(events));return {model:manifest.id,dimensions:manifest.dimensions,device:manifest.device};},signal,events),
   embed:(texts:readonly string[],signal?:AbortSignal,events?:Events,softCancel=false)=>run((_signal,current)=>current.embed(texts),signal,events,softCancel),

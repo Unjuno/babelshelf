@@ -106,13 +106,21 @@ test('pinned multilingual Search model indexes saved notes and retrieves a Japan
  // Exercise the actual Settings controls and Memory UI Search ON/OFF path with
  // the same downloaded model. Search OFF must keep keyword behavior; it cannot
  // return semantic-only matches after the setting is removed.
- stage('exercise Settings runtime verification, load, and indexing controls');
- await searchSettings.getByRole('button',{name:'Check runtime',exact:true}).click();
- await expect(searchSettings.locator('.model-preparation')).toContainText('Runtime ready');
- await searchSettings.getByRole('button',{name:'Check files',exact:true}).click();
- await expect(searchSettings.locator('.model-preparation')).toContainText('Files verified');
+ stage('reload the installed app offline and load Search without separate checks');
+ await page.context().setOffline(true);
+ await page.reload();
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ if(!await searchSettings.isVisible()){
+  await page.getByRole('button',{name:'Input',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'Models',exact:true}).click();
+ }
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Files present · not verified');
+ await expect(searchSettings.getByRole('button',{name:'Load',exact:true})).toBeEnabled();
  await searchSettings.getByRole('button',{name:'Load',exact:true}).click();
  await expect(searchSettings.locator('.model-preparation')).toContainText('Model loaded',{timeout:120_000});
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Files verified · Runtime ready');
+ await expect(searchSettings.getByRole('button',{name:'Load',exact:true})).toBeDisabled();
  await searchSettings.getByRole('button',{name:'Build index',exact:true}).click();
  await expect(searchSettings.getByRole('status',{name:'Semantic index status'})).toContainText('4 current notes');
  await page.getByRole('button',{name:'Input',exact:true}).click();
@@ -126,7 +134,16 @@ test('pinned multilingual Search model indexes saved notes and retrieves a Japan
  await page.getByRole('button',{name:'Input',exact:true}).click();
  await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  await page.getByRole('button',{name:'Models',exact:true}).click();
- await page.locator('[data-model-role="search"]').getByRole('button',{name:'Turn off',exact:true}).click();
+ stage('keep the separate local verification controls available after unloading');
+ await searchSettings.getByRole('button',{name:'Unload',exact:true}).click();
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Model not loaded');
+ await searchSettings.getByRole('button',{name:'Check runtime',exact:true}).click();
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Runtime ready');
+ await searchSettings.getByRole('button',{name:'Check files',exact:true}).click();
+ await expect(searchSettings.getByRole('button',{name:'Load',exact:true})).toBeEnabled();
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Files verified');
+ await expect(searchSettings.getByRole('alert')).toHaveCount(0);
+ await searchSettings.getByRole('button',{name:'Turn off',exact:true}).click();
  await page.getByRole('button',{name:'Input',exact:true}).click();
  await page.getByRole('menuitem',{name:'Memory',exact:true}).click();
  stage('assert keyword-only result after Search is disabled');
