@@ -9,7 +9,7 @@ function validConfigFor(manifest){
   architectures:['ModernBertModel'],
   hidden_size:manifest.hiddenSize,
   max_position_embeddings:manifest.contextTokens,
-  classifier_pooling:manifest.pooling,
+  classifier_pooling:manifest.classifierPooling,
  });
 }
 
