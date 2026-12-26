@@ -48,6 +48,17 @@ test('stopping a status check still rejects rather than publishing an error stat
  const backend=createPreparedTextBackend({manifest:{models:[{id:'model'}]},stores:new Map([['model',store]]),createClient:()=>{throw Error('Unexpected inference worker');}});
  const pending=backend.init();await Promise.resolve();backend.abort();release();await assert.rejects(pending,/Stopped/);
 });
+test('only the client owner can report import time and reused workers cannot invent it',async()=>{
+ const f=setup();
+ Object.assign(f.loadMetrics,{runtimeModuleReused:true,importMs:1e10,verificationMs:Number.MAX_VALUE,executionBackend:'cpu-wasm',extra:'private'});
+ const first=await f.backend.load('local');
+ assert.ok(first.importMs>=0&&first.importMs<1e10);
+ await f.backend.unload();
+ const next=await f.backend.load('local');
+ assert.equal(f.starts,1);
+ assert.deepEqual(next,{executionBackend:'cpu-wasm',runtimeLoadMs:340,totalLoadMs:352});
+});
+
 test('Load creates the prepared client, returns bounded load metrics, and keeps acquisition separate',async()=>{const f=setup();await assert.rejects(f.backend.call('count'),/not loaded/);const metrics=await f.backend.load('local');assert.equal(metrics.importMs>=0,true);assert.deepEqual({...metrics,importMs:undefined},{...f.loadMetrics,importMs:undefined});assert.equal(f.starts,1);assert.equal(f.backend.loaded,'local');await f.backend.call('count');await f.backend.call('verify',{model:'local'});assert.deepEqual(f.calls,['init','load','count','verify']);await f.backend.unload();assert.equal(f.backend.loaded,null);});
 test('repair after unload disposes the old file snapshot before the next load',async()=>{
  const clients=[],store={async status(){return {filesPresent:true};},async verify(){},async prepare(){}};

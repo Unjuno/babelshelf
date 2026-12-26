@@ -120,6 +120,17 @@ test('runtime reports the selected WASM resource variant, preserves it while war
  assert.equal('runtimeVariant' in await f.runtime.load('local'),false,'unknown mode is omitted instead of inferred');
 });
 
+test('LFM3 rejects impossible timing values and ignores adapter claims about the worker',async()=>{
+ const f=fixture();
+ f.adapter.load=async(_file,id)=>{
+  f.adapter.loaded=id;
+  return {verificationMs:Number.MAX_VALUE,runtimeLoadMs:Infinity,importMs:2,runtimeModuleReused:true,executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable'};
+ };
+ const metrics=await f.runtime.load('local');
+ for(const key of ['verificationMs','runtimeLoadMs','importMs','runtimeModuleReused','gpuFallbackReason'])assert.ok(!(key in metrics));
+ assert.notEqual(metrics.executionBackend,'webgpu');
+});
+
 test('LFM3 load returns bounded stage timings from the adapter without runtime metadata',async()=>{
  const f=fixture();f.adapter.load=async(_file,id)=>{f.adapter.loaded=id;return {verificationMs:121,runtimeLoadMs:38219,loadMs:38340,template:'PRIVATE-TEMPLATE',context:{private:'metadata'}};};
  const metrics=await f.runtime.load('local');

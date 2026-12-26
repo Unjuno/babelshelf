@@ -3,7 +3,7 @@ import type {TextRuntime,EngineGenerationFormat,NativeToolPlanFormat} from './te
 import {createStructuredGrammar,createStructuredSchema} from './structured-grammar.ts';
 import {PlannerOutputError} from './planner-error.ts';
 import {nativeFinalActionBinding} from './native-output-format.ts';
-import {safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason,type RuntimePromptCacheMode} from './runtime-metrics-contract.ts';
+import {safeRuntimeLoadMetrics,safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason,type RuntimePromptCacheMode} from './runtime-metrics-contract.ts';
 // @ts-expect-error Shared native-tool transport bound is JavaScript.
 import {MAX_NATIVE_TOOL_CALLS,MAX_NATIVE_TOOL_DEFINITIONS} from '../../../dist/lfm-adapter.js';
 
@@ -86,10 +86,10 @@ export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backe
     catch(cpuError){check();const combined=Error(`${code==='webgpu_no_layers_offloaded'?'GPU could not run model layers':code==='webgpu_load_failed'?'WebGPU model load failed':'WebGPU unavailable'} · CPU/WASM retry failed`);Object.assign(combined,{cause:cpuError,gpuFailure:error,code:'backend_fallback_failed',...(cpuError&&typeof cpuError==='object'&&(cpuError as {cleanupUnconfirmed?:unknown}).cleanupUnconfirmed===true?{cleanupUnconfirmed:true}:{})});throw combined;}
    }
    try{check();}catch(error){if(adapter.loaded){try{await adapter.unload();}catch{}}loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw error;}if(!adapter.supportsExactCount){await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw Error('Exact pre-generation token count unavailable');}
-   const source=rawMetrics&&typeof rawMetrics==='object'?rawMetrics as Record<string,unknown>:{};
+   const {verificationMs,runtimeLoadMs}=safeRuntimeLoadMetrics(rawMetrics)??{};
    loadedExecutionBackend=observedExecutionBackend(effectiveBackend,adapter.info);
    loadedRuntimeVariant=typeof adapter.info?.workerResources?.compat==='boolean'?(adapter.info.workerResources.compat?'compatibility':'standard'):undefined;loadedGpuFallbackReason=gpuFallbackReason;
-   return { ...(typeof source.verificationMs==='number'&&Number.isFinite(source.verificationMs)&&source.verificationMs>=0?{verificationMs:source.verificationMs}:{}), ...(typeof source.runtimeLoadMs==='number'&&Number.isFinite(source.runtimeLoadMs)&&source.runtimeLoadMs>=0?{runtimeLoadMs:source.runtimeLoadMs}:{}), totalLoadMs:Math.max(0,performance.now()-totalStarted),...(loadedExecutionBackend?{executionBackend:loadedExecutionBackend}:{}),...(loadedRuntimeVariant?{runtimeVariant:loadedRuntimeVariant}:{}),...(loadedGpuFallbackReason?{gpuFallbackReason:loadedGpuFallbackReason}:{}) };
+   return { ...(verificationMs!==undefined?{verificationMs}:{}), ...(runtimeLoadMs!==undefined?{runtimeLoadMs}:{}), totalLoadMs:Math.max(0,performance.now()-totalStarted),...(loadedExecutionBackend?{executionBackend:loadedExecutionBackend}:{}),...(loadedRuntimeVariant?{runtimeVariant:loadedRuntimeVariant}:{}),...(loadedGpuFallbackReason?{gpuFallbackReason:loadedGpuFallbackReason}:{}) };
   });},
   stop(){epoch++;adapter.abort();},
   count(messages,format){return operation(async check=>{const native=isNativePlanFormat(format),tools=native?validateNativeTools(format.tools):undefined;if(native&&!adapter.nativeToolCalls)throw Error('Native tool calls unsupported by this model runtime');const tokens=await adapter.count(messages,{json:!native&&format!=='prose',...(tools?{tools}:{})});check();return {prompt_tokens:tokens};});},
