@@ -48,7 +48,7 @@ test('pinned LFM3 Q8 preparation budgets only its verified weights and shared LF
 test('initial LFM3 setup estimates only missing model and runtime files independently',async()=>{
  const {lfm3RuntimeBytes}=await import('../src/lfm3-text-manifest.ts');
  const prefs=initial();prefs.textModel='lfm3-1.7b-qad-q4-0';prefs.textLibrary.push(prefs.textModel);
- const plan=(text,runtime)=>initialPreparationPlan(prefs,{text,speech:false,ocr:false,runtime},'text');
+ const plan=(text,runtime)=>initialPreparationPlan(prefs,{text,speech:false,ocr:false,textRuntime:{ready:runtime,bytes:0}},'text');
  const missingBoth=plan(false,false).steps[0];
  assert.equal(missingBoth.modelReady,false);assert.equal(missingBoth.runtimeReady,false);
  assert.equal(missingBoth.modelBytes,1049615680);assert.equal(missingBoth.runtimeBytes,lfm3RuntimeBytes);
@@ -282,7 +282,7 @@ test('a pinned LFM3 retry budgets only complete ranges for the current model, th
  const prefs=initial(),model='lfm3-1.7b-qad-q4-0',total=1049615680,kept=805306368;
  prefs.textModel=model;
  const plan=(status,runtime=true,id=model)=>initialPreparationPlan({...prefs,textModel:id},{
-  ...textPreparationStatus({[model]:status},model),speech:false,ocr:false,runtime,
+  ...textPreparationStatus({[model]:status},model),speech:false,ocr:false,textRuntime:{ready:runtime,bytes:0},
  },'text');
  const partial={filesPresent:false,presenceOnly:true,partialBytes:kept+21,expectedBytes:total,incompleteAssets:1};
  const retry=plan(partial);
@@ -300,4 +300,11 @@ test('a pinned LFM3 retry budgets only complete ranges for the current model, th
  const complete=plan({...partial,filesPresent:true});
  assert.equal(complete.bytes,0);
  assert.equal(complete.steps[0].retainedBytes??0,0);
+});
+
+test('text setup uses only missing runtime files from the controlling build',()=>{
+ const prefs=initial();prefs.textModel='lfm3-1.7b-qad-q4-0';
+ const plan=initialPreparationPlan(prefs,{text:true,speech:false,ocr:false,textRuntime:{ready:false,bytes:730}},'text');
+ assert.equal(plan.bytes,730);assert.equal(plan.steps[0].runtimeBytes,730);
+ assert.equal(plan.steps[0].modelReady,true);assert.equal(plan.steps[0].runtimeReady,false);
 });

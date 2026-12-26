@@ -543,3 +543,41 @@ test('a local-only miss reports the pinned size for just the selected runtime, w
  assert.equal(miss.downloadedBytes,0);
  assert.equal(h.network.length,0);
 });
+
+test('Decision update budgets just the changed worker and never fetches it until preparation',async()=>{
+ const file=(name,body)=>({...pinned('./assets/'+name,body),roles:['decision']});
+ const script=file('decision-worker-NEWabc12.js','NEW');
+ const library=file('ort-jsep-SHARED01.mjs','LIB'),wasm=file('ort-jsep-SHARED02.wasm','BINARY');
+ const caches=storage(),connection=connectionDatabase();
+ const old=await harness(url=>url.endsWith('.wasm')?'BINARY':url.endsWith('.mjs')?'LIB':'OLD',{caches,connection,build:previous,files:[file('decision-worker-OLDabc12.js','OLD'),library,wasm]});
+ await install(old);assert.equal((await prepareRole(old,'decision')).status,'prepared');
+ const h=await harness('NEW',{caches,connection,build:current,files:[script,library,wasm]});
+ connection.set(false);await install(h);
+ const check=()=>prepareRole(h,'decision','tab-a',false);
+ const miss=await check();
+ assert.equal(miss.code,'runtime-not-prepared');
+ assert.equal(miss.totalBytes,12);assert.equal(miss.missingBytes,3);assert.equal(miss.downloadedBytes,0);
+ assert.deepEqual(h.network,[]);
+ const pool=caches.entries.get('babelshelf-product-assets-v1'),key=origin+'/.babelshelf-app-assets/'+wasm.sha256;
+ pool.set(key,new Response('BROKEN'));
+ assert.equal((await check()).missingBytes,9,'a wrong digest cannot reduce the estimate');
+ pool.set(key,new Response('BINARY'));
+ connection.set(true);
+ const prepared=await prepareRole(h,'decision');
+ assert.equal(prepared.status,'prepared');assert.equal(prepared.downloadedBytes,3);assert.equal(prepared.bytes,12);
+ connection.set(false);
+ assert.equal((await check()).status,'prepared');
+ assert.deepEqual(h.network,[origin+'/assets/decision-worker-NEWabc12.js']);
+});
+
+test('runtime verification honors a build-local shell worker when shared storage fell back under quota',async()=>{
+ const file={...pinned('./assets/lfm3-text-worker-QUOTA001.js','WORKER'),roles:['text-lfm3'],shell:true};
+ const h=await harness('unexpected',{files:[file]});
+ const direct=await h.caches.open('babelshelf-product-'+current);
+ await direct.put(origin+file.path.slice(1),new Response('WORKER'));
+ const checked=await prepareRole(h,'text-lfm3','tab-a',false);
+ assert.equal(checked.status,'prepared');assert.equal(checked.downloadedBytes,0);
+ await direct.put(origin+file.path.slice(1),new Response('BROKEN'));
+ assert.equal((await prepareRole(h,'text-lfm3','tab-a',false)).missingBytes,file.bytes);
+ assert.deepEqual(h.network,[]);
+});

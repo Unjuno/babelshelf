@@ -13,20 +13,22 @@ export function productRuntimeProgressLabel(progress:ProductRuntimeProgress){
 }
 export const PRODUCT_RUNTIME_FAILURE_CODES=['invalid-request','runtime-unavailable','runtime-messaging-unavailable','runtime-invalid-response','runtime-timeout','runtime-assets-unavailable','runtime-not-prepared','downloads-off','runtime-http-error','runtime-network-error','runtime-integrity-error','runtime-storage-error','runtime-setup-error','stopped'] as const;
 export type ProductRuntimeFailureCode=typeof PRODUCT_RUNTIME_FAILURE_CODES[number];
-type RuntimeReply=ProductRuntimeProgress|ProductRuntimeResult|{status:'failed';error:string;code?:ProductRuntimeFailureCode;downloadedBytes?:number;totalBytes?:number};
+type RuntimeReply=ProductRuntimeProgress|ProductRuntimeResult|{status:'failed';error:string;code?:ProductRuntimeFailureCode;downloadedBytes?:number;totalBytes?:number;missingBytes?:number};
 type RuntimeWorker={postMessage:(message:unknown,transfer?:Transferable[])=>void};
 type RuntimeOptions=NonNullable<Parameters<typeof prepareProductRuntimeAssets>[1]>;
 
 export function isRuntimeMissing(error:unknown){
  return !!error&&typeof error==='object'&&'code' in error&&error.code==='runtime-not-prepared';
 }
+export type RuntimeSetupEstimate={ready:boolean;bytes:number};
 /** Local checks reveal an upper bound from the controlling build. Older
  * workers may omit the size. Do not reinterpret transport errors as a miss. */
-export async function runtimeSetupEstimate(role:ProductRuntimeRole,verify:(role:ProductRuntimeRole)=>Promise<unknown>){
+export async function runtimeSetupEstimate(role:ProductRuntimeRole,verify:(role:ProductRuntimeRole)=>Promise<unknown>):Promise<RuntimeSetupEstimate>{
  try{await verify(role);return {ready:true,bytes:0};}
  catch(error){
   if(!isRuntimeMissing(error))throw error;
-  return {ready:false,bytes:(error as {totalBytes?:number}).totalBytes??0};
+  const {missingBytes,totalBytes}=error as {missingBytes?:number;totalBytes?:number};
+  return {ready:false,bytes:missingBytes??totalBytes??0};
  }
 }
 
@@ -134,10 +136,13 @@ async function requestProductRuntime(role:ProductRuntimeRole,acquire:boolean,opt
    if(reply.status==='failed'){
     if(typeof reply.error!=='string'||!reply.error||(reply.code!==undefined&&!PRODUCT_RUNTIME_FAILURE_CODES.includes(reply.code))||
      (reply.downloadedBytes!==undefined&&(!Number.isSafeInteger(reply.downloadedBytes)||reply.downloadedBytes<0))||
-     (reply.totalBytes!==undefined&&(!Number.isSafeInteger(reply.totalBytes)||reply.totalBytes<1)))return invalid();
+     (reply.totalBytes!==undefined&&(!Number.isSafeInteger(reply.totalBytes)||reply.totalBytes<1))||
+     (reply.missingBytes!==undefined&&(acquire||reply.code!=='runtime-not-prepared'||reply.totalBytes===undefined||
+      !Number.isSafeInteger(reply.missingBytes)||reply.missingBytes<1||reply.missingBytes>reply.totalBytes)))return invalid();
     const error=codedError(reply.error,reply.code??'runtime-setup-error');
     if(reply.downloadedBytes!==undefined)Object.assign(error,{downloadedBytes:reply.downloadedBytes});
     if(reply.totalBytes!==undefined)Object.assign(error,{totalBytes:reply.totalBytes});
+    if(reply.missingBytes!==undefined)Object.assign(error,{missingBytes:reply.missingBytes});
     finish(error);return;
    }
    if(reply.status!=='prepared'||reply.role!==role||!Number.isSafeInteger(reply.assets)||reply.assets<1||!Number.isSafeInteger(reply.bytes)||reply.bytes<0||(reply.downloadedBytes!==undefined&&(!Number.isSafeInteger(reply.downloadedBytes)||reply.downloadedBytes<0||reply.downloadedBytes>reply.bytes)))return invalid();

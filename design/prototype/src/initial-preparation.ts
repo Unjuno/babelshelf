@@ -15,6 +15,7 @@ import {visionManifest} from './vision-assets.ts';
 import {semanticEmbeddingManifestFor,semanticEmbeddingAssetBytesFor} from './semantic-embedding-manifest.ts';
 import type {ConnectionPreferences} from './connection-preference-contract.ts';
 import type {PreparationRole} from './preparation-role-contract.ts';
+import type {RuntimeSetupEstimate} from './product-runtime-assets.ts';
 type Role=PreparationRole;
 /** Browser quota estimates are advisory; they are not a hard install gate. */
 export function preparationEstimateMayBeTooLarge(requiredBytes:number,availableBytes:number|null|undefined){
@@ -42,7 +43,7 @@ export function textPreparationStatus(assets:Record<string,TextFileStatus|null>,
  const status=assets[model],resume=textResumeEstimate(model,status);
  return {...(resume?{textResume:resume}:{}),text:status?.filesPresent===true&&status?.statusError!==true,textStatusError:status?.statusError===true};
 }
-export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text'|'speech'|'ocr',boolean>&{decision?:boolean;decisionFilesPresent?:boolean;decisionRuntime?:{ready:boolean;bytes:number};vision?:boolean;search?:boolean;runtime?:boolean;textStatusError?:boolean;textResume?:TextResume},onlyRole?:PreparationRole){
+export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text'|'speech'|'ocr',boolean>&{decision?:boolean;decisionFilesPresent?:boolean;decisionRuntime?:RuntimeSetupEstimate;vision?:boolean;search?:boolean;textRuntime?:RuntimeSetupEstimate;textStatusError?:boolean;textResume?:TextResume},onlyRole?:PreparationRole){
  const models=structuredClone(value),roles=preparationRoles(value,onlyRole),text=roles.includes('text')?combinedTextManifest(withLocalModels(textManifest,value.customModels),'',value.customModels).models.find((m:{id:string})=>m.id===value.textModel):undefined;
  if(roles.includes('text')&&!text)throw Error('Text runtime not connected');
  const selectedSpeech=value.customSpeechModels.find(model=>model.id===value.transcriptionModel);
@@ -65,7 +66,8 @@ export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text
  if(text){
   const lfm3=!!getLfm3TextManifest(text.id,value.customModels);
   if(lfm3){
-   const modelBytes=text.localModel?0:text.file.bytes,runtimeBytes=lfm3RuntimeBytes,runtimeReady=ready.runtime??ready.text,modelReady=ready.text;
+   const modelBytes=text.localModel?0:text.file.bytes,modelReady=ready.text;
+   const runtimeReady=ready.textRuntime?.ready??ready.text,runtimeBytes=ready.textRuntime?.bytes||lfm3RuntimeBytes;
    const resume=ready.textResume;
    const retained=!modelReady&&modelBytes>0&&!ready.textStatusError&&resume&&resume.model===text.id
     ?pinnedResumeOffset(resume.retainedBytes,modelBytes,true):0;

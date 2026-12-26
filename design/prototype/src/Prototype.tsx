@@ -796,14 +796,14 @@ export default function Prototype() {
   initialPrepRole.current=role;
   try{await assetGate.current.run(async()=>{setInitialPrep(null);setInitialPrepBusy(true);assetCancelled.current=false;setInitialPrepStatus('Checking local files');keyboard.hide();setSheet('initial-preparation');try{
      const roles=preparationRoles(modelPreferences,role),checkText=roles.includes('text'),textRuntimeRole=checkText?selectedTextRuntimeRole(model):null;const [textAssets,speechFiles,ocrFiles,visionFiles,searchStatus,space]=await Promise.all([checkText?bonsai.refreshStatus():Promise.resolve(null),roles.includes('speech')?preparedSpeech(selectedCustomSpeech??speechModel):false,roles.includes('ocr')?preparedOcr(ocrLanguage):false,roles.includes('vision')?vision.checkFiles():false,roles.includes('search')?(await semanticSearchRuntime.get(modelPreferences.searchModel)).status():Promise.resolve(null),readDeviceStorage()]);
-    let textRuntimeReady=true;
-    if(textRuntimeRole){
-     try{await runtimeAssets.verify(textRuntimeRole);}catch{textRuntimeReady=false;}
-    }
+    // On first visit the user can review the pinned text size before a
+    // worker controls this page. A broken reply from a controller still fails.
+    const textRuntime=!textRuntimeRole?undefined:navigator.serviceWorker?.controller
+     ?await runtimeSetupEstimate(textRuntimeRole,runtimeAssets.verify):{ready:false,bytes:0};
     const decisionEstimate=roles.includes('decision')?await runtimeSetupEstimate('decision',runtimeAssets.verify):undefined;
     const decisionFilesPresent=decisionEstimate?.ready===false&&!selectedCustomDecision&&
      (await createDecisionAssetStore().status(new AbortController().signal)).filesPresent;
-     if(assetCancelled.current)throw Error('Stopped');const text=checkText?textPreparationStatus(textAssets!,model):{text:false,textStatusError:false};setDeviceStorage(space);setInitialPrep(initialPreparationPlan(modelPreferences,{...text,speech:speechFiles,ocr:ocrFiles,decision:roles.includes('decision')&&decision.ready,decisionRuntime:decisionEstimate,decisionFilesPresent,vision:visionFiles,search:searchStatus?.filesPresent===true,runtime:textRuntimeReady},role));setInitialPrepStatus('');
+     if(assetCancelled.current)throw Error('Stopped');const text=checkText?textPreparationStatus(textAssets!,model):{text:false,textStatusError:false};setDeviceStorage(space);setInitialPrep(initialPreparationPlan(modelPreferences,{...text,speech:speechFiles,ocr:ocrFiles,decision:roles.includes('decision')&&decision.ready,decisionRuntime:decisionEstimate,decisionFilesPresent,vision:visionFiles,search:searchStatus?.filesPresent===true,textRuntime},role));setInitialPrepStatus('');
   }finally{setInitialPrepBusy(false);}});}catch(e){setInitialPrepStatus((e as Error).message);}
  }
 
