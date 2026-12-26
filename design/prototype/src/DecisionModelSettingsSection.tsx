@@ -19,7 +19,7 @@ type Props={
   textModelChoosesActions:boolean;
   showD1FileImport:boolean;
   fileGuidance:string;
-  otherBusy:{customModel:boolean;asset:boolean;sending:boolean};
+  otherBusy:{addModel:boolean;installFiles:boolean;asset:boolean;sending:boolean};
  };
  actions:{
   browse:()=>void;
@@ -49,10 +49,10 @@ export function DecisionModelSettingsSection({view,actions}:Props){
   {!configured&&<p className="source-revision">Optional for chat. The Text model can respond without a Decision model.</p>}
   {textModelChoosesActions&&<p className="source-revision">The selected Text model chooses actions itself. A Decision model is not used for chat with this Text model.</p>}
   <details className="settings-more"><summary>More decision options<CaretRight size={18}/></summary>
-   <h3 className="model-action-label">Add or choose model</h3><button className="settings-action" disabled={otherBusy.customModel||otherBusy.asset||busy} onClick={actions.addModel}>Add new D1 decision model from ONNX<Plus size={18}/></button>
+   <h3 className="model-action-label">Add or choose model</h3><button className="settings-action" disabled={otherBusy.addModel} onClick={actions.addModel}>Add new D1 decision model from ONNX<Plus size={18}/></button>
    <div className="source-revision">New model · D1 text ONNX package with config and tokenizer</div>
    <h3 className="model-action-label">Files for selected model</h3>
-   {showD1FileImport&&<button className="settings-action" aria-label="Supply files for selected Open d1 Omni 600M" disabled={needsRuntime||otherBusy.customModel||otherBusy.asset||busy||otherBusy.sending} onClick={actions.supplyD1Files}>Supply files to selected D1 model<FileText size={18}/></button>}
+   {showD1FileImport&&<button className="settings-action" aria-label="Supply files for selected Open d1 Omni 600M" disabled={needsRuntime||otherBusy.installFiles||otherBusy.asset||otherBusy.sending} onClick={actions.supplyD1Files}>Supply files to selected D1 model<FileText size={18}/></button>}
    <div className="source-revision">{needsRuntime&&showD1FileImport?'Choose Set up to prepare just the runtime, then supply local D1 files.':fileGuidance}</div>
    {enabled&&<div className="action-row"><button className="quiet-button" aria-label={loaded?'Unload decision model':'Load decision model'} disabled={needsRuntime||busy||otherBusy.asset||otherBusy.sending} onClick={actions.toggleLoad}>{loaded?'Unload':'Load'}</button></div>}
   </details>

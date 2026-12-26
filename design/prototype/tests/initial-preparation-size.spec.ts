@@ -145,3 +145,53 @@ test('Decision setup reviews its own runtime while offline, before any deferred 
  expect(probes).not.toContain(true);
  expect(workers.some(url=>url.includes('decision-worker'))).toBe(false);
 });
+
+test('model pickers wait for the same Decision check as their import handlers',async({page})=>{
+ // Allow the local role check but hold its status reply. This exercises
+ // controls only, independently of the machine's model files or GPU.
+ await page.addInitScript(()=>{
+  const controller={postMessage:(message:any,ports:MessagePort[])=>{
+   if(message.type!=='prepare-product-assets')return;
+   ports[0].postMessage(message.role==='decision'
+    ?{status:'prepared',role:message.role,assets:1,bytes:1,downloadedBytes:0}
+    :{status:'failed',error:'Not installed',code:'runtime-not-prepared'});
+  }};
+  Object.defineProperty(navigator.serviceWorker,'controller',{configurable:true,get:()=>controller});
+  window.Worker=new Proxy(window.Worker,{construct(Target,args){
+   if(!String(args[0]).includes('decision-worker'))return Reflect.construct(Target,args);
+   return {onmessage:null as null|((event:MessageEvent)=>void),terminate(){},postMessage(message:any){
+    if(message.type!=='status')throw Error('Unexpected Decision operation');
+    const send=(value:object)=>this.onmessage?.(new MessageEvent('message',{data:{id:message.id,...value}}));
+    (window as any).finishD1Status=()=>send({value:{loaded:false,prepared:false,bytes:0}});
+    queueMicrotask(()=>send({progress:'Checking local D1 files'}));
+   }};
+  }});
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ await page.getByRole('button',{name:'Browse decision models',exact:true}).click();
+ await page.getByRole('button',{name:/Add Open d1.*600M/}).click();
+ const decision=page.locator('[data-model-role="decision"]');
+ await expect(decision.getByRole('status')).toHaveText('Checking local D1 files');
+ const text=page.locator('[data-model-role="text"]');
+ await text.getByText('More text options',{exact:true}).click();
+ const add=text.getByRole('button',{name:'Add new text model from GGUF'});
+ for(const name of ['More speech options','More image options','More decision options']){
+  await page.getByText(name,{exact:true}).click();
+ }
+ const pickers=[
+  add,
+  text.getByRole('button',{name:/Install local files for selected text model/}),
+  page.getByRole('button',{name:'Add new speech model (Whisper ONNX)'}),
+  page.getByRole('button',{name:'Add local LFM2-VL ONNX model'}),
+  decision.getByRole('button',{name:'Add new D1 decision model from ONNX'}),
+ ];
+ for(const picker of pickers)await expect(picker).toBeDisabled({timeout:2000});
+ await page.evaluate(()=>(window as any).finishD1Status());
+ for(const picker of pickers)await expect(picker).toBeEnabled();
+ const [chooser]=await Promise.all([page.waitForEvent('filechooser'),add.click()]);
+ expect(await chooser.element().getAttribute('aria-label')).toBe('Custom model files');
+ await chooser.setFiles([]);
+});
