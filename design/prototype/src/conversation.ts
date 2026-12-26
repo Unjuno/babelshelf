@@ -1,3 +1,4 @@
+import {isRecordArray} from './record-shape.ts';
 import {validateFileResults} from './file-discovery.ts';
 import type {FileResult} from './file-result-contract.ts';
 import {calculate} from './tools/math.calculate/tool.ts';
@@ -69,8 +70,25 @@ export function completeTurn(state:Dialogue,id:string,result:Partial<Omit<Dialog
 }
 export function validateDialogue(value:unknown):Dialogue{
  const s=value as Dialogue;
- if(s?.schema!==1||(!Number.isSafeInteger(s.revision)||s.revision<0)||!Array.isArray(s.turns)||s.turns.some(t=>typeof t.id!=='string'||typeof t.user!=='string'||t.answer!==undefined&&typeof t.answer!=='string'||t.status!==undefined&&typeof t.status!=='string')||new Set(s.turns.map(t=>t.id)).size!==s.turns.length)throw Error('Conversation data invalid');
- if(s.compaction&&(!Number.isInteger(s.compaction.through)||s.compaction.through<0||s.compaction.through>s.turns.length||typeof s.compaction.summary!=='string'))throw Error('Conversation summary invalid');for(const turn of s.turns){if(turn.activity!==undefined)validateActivity(turn.activity);if(turn.files!==undefined)validateFileResults(turn.files);if(turn.sourceMetadataGuards!==undefined&&(!Array.isArray(turn.sourceMetadataGuards)||!turn.sourceMetadataGuards.every(isSourceMetadataGuard)))throw Error('Conversation source metadata invalid');}if(s.currentResult!==undefined&&(!s.currentResult||Object.keys(s.currentResult).some(k=>k!=='turnId')||typeof s.currentResult.turnId!=='string'||!s.turns.some(t=>t.id===s.currentResult!.turnId&&t.answer?.trim())))throw Error('Conversation current result invalid');if(s.currentFile!==undefined)validateWorkingFile(s.currentFile);return s;
+ if(s?.schema!==1||!Number.isSafeInteger(s.revision)||s.revision<0||!isRecordArray(s.turns))throw Error('Conversation data invalid');
+ const ids=new Set<string>();
+ for(const turn of s.turns){
+  if(typeof turn.id!=='string'||ids.has(turn.id)||typeof turn.user!=='string'
+    ||turn.answer!==undefined&&typeof turn.answer!=='string'
+    ||turn.status!==undefined&&typeof turn.status!=='string')throw Error('Conversation data invalid');
+  ids.add(turn.id);
+  const attachments=turn.attachments;
+  if(attachments!==undefined&&(!isRecordArray(attachments)||attachments.some(a=>
+   typeof a.id!=='string'||typeof a.name!=='string'||typeof a.kind!=='string'||typeof a.status!=='string'
+  )))throw Error('Invalid dialogue attachments');
+  if(turn.activity!==undefined)validateActivity(turn.activity);
+  if(turn.files!==undefined)validateFileResults(turn.files);
+  if(turn.sourceMetadataGuards!==undefined&&(!Array.isArray(turn.sourceMetadataGuards)||!turn.sourceMetadataGuards.every(isSourceMetadataGuard)))throw Error('Conversation source metadata invalid');
+ }
+ if(s.compaction&&(!Number.isInteger(s.compaction.through)||s.compaction.through<0||s.compaction.through>s.turns.length||typeof s.compaction.summary!=='string'))throw Error('Conversation summary invalid');
+ if(s.currentResult!==undefined&&(!s.currentResult||Object.keys(s.currentResult).some(k=>k!=='turnId')||typeof s.currentResult.turnId!=='string'||!s.turns.some(t=>t.id===s.currentResult!.turnId&&t.answer?.trim())))throw Error('Conversation current result invalid');
+ if(s.currentFile!==undefined)validateWorkingFile(s.currentFile);
+ return s;
 }
 const graphemeSegmenter=new Intl.Segmenter(undefined,{granularity:'grapheme'});
 export function focusExcerpt(text:string,question:string,limit:number){

@@ -1,5 +1,11 @@
 import {expect,test,type Page} from '@playwright/test';
 
+async function returnToChat(page:Page){
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('button',{name:'Back to chat',exact:true}).click();
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
+}
+
 async function openSettingsItem(page:Page,name:string){
  const item=page.getByRole('button',{name,exact:true});
  if(!(await item.isVisible()))await page.locator('.settings-more > summary').click();
@@ -14,6 +20,11 @@ test('a custom package can explicitly select the device clock',async({page})=>{
  await expect(page.getByText('Tools/user.my-tool/SKILL.md',{exact:true})).toBeVisible();
  const body=await page.evaluate(async()=>{const {KnowledgeStore}=await import('/src/knowledge-store.ts');const store=new KnowledgeStore();try{return (await store.all()).find((note:any)=>note.revisions.at(-1).path==='Tools/user.my-tool/SKILL.md')?.revisions.at(-1).body;}finally{store.close();}});
  expect(JSON.parse(body.split('\n')[1]).capabilities).toEqual(['time.now']);
+ await returnToChat(page);
+ await expect(page.getByRole('group',{name:'Input file',exact:true})).toHaveCount(0);
+ await page.reload();
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
+ await expect(page.getByRole('group',{name:'Input file',exact:true})).toHaveCount(0);
 });
 
 test('unsaved tool source survives closing and protects app refresh until explicitly discarded',async({page})=>{
@@ -291,6 +302,10 @@ test('a custom tool is stored and added to the active profile in one save withou
  await page.getByRole('button',{name:'Open user.ui-check'}).click();
  await expect(page.getByRole('button',{name:'Open SKILL.md'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Open tool.js'})).toBeVisible();
+ await page.getByRole('button',{name:'Open SKILL.md',exact:true}).click();
+ await expect(page.getByText('Tools/user.ui-check/SKILL.md',{exact:true})).toBeVisible();
+ await returnToChat(page);
+ await expect(page.getByRole('group',{name:'Input file',exact:true})).toContainText('SKILL.md · v1');
  await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings'}).click();
  await openSettingsItem(page,'Tools');await page.getByRole('button',{name:'Create tool package'}).click();
  await page.getByRole('textbox',{name:'Tool ID',exact:true}).fill('user.ui-check');await page.getByRole('button',{name:'Save files'}).click();
@@ -298,7 +313,19 @@ test('a custom tool is stored and added to the active profile in one save withou
 });
 
 test('tool import requires review, cancellation is inert and confirmation enables the package',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings'}).click();
+ await page.goto('/');
+ const menu=page.getByRole('button',{name:'Input',exact:true});
+ await menu.click();await page.getByRole('menuitem',{name:'Memory',exact:true}).click();
+ await page.getByRole('button',{name:'Open Inbox',exact:true}).click();
+ await page.getByRole('button',{name:'New file'}).click();
+ await page.getByRole('textbox',{name:'File name'}).fill('Working note');
+ await page.getByRole('textbox',{name:'New file content'}).fill('The original scope');
+ await page.getByRole('dialog',{name:'New file'}).getByRole('button',{name:'Save',exact:true}).click();
+ await returnToChat(page);
+ const pin=page.getByRole('group',{name:'Input file',exact:true});
+ await expect(pin).toContainText('Working note.md · v1');
+ await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep this draft');
+ await menu.click();await page.getByRole('menuitem',{name:'Settings'}).click();
  await openSettingsItem(page,'Tools');await page.getByRole('button',{name:'Import SKILL.md + tool.js'}).click();
  const skill='---\n{"id":"user.imported","version":1,"title":"Imported lookup","inputSchema":{"type":"object","required":["query"],"additionalProperties":false,"properties":{"query":{"type":"string","minLength":1,"maxLength":80}}},"capabilities":["memory.search"]}\n---\n\nSearch local notes.\n';
  const selectFiles=()=>page.getByLabel('Custom tool source files').setInputFiles([{name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from(skill)},{name:'tool.js',mimeType:'text/javascript',buffer:Buffer.from('({input,capabilities})=>capabilities.memorySearch(input.query)')}]);
@@ -320,4 +347,11 @@ test('tool import requires review, cancellation is inert and confirmation enable
  await page.getByRole('button',{name:'Save and enable',exact:true}).click();
  await expect(page.getByLabel('Tool import review')).toHaveCount(0);
  const afterSave=await storedState();expect(afterSave.enabledTools).toContain('user.imported');expect(afterSave.paths).toEqual(['Tools/user.imported/SKILL.md','Tools/user.imported/tool.js'].sort());
+ await expect(page.getByText('Tools/user.imported/SKILL.md',{exact:true})).toBeVisible();
+ await returnToChat(page);
+ await expect(pin).toContainText('Working note.md · v1');
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep this draft');
+ await page.reload();
+ await expect(pin).toContainText('Working note.md · v1');
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep this draft');
 });

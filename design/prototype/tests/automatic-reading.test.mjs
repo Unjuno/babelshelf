@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareOriginal,originalRef,originalNote,originalKey} from '../src/original-assets.ts';
+import {OriginalLinkIndex,prepareOriginal,originalRef,originalNote,originalKey} from '../src/original-assets.ts';
 import {makeOcrText} from '../src/ocr-text.ts';
 import {makePdfText} from '../src/pdf-text.ts';
 import {makeTranscript} from '../src/speech-transcript.ts';
@@ -40,7 +40,7 @@ test('audio/video extraction becomes separate current text evidence, preserving 
  for(const [name,mime] of [['voice.wav','audio/wav'],['clip.webm','video/webm']]){
   const asset=await raw(name,mime),controller=new AbortController(),events=[],value=await readInputOriginal(asset,policy,{speech:async a=>makeTranscript(a,2000,{text:'The copper code is Maple 42.',chunks:[{text:'The copper code is Maple 42.',timestamp:[0,2]}]})},controller.signal,()=>{},record(events,controller.signal));
   assert.equal(value.reading.kind,'speech');assert.match(value.status,/extracted/i);if(asset.kind==='video')assert.match(value.status,/frames not processed/i);
-  const runs=[{key:originalKey(asset.id),value:asset}],notes=[originalNote(asset),...buildInputReadings([value.reading],runs)],dialogue=appendTurn(emptyDialogue(),{id:'turn',user:'What is the code?',attachments:[{id:asset.id,name:asset.name,kind:asset.kind,status:value.status,asset:originalRef(asset),reading:readingRef(value.reading)}]});validateInputReadings(dialogue,notes,runs);const evidence=readingEvidence(notes,[readingRef(value.reading)],'copper');assert.ok(evidence.length);if(asset.kind==='video')assert.match(evidence[0].coverage,/audio.only/i);
+  const runs=[{key:originalKey(asset.id),value:asset}],notes=[originalNote(asset),...buildInputReadings([value.reading],runs)],dialogue=appendTurn(emptyDialogue(),{id:'turn',user:'What is the code?',attachments:[{id:asset.id,name:asset.name,kind:asset.kind,status:value.status,asset:originalRef(asset),reading:readingRef(value.reading)}]});validateInputReadings(dialogue,new OriginalLinkIndex(notes,runs));const evidence=readingEvidence(notes,[readingRef(value.reading)],'copper');assert.ok(evidence.length);if(asset.kind==='video')assert.match(evidence[0].coverage,/audio.only/i);
  }
 });
 test('Stop while extracting or persisting completion propagates and never becomes a normal unread fallback',async()=>{

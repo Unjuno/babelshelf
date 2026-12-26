@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {ReaderOperationClient} from '../src/reader-operation-client.ts';
-import {prepareOriginal} from '../src/original-assets.ts';
+import {OriginalLinkIndex,prepareOriginal,originalKey} from '../src/original-assets.ts';
 import {ocrManifest,ocrModelPins} from '../src/ocr-assets.ts';
 import {ocrRegions,makeOcrText,validateOcrText,validateOcrLinks} from '../src/ocr-text.ts';
 import {buildPdfPageText,makePdfText,validatePdfText,validatePdfLinks,pdfCitationPage} from '../src/pdf-text.ts';
@@ -77,11 +77,11 @@ test('ocrRegions caps at 10000 regions and validateOcrText / validateOcrLinks re
  assert.throws(() => validateOcrText({...valid, original: undefined}, asset), /OCR extraction metadata invalid/);
  assert.throws(() => validateOcrText({...valid, regions: [null]}, asset), /OCR text region invalid/);
  assert.throws(
-  () => validateOcrLinks([{id: 'n1', mediaSource: valid.original, ocrText: valid, visionText: {}, revisions: [{body: 'hello'}]}], [{key: 'k', value: asset}]),
+  () => validateOcrLinks(new OriginalLinkIndex([{id: 'n1', mediaSource: valid.original, ocrText: valid, visionText: {}, revisions: [{body: 'hello'}]}],[{key: originalKey(asset.id), value: asset}])),
   /OCR original unavailable/
  );
  assert.throws(
-  () => validateOcrLinks([{id: 'n1', mediaSource: valid.original, ocrText: valid, revisions: []}], [{key: 'k', value: asset}]),
+  () => validateOcrLinks(new OriginalLinkIndex([{id: 'n1', mediaSource: valid.original, ocrText: valid, revisions: []}],[{key: originalKey(asset.id), value: asset}])),
   /OCR original text changed/
  );
 });
@@ -99,7 +99,7 @@ test('pdf-text guards malformed viewports, null pages/regions, visionText exclus
  assert.throws(() => validatePdfText({...valid, original: undefined}, asset), /PDF extraction metadata invalid/);
  assert.throws(() => validatePdfText({...valid, schema: 1, totalPages: 1, status: 'complete', pages: [null]}, asset), /PDF page range invalid/);
  assert.throws(
-  () => validatePdfLinks([{id: 'n1', mediaSource: valid.original, pdfText: valid, visionText: {}, revisions: [{body: valid.text}]}], [{key: 'k', value: asset}]),
+  () => validatePdfLinks(new OriginalLinkIndex([{id: 'n1', mediaSource: valid.original, pdfText: valid, visionText: {}, revisions: [{body: valid.text}]}],[{key: originalKey(asset.id), value: asset}])),
   /PDF original unavailable/
  );
 

@@ -1,6 +1,6 @@
 import {validateActivity} from './harness-activity.ts';
 import type {ActivityRecord} from './activity-contract.ts';
-import {conversationDialogueEntries} from './conversation-sessions.ts';
+import type {Dialogue,DialogueTurn} from './dialogue-contract.ts';
 
 // New records coexist with inline legacy turn.activity; no migration deletes or
 // rewrites old receipts. The production tracer pages new overflow events here.
@@ -27,12 +27,14 @@ export function validateTurnActivityIndex(key:string,value:any):asserts value is
  if(!value||!exact(value,['schema','type','turnId','id','page'])||value.schema!==1||value.type!=='turn-activity-index'||key!==turnActivityIndexKey(value.turnId,value.id)||!Number.isSafeInteger(value.page)||value.page<0)throw Error('Invalid activity index');
 }
 
-/** Backup validation rejects missing pages, duplicate IDs and dangling indexes. */
-export function validateTurnActivityBackup(settings:{key:string;value:any}[],runs:{key:string;value:any}[]){
+/** Return canonical page order only after checking every page, count and index. */
+export function validateTurnActivityBackup(dialogues:readonly {dialogue:Dialogue}[],runs:{key:string;value:any}[]):ReadonlyMap<string,readonly TurnActivityPage[]>{
+ const pages=new Map<string,TurnActivityPage[]>();
  const entries=runs.filter(({key,value})=>key.startsWith(prefix)||['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type));
- if(!entries.length)return;
- const turns=new Map<string,any>(conversationDialogueEntries(settings).flatMap(({dialogue})=>dialogue.turns.map((turn:any)=>[turn.id,turn] as [string,any])));
- const metas=new Map<string,TurnActivityMeta>(),pages=new Map<string,TurnActivityPage[]>(),indexes=new Map<string,TurnActivityIndex>();
+ if(!entries.length)return pages;
+ const turns=new Map<string,DialogueTurn>();
+ for(const {dialogue} of dialogues)for(const turn of dialogue.turns)turns.set(turn.id,turn);
+ const metas=new Map<string,TurnActivityMeta>(),indexes=new Map<string,TurnActivityIndex>();
  for(const {key,value} of entries){
   if(value?.type==='turn-activity-meta'){validateTurnActivityMeta(key,value);if(metas.has(value.turnId))throw Error('Duplicate activity metadata');metas.set(value.turnId,value);}
   else if(value?.type==='turn-activity-page'){validateTurnActivityPage(key,value);const list=pages.get(value.turnId)??[];list.push(value);pages.set(value.turnId,list);}
@@ -50,4 +52,5 @@ export function validateTurnActivityBackup(settings:{key:string;value:any}[],run
  }
  for(const turnId of pages.keys())if(!metas.has(turnId))throw Error('Dangling activity page');
  if(total!==indexes.size)throw Error('Dangling activity index');
+ return pages;
 }

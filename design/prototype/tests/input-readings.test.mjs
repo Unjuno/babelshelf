@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareOriginal,originalRef,originalNote,originalKey} from '../src/original-assets.ts';
+import {OriginalLinkIndex,prepareOriginal,originalRef,originalNote,originalKey} from '../src/original-assets.ts';
 import {makeOcrText} from '../src/ocr-text.ts';
 import {makePdfText} from '../src/pdf-text.ts';
 import {createNote,reviseNote,withdrawNote} from '../../../dist/core.js';
 import {buildInputReadings,validateInputReadings,readingEvidence,readingRef,routeInputRequest} from '../src/input-readings.ts';
-import {emptyDialogue,appendTurn} from '../src/conversation.ts';
-import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
+import {emptyDialogue,appendTurn,validateDialogue} from '../src/conversation.ts';
+import {makeStateBackup,parseStateBackup,validateState} from '../src/backup-state.ts';
+import {CONVERSATION_SESSIONS_KEY,conversationDialogueKey} from '../src/conversation-sessions.ts';
+import {stateHash} from '../src/backup-hash.ts';
 // Metadata fixtures exercise provenance/selection, not real OCR or PDF extraction.
 async function fixture(){const raw=await prepareOriginal(new File(['png'],'page.png',{type:'image/png'}),'image-input');const value=makeOcrText(raw,'eng',{width:100,height:100,processedWidth:100,processedHeight:100,frame:0,orientation:'browser-decoded'},'The violet code is CEDAR-5821.',[]);const review={kind:'ocr',id:'reading-input',value};const runs=[{key:originalKey(raw.id),value:raw}],notes=[originalNote(raw),...buildInputReadings([review],runs)];return {raw,review,runs,notes};}
 
@@ -61,8 +63,8 @@ test('reviewed input produces separate immutable extraction; wrong source, dupli
 });
 test('submitted reading links survive backup and historical edits, but forged cross-attachment refs and missing metadata fail',async()=>{
  const {raw,review,runs,notes}=await fixture(),turn={id:'input-turn',user:'What is the code?',attachments:[{id:raw.id,name:raw.name,kind:raw.kind,status:'Image text reviewed',asset:originalRef(raw),reading:readingRef(review)}]},dialogue=appendTurn(emptyDialogue(),turn);
- validateInputReadings(dialogue,notes,runs);const pack=await makeStateBackup({notes,settings:[{key:'ui-v1-dialogue',value:dialogue}],runs});const restored=await parseStateBackup(JSON.stringify(pack));assert.deepEqual(restored.settings[0].value.turns[0].attachments[0].reading,readingRef(review));
- const edited=[notes[0],reviseNote(notes[1],{body:'Corrected'},1)];validateInputReadings(dialogue,edited,runs);const withdrawn=[notes[0],withdrawNote(notes[1],1)];validateInputReadings(dialogue,withdrawn,runs);
+ validateInputReadings(dialogue,new OriginalLinkIndex(notes,runs));const pack=await makeStateBackup({notes,settings:[{key:'ui-v1-dialogue',value:dialogue}],runs});const restored=await parseStateBackup(JSON.stringify(pack));assert.deepEqual(restored.settings[0].value.turns[0].attachments[0].reading,readingRef(review));
+ const edited=[notes[0],reviseNote(notes[1],{body:'Corrected'},1)];validateInputReadings(dialogue,new OriginalLinkIndex(edited,runs));const withdrawn=[notes[0],withdrawNote(notes[1],1)];validateInputReadings(dialogue,new OriginalLinkIndex(withdrawn,runs));
  for(const change of [a=>a.reading.noteId=raw.id,a=>a.reading.kind='pdf',a=>a.reading.revision=2,a=>a.asset.id='other']){const bad=structuredClone(pack);change(bad.payload.settings[0].value.turns[0].attachments[0]);bad.sha256=stateHash(bad.payload);await assert.rejects(parseStateBackup(JSON.stringify(bad)));}
 });
 test('current input grounding selects supplied files including later text, never unrelated old notes or withdrawn/revised evidence',async()=>{
@@ -109,4 +111,82 @@ test('atomic submission and backup use the same unique derived reading kind',asy
  const {review,notes}=await fixture();assert.equal(inputReadingKind(notes[1]),'ocr');assert.equal(inputReadingKind(notes[0]),undefined);
  assert.equal(inputReadingKind({visionText:{text:'observations'}}),'vision');assert.equal(inputReadingKind({pdfText:{}}),'pdf');assert.equal(inputReadingKind({transcription:{}}),'speech');
  assert.equal(inputReadingKind({...notes[1],visionText:{text:'conflicting'}}),undefined);
+});
+
+test('malformed reading containers and revisions fail with a bounded link error',()=>{
+ const badLink={name:'Error',message:'Input reading link invalid'};
+ for(const turns of ['not a list',3,null,[null],[[]],[{attachments:'oops'}],[{attachments:null}],[{attachments:[null]}],[{attachments:[[]]}],[{attachments:[{reading:null}]}]]){
+  assert.throws(()=>validateInputReadings({turns},new OriginalLinkIndex([],[])),badLink,JSON.stringify(turns));
+ }
+ const reading={kind:'ocr',noteId:'n1',revision:1},asset={id:'a',revision:1,sha256:'0'.repeat(64)};
+ for(const revisions of [[null],{},'bad']){
+  assert.throws(()=>validateInputReadings({turns:[{attachments:[{reading,asset}]}]},new OriginalLinkIndex([{id:'n1',revisions}],[])),badLink);
+ }
+ for(const dialogue of [undefined,{}, {turns:[{}, {attachments:[]}]}])assert.doesNotThrow(()=>validateInputReadings(dialogue,new OriginalLinkIndex([],[])));
+});
+
+test('stored conversations and backups reject malformed attachments before reading original or voice links',()=>{
+ const time='2026-11-14T00:00:00.000Z';
+ const index={schema:1,activeId:'current',sessions:['current','archive'].map(id=>({id,name:id,createdAt:time,updatedAt:time}))};
+ const linkError={name:'Error',message:'Invalid dialogue attachments'};
+ assert.throws(()=>validateDialogue({...emptyDialogue(),turns:[null]}),{name:'Error',message:'Conversation data invalid'});
+ for(const attachments of [null,4,{},'text',[null],[[]],[{id:'input',name:'page.pdf',kind:'file'}]]){
+  const bad={...emptyDialogue(),turns:[{id:'turn',user:'read',attachments}]};
+  const legacy=[{key:'ui-v1-dialogue',value:bad}];
+  const archived=[{key:CONVERSATION_SESSIONS_KEY,value:index},{key:'ui-v1-dialogue',value:emptyDialogue()},{key:conversationDialogueKey('archive'),value:bad}];
+  assert.throws(()=>validateDialogue(bad),linkError);
+  for(const settings of [legacy,archived]){
+   const before=structuredClone(settings);
+   assert.throws(()=>validateState({notes:[],settings,runs:[]}),linkError);
+   assert.deepEqual(settings,before);
+  }
+ }
+});
+
+test('each validation reads original bytes once and checks every media identity, including same-ID replacements',async t=>{
+ const {raw,review,runs,notes}=await fixture();
+ const {validateOcrText}=await import('../src/ocr-text.ts');
+ const copies=Array.from({length:8},(_,i)=>({...review,id:'copy-'+i}));
+ const state={notes:[...notes,...buildInputReadings(copies,runs)],settings:[],runs};
+ const decoded=t.mock.method(globalThis,'atob');
+ validateState(state);
+ assert.equal(decoded.mock.callCount(),1);
+ const changed=state.notes.at(-1);
+ changed.ocrText.original.sha256='f'.repeat(64);
+ assert.throws(()=>validateState(state),/Original identity changed/);
+ assert.equal(decoded.mock.callCount(),2);
+ changed.ocrText.original.sha256=raw.sha256;
+ const index=new OriginalLinkIndex(notes,runs);
+ raw.data=btoa('bad');
+ assert.throws(()=>validateOcrText(review.value,raw,index),/Original verification failed/);
+ assert.throws(()=>validateState(state),/Original verification failed/);
+});
+
+test('backup original lookup work stays independent of the number of conversations and derived notes',async()=>{
+ const {raw,review,runs,notes}=await fixture();
+ const time='2026-11-14T00:00:00.000Z';
+ const attachment={id:raw.id,name:raw.name,kind:raw.kind,status:'Image text reviewed',asset:originalRef(raw),reading:readingRef(review)};
+ function measure(total,derived){
+  const sessions=Array.from({length:total},(_,i)=>({id:'s'+i,name:'Conversation '+i,createdAt:time,updatedAt:time}));
+  const settings=[{key:CONVERSATION_SESSIONS_KEY,value:{schema:1,activeId:'s0',sessions}},
+   ...sessions.map(({id},i)=>({
+    key:i?conversationDialogueKey(id):'ui-v1-dialogue',
+    value:appendTurn(emptyDialogue(),{id:'turn-'+i,user:'Read it',attachments:[structuredClone(attachment)]})
+   }))];
+  let visits=0;
+  const first={key:'other-run',value:{kind:'unrelated'}},rows=[first,...runs];
+  Object.defineProperty(rows,0,{get(){visits++;return first;}});
+  const copies=Array.from({length:derived},(_,i)=>({...review,id:'reading-copy-'+i}));
+  const state={notes:[...notes,...buildInputReadings(copies,runs)],settings,runs:rows};
+  validateState(state);
+  return {visits,state};
+ }
+ const single=measure(1,0);
+ const many=measure(8,0),repeated=measure(1,8);
+ assert.ok(single.visits>0);
+ assert.deepEqual({sessions:many.visits,derived:repeated.visits},{sessions:single.visits,derived:single.visits},
+  'archived conversations and derived notes must not rescan the raw run list');
+ const archived=many.state.settings.at(-1).value;
+ archived.turns[0].attachments[0].asset.sha256='0'.repeat(64);
+ assert.throws(()=>validateState(many.state),/Original reference invalid/);
 });

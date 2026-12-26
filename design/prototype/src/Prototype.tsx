@@ -187,6 +187,7 @@ type Schedule = TaskView;
 type Attachment = ComposerAttachment;
 type ItemTarget = MemoryScreenTarget;
 type Note = NoteView;
+type NoteOpenMode='input'|'preview';
 
 const HuggingFacePicker=lazy(()=>import('./HuggingFacePicker').then(module=>({default:module.HuggingFacePicker})));
 const DiagnosticsSettings=lazy(()=>import('./DiagnosticsSettings').then(module=>({default:module.DiagnosticsSettings})));
@@ -217,9 +218,11 @@ export default function Prototype() {
  const [initialView]=useState(readViewLocation);const [page,setPage]=useState<Page>(initialView.page);const [draft,setDraft,draftError]=useComposerDraft();
  const [deviceStorage,setDeviceStorage]=useState<DeviceStorage|null>(null),[storageProtectionBusy,setStorageProtectionBusy]=useState(false),[storageProtectionMessage,setStorageProtectionMessage]=useState('');
  const textDeviceDiagnostic=useTextDeviceCheck(),{result:textDeviceCheck,checking:textDeviceChecking,error:textDeviceError}=textDeviceDiagnostic;
- const [messages,setMessages]=useState<DialogueDisplayGroup[]>([]),[visibleMessageCount,setVisibleMessageCount]=useState(RECENT_CHAT_TURNS),[opened,setOpenedState]=useState<string|null>(null);
+ const [messages,setMessages]=useState<DialogueDisplayGroup[]>([]),[visibleMessageCount,setVisibleMessageCount]=useState(RECENT_CHAT_TURNS),[opened,setOpenedState]=useState<{id:string;mode:NoteOpenMode}|null>(null);
  const lastRenderedTurnCount=useRef(0);
- const historyEpoch=useRef(0);function setOpened(id:string|null){previewSelection.current.cancel();historyEpoch.current++;setOpenedState(id);}
+ const historyEpoch=useRef(0);function setOpened(id:string|null,mode:NoteOpenMode='input'){
+  previewSelection.current.cancel();historyEpoch.current++;setOpenedState(id===null?null:{id,mode});
+ }
  const previewSelection=useRef(new PreviewSelection()),previewMounted=useRef(true);
  const dialogue=useRef<Dialogue>(emptyDialogue()),storedDialogue=useRef<Dialogue|undefined>(undefined),sendLock=useRef(false),liveAttachments=useRef(new Map<string,Attachment>());
  const conversationElement=useRef<HTMLElement>(null),composerElement=useRef<HTMLDivElement>(null);const [composerHeight,setComposerHeight]=useState(0);
@@ -697,7 +700,7 @@ export default function Prototype() {
  const files=useRef<HTMLInputElement>(null), mediaFiles=useRef<HTMLInputElement>(null), cameraFiles=useRef<HTMLInputElement>(null), toolPackageImport=useRef<HTMLInputElement>(null);
  const home=useRef<HTMLButtonElement>(null);
  useEffect(()=>{if(sheet)keyboard.hide();},[sheet]);
- const current=notes.find(n=>n.id===opened);
+ const current=notes.find(n=>n.id===opened?.id);
  const editorDirty=memoryFileEdit.isDirty();
  // Register unsaved-file protection in the commit phase. A passive effect can
  // run after the new attachment is already visible, leaving a short window in
@@ -710,11 +713,11 @@ export default function Prototype() {
  }
  function beginEdit(note:Note){memoryFileEdit.begin(note);}
  useEffect(()=>{
-  if(current){const pin={noteId:current.id,revision:current.version},previous=dialogue.current.currentFile;pendingWorkingFile.current=pin;if(previous?.noteId!==pin.noteId||previous.revision!==pin.revision)toast(`Input file changed · ${current.path} · v${pin.revision}`);}
+  if(current&&opened?.mode==='input'){const pin={noteId:current.id,revision:current.version},previous=dialogue.current.currentFile;pendingWorkingFile.current=pin;if(previous?.noteId!==pin.noteId||previous.revision!==pin.revision)toast(`Input file changed · ${current.path} · v${pin.revision}`);}
   if(!dialogueReady||sendLock.current||sending||!pendingWorkingFile.current)return;
   const pin=pendingWorkingFile.current;pendingWorkingFile.current=undefined;
   void fileFocusQueue.current!.select(pin).catch(e=>setDialogueError(e.message));
- },[current?.id,current?.version,dialogueReady,sending]);
+ },[current?.id,current?.version,opened?.mode,dialogueReady,sending]);
  function toast(text:string,undoId?:string){toastQueue.enqueue(runtimeStatus(text),undoId);} function dismissNotice(){toastQueue.dismissActive();}
  function navigate(next:Page){requestEditorExit(()=>{previewSelection.current.cancel();keyboard.hide();setPage(next);if(next==='settings')setSettingsPanel(null);if(next==='memory'){setMemoryScope('home');setActiveFolder('');setQuery('');}setOpened(null);memoryFileEdit.close();home.current?.focus({preventScroll:true});});}
  function chooseMediaFiles(accept:string){keyboard.hide();if(!mediaFiles.current)return;toast('Choose files to attach');mediaFiles.current.accept=accept;mediaFiles.current.click();}
@@ -722,7 +725,7 @@ export default function Prototype() {
   previewSelection.current.cancel();keyboard.hide();setPage('settings');setSettingsPanel('models');setOpened(null);memoryFileEdit.close();
   requestAnimationFrame(()=>{const section=document.querySelector<HTMLElement>(`[data-model-role="${role}"]`);section?.scrollIntoView({block:'center',behavior:'smooth'});section?.focus({preventScroll:true});});
  });}
- function openNote(id:string,path?:string){requestEditorExit(()=>{keyboard.hide();setPage('memory');setOpened(id);memoryFileEdit.close();setMemoryScope('folder');setActiveFolder((path??notes.find(n=>n.id===id)?.path)?.split('/').slice(0,-1).join('/')??'');});}
+ function openNote(id:string,path?:string,mode:NoteOpenMode='input'){requestEditorExit(()=>{keyboard.hide();setPage('memory');setOpened(id,mode);memoryFileEdit.close();setMemoryScope('folder');setActiveFolder((path??notes.find(n=>n.id===id)?.path)?.split('/').slice(0,-1).join('/')??'');});}
  async function openSearchResult(id:string){
   try{const current=await previewSelection.current.load(async()=>{const fresh=await refreshSnapshot();return fresh.find(note=>note.id===id)??null;});
    if(current===undefined)return;if(!current){toast('File unavailable');return;}openNote(current.id,current.path);
@@ -1166,6 +1169,14 @@ export default function Prototype() {
  async function openToolTest(id:string){keyboard.hide();try{await flushStorage();const [{toolTestSources},{inspectCustomToolPackage}]=await Promise.all([import('./custom-tool-test'),import('./custom-tool-package')]);const sources=toolTestSources(await knowledge.views(),id),pkg=await inspectCustomToolPackage(sources);setToolTest({pkg,sources});setSheet('tool-test');}catch(error){toast((error as Error).message||'Tool files unavailable');}}
  function startToolPackage(){setToolImportReview(null);setCreationError('');keyboard.hide();setSheet('tool-package');}
  function startToolPackageFromChat(idea:string){startToolPackage();if(toolPackageDirty){toast('Draft kept · save or discard it first');return;}updateToolPackageDraft({idea});}
+ async function showInstalledTool(note:Note,action:'saved'|'imported'){
+  if(action==='saved')clearToolPackageDraft();else setToolImportReview(null);
+  await refreshStorage();setSheet(null,action==='imported');navigate('memory');
+  // Installation shows the guide for inspection. Only a later file selection
+  // should make it the scope of a chat request.
+  openNote(note.id,note.path,'preview');
+  toast('Tool '+action+' · ready in '+activeHarnessProfile.label);
+ }
  async function saveToolPackage(){
   if(fileSaver.current.busy||!storageReady)return;if(!metadataReady)return toast('Saving');setCreationError('');setFileSaving(true);
   try{
@@ -1174,7 +1185,7 @@ export default function Prototype() {
    const files=createCustomToolPackageFiles({id:toolPackageId.trim(),title:toolPackageTitle,instructions:toolPackageInstructions,code:toolPackageCode,capabilities:toolPackageCapabilities,inputSchema});
    await inspectCustomToolPackage(files);
    const id=toolPackageId.trim(),result=await installCustomToolPackage({...toolPackageInstallPorts,files,id});
-   if(!result)return;clearToolPackageDraft();await refreshStorage();setSheet(null);navigate('memory');openNote(result.note.id,result.note.path);toast('Tool saved · ready in '+activeHarnessProfile.label);
+   if(result)await showInstalledTool(result.note,'saved');
   }catch(error){try{await refreshStorage();}catch{}setCreationError((error as Error).message);}
   finally{setFileSaving(false);}
  }
@@ -1194,7 +1205,8 @@ export default function Prototype() {
   try{
    const {inspectCustomToolPackage}=await import('./custom-tool-package.ts'),{installCustomToolPackage}=await import('./custom-tool-package-install.ts'),verified=await inspectCustomToolPackage(review.files);
    if(verified.sha256!==review.pkg.sha256)throw Error('Tool package changed · select the files again');
-   const result=await installCustomToolPackage({...toolPackageInstallPorts,files:review.files,id:verified.id});if(!result)return;setToolImportReview(null);await refreshStorage();setSheet(null,true);navigate('memory');openNote(result.note.id,result.note.path);toast('Tool imported · ready in '+activeHarnessProfile.label);
+   const result=await installCustomToolPackage({...toolPackageInstallPorts,files:review.files,id:verified.id});
+   if(result)await showInstalledTool(result.note,'imported');
   }catch(error){try{await refreshStorage();}catch{}setCreationError((error as Error).message||'Tool package could not be imported');}
   finally{setFileSaving(false);}
  }

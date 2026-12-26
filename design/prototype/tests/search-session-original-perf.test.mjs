@@ -60,5 +60,5 @@ test('validateOriginalLinks validates text and binary originals while reusing ve
  const binAsset=await prepareOriginal(new File([new Uint8Array([1,2,3,4])],'pic.png',{type:'image/png'}),'orig-bin-1');
  const notes=[originalNote(textAsset),originalNote(binAsset)];
  const runs=[{key:originalKey(textAsset.id),value:textAsset},{key:originalKey(binAsset.id),value:binAsset}];
- assert.doesNotThrow(()=>validateOriginalLinks(notes,[],runs));
+ assert.doesNotThrow(()=>validateOriginalLinks(notes,runs));
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {prepareOriginal} from '../src/original-assets.ts';
+import {OriginalLinkIndex,prepareOriginal,originalKey} from '../src/original-assets.ts';
 import {makeTranscript,validateTranscript,validateTranscriptLinks} from '../src/speech-transcript.ts';
 import {transcribeOriginal} from '../src/speech-input.ts';
 import {videoFramePlan} from '../src/video-frame-plan.ts';
@@ -24,7 +24,7 @@ test('makeTranscript rejects null start timestamps instead of coercing to 0ms, a
  assert.throws(() => validateTranscript({...valid, original: undefined}, asset), /Transcript metadata invalid/);
  assert.throws(() => validateTranscript({...valid, segments: [null]}, asset), /Transcript time range invalid/);
  assert.throws(
-  () => validateTranscriptLinks([{id: 'n1', mediaSource: valid.original, transcription: valid, revisions: []}], [{key: 'k', value: asset}]),
+  () => validateTranscriptLinks(new OriginalLinkIndex([{id: 'n1', mediaSource: valid.original, transcription: valid, revisions: []}],[{key: originalKey(asset.id), value: asset}])),
   /Transcript original text changed/
  );
 });

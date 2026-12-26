@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createNote,makeBackup} from '../../../dist/core.js';
-import {makeStateBackup,parseStateBackup,planStateRestore} from '../src/backup-state.ts';
+import {makeStateBackup,parseStateBackup,planStateRestore,validateState} from '../src/backup-state.ts';
 import {CONVERSATION_SESSIONS_KEY,conversationDialogueKey} from '../src/conversation-sessions.ts';
 import {finishActivity,startActivity} from '../src/harness-activity.ts';
 import {turnActivityIndexKey,turnActivityMetaKey,turnActivityPageKey} from '../src/turn-activity-pages.ts';
@@ -58,4 +58,36 @@ test('planStateRestore new-only rejects new turn activity when a multi-session c
   ()=>planStateRestore(current,parsed,'new-only'),
   /New activity depends on a conflicting conversation/,
  );
+});
+
+test('paged activity reuses checked archived conversations and preserves cross-session identity checks',()=>{
+ const now='2026-12-01T00:00:00Z';
+ const sessions=['active','past'].map(id=>({id,name:id,createdAt:now,updatedAt:now}));
+ let visits=0;
+ const archived={id:'archived',get user(){visits++;return 'old question';}};
+ const active={id:'latest',user:'new question'};
+ const settings=[
+  {key:CONVERSATION_SESSIONS_KEY,value:{schema:1,activeId:'active',sessions}},
+  {key:'ui-v1-dialogue',value:{schema:1,revision:1,turns:[active]}},
+  {key:conversationDialogueKey('past'),value:{schema:1,revision:1,turns:[archived]}}
+ ];
+ const item=finishActivity(startActivity('knowledge.answer',{}),{output:{ok:true}});
+ const turnId=archived.id;
+ const runs=[
+  {key:turnActivityMetaKey(turnId),value:{schema:1,type:'turn-activity-meta',turnId,count:1}},
+  {key:turnActivityPageKey(turnId,0),value:{schema:1,type:'turn-activity-page',turnId,page:0,items:[item]}},
+  {key:turnActivityIndexKey(turnId,item.id),value:{schema:1,type:'turn-activity-index',turnId,id:item.id,page:0}}
+ ];
+ validateState({notes:[],settings,runs:[]});
+ const baseline=visits;visits=0;
+ validateState({notes:[],settings,runs});
+ assert.ok(baseline>0);
+ assert.equal(visits,baseline,'activity pages must not cause another pass over message content');
+ archived.activity=[item];
+ assert.throws(()=>validateState({notes:[],settings,runs}),/Duplicate activity identity/);
+ delete archived.activity;
+ active.id=archived.id;
+ assert.throws(()=>validateState({notes:[],settings,runs}),/Conversation turn identity is duplicated/);
+ active.id='latest';archived.id='different-turn';
+ assert.throws(()=>validateState({notes:[],settings,runs}),/Activity turn unavailable/);
 });

@@ -49,8 +49,8 @@ test('raw original fixes its first projection and required provenance; invented 
  for(const [name,type] of [['binary.png','image/png'],['original.txt','text/plain']]){
   const asset=await prepareOriginal(new File(['Real original'],name,{type})),note=originalNote(asset),runs=[{key:originalKey(asset.id),value:asset}];
   note.revisions[0].body='Invented extraction: FOO-919';delete note.attachmentText;
-  assert.throws(()=>validateOriginalLinks([note],[],runs),/provenance/i);
-  const missing=originalNote(asset);delete missing.originalAsset;assert.throws(()=>validateOriginalLinks([missing],[],runs),/original/i);
+  assert.throws(()=>validateOriginalLinks([note],runs),/provenance/i);
+  const missing=originalNote(asset);delete missing.originalAsset;assert.throws(()=>validateOriginalLinks([missing],runs),/original/i);
  }
 });
 test('a legacy note-only file cannot silently restore asset-linked notes without their original bytes',async()=>{
@@ -63,7 +63,7 @@ test('additional text formats preserve literal multilingual UTF8 and never execu
  for(const ext of ['csv','tsv','json','jsonl','ndjson','log','yaml','yml','toml','ini']){
   const asset=await prepareOriginal(new File([content],'data.'+ext,{type:'application/octet-stream'})),note=originalNote(asset);
   assert.equal(asset.kind,'text');assert.equal(note.revisions[0].body,content);assert.deepEqual(readOriginal(asset),new TextEncoder().encode(content));
-  validateOriginalLinks([note],[],[{key:originalKey(asset.id),value:asset}]);assert.equal(searchNotes([note],'PEONY-6084')[0].noteId,note.id);
+  validateOriginalLinks([note],[{key:originalKey(asset.id),value:asset}]);assert.equal(searchNotes([note],'PEONY-6084')[0].noteId,note.id);
  }
 });
 test('historical unsupported or media-classified new-format names keep their exact prior provenance',async()=>{

@@ -5,7 +5,8 @@ import {KnowledgeStore} from '../src/knowledge-store.ts';
 import {emptyDialogue,appendTurn} from '../src/conversation.ts';
 import {startActivity,finishActivity,persistTurnActivity,createTurnActivityTracer} from '../src/harness-activity.ts';
 import {makeStateBackup,parseStateBackup,planStateRestore} from '../src/backup-state.ts';
-import {turnActivityMetaKey,turnActivityPageKey} from '../src/turn-activity-pages.ts';
+import {turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,validateTurnActivityBackup} from '../src/turn-activity-pages.ts';
+import {removeLinkedActivityEntries} from '../src/memory-reference-cleanup.ts';
 
 test('paged activity storage preserves legacy receipts and survives backup and restore',async()=>{
  const store=new KnowledgeStore('paged-'+crypto.randomUUID()),restored=new KnowledgeStore('paged-restore-'+crypto.randomUUID());
@@ -122,4 +123,31 @@ test('IndexedDB quota failures roll back all receipt writes and never replay com
    const records=await store.turnActivities('turn-quota');assert.equal(records.length,1);assert.equal(records[0].status,'running','the committed start remains honestly incomplete when its finish cannot be stored');
   }finally{IDBObjectStore.prototype.put=nativePut;}
  }finally{store.close();}
+});
+
+test('reviewed cleanup visits unrelated run rows a constant number of times across linked turns',()=>{
+ function clean(count){
+  const turns=Array.from({length:count},(_,i)=>({id:'linked:履歴/ '+i,user:'keep this message'}));
+  const dialogue={schema:1,revision:1,turns};
+  let visits=0;
+  const unrelated={key:'local-record',value:{type:['turn-activity-meta'],turnId:turns[0].id}};
+  const rows=[{key:'other',get value(){visits++;return {type:'other'};}},unrelated];
+  for(const {id:turnId} of turns){
+   const item=finishActivity(startActivity('knowledge.answer',{source:{noteId:'withdrawn'}}),{output:{ok:true}});
+   rows.push(
+    {key:turnActivityMetaKey(turnId),value:{schema:1,type:'turn-activity-meta',turnId,count:1}},
+    {key:turnActivityPageKey(turnId,0),value:{schema:1,type:'turn-activity-page',turnId,page:0,items:[item]}},
+    {key:turnActivityIndexKey(turnId,item.id),value:{schema:1,type:'turn-activity-index',turnId,id:item.id,page:0}}
+   );
+  }
+  const pages=validateTurnActivityBackup([{dialogue}],rows);
+  const result=removeLinkedActivityEntries(rows,new Set(['withdrawn']),pages);
+  assert.equal(result.removed,count);
+  assert.equal(result.deletedKeys.size,3*count);
+  assert.deepEqual(result.rows,[{key:'other',value:{type:'other'}},unrelated]);
+  return visits;
+ }
+ const once=clean(1);
+ assert.ok(once>0);
+ assert.equal(clean(12),once);
 });

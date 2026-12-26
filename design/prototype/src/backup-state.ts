@@ -15,8 +15,7 @@ import {validateSettingsRestoreReceipt} from './settings-restore.ts';
 import {validateProcessing} from './processing-history.ts';
 import {validateTurnActivityBackup} from './turn-activity-pages.ts';
 import {validatePdfLinks} from './pdf-text.ts';
-import {validateInputReadings} from './input-readings.ts';
-import {validateVoiceInputs} from './voice-input.ts';
+import {validateInputLinks} from './input-readings.ts';
 import {validateTranscriptLinks} from './speech-transcript.ts';
 import type {Entry,StateSnapshot,StatePayload,RestoreConflict,StateRestorePlan,RestoreMode} from './backup-contract.ts';
 // Portable local data, never runtime readiness, executable tools or write authority.
@@ -24,13 +23,12 @@ import type {Entry,StateSnapshot,StatePayload,RestoreConflict,StateRestorePlan,R
 import {checkNotes,latest,reviseNote,parseBackup} from '../../../dist/core.js';
 // @ts-expect-error Shared paths are JavaScript.
 import {notePath} from '../../../dist/files.js';
-import {validateDialogue} from './conversation.ts';
 import {parsePreference,preferenceGroup,formatPreference} from './preference-records.ts';
 import {parseTask,taskDefinition,taskRunView,noticeView,validateNoticeLinks,validateRunCalculation} from './task-records.ts';
 import {verifyHistoricalCorrection,correctionOperationRaw} from './note-corrections.ts';
 import {memoryFolderPath} from './memory-paths.ts';
 import {validateOriginalLinks} from './original-assets.ts';
-import {conversationDialogueEntries,isConversationDialogueKey,CONVERSATION_SESSIONS_KEY,validateConversationSessions} from './conversation-sessions.ts';
+import {conversationDialogueEntries,isConversationDialogueKey} from './conversation-sessions.ts';
 
 const excluded=['model-assets','runtime-assets','unsaved-drafts','unpersisted-attachments'];
 export const MAX_BACKUP_BYTES=200000000;
@@ -55,9 +53,16 @@ function entries(list:Entry[]){
  for(const item of list){if(!item||typeof item.key!=='string'||!item.key||keys.has(item.key))throw Error('Invalid or duplicate backup key');keys.add(item.key);jsonOnly(item.value);}
 }
 export function validateState(state:StateSnapshot){
- jsonOnly(state);checkNotes(state.notes);entries(state.settings);entries(state.runs);const dialogues=conversationDialogueEntries(state.settings);validateOriginalLinks(state.notes,state.settings,state.runs);validateTranscriptLinks(state.notes,state.runs);validatePdfLinks(state.notes,state.runs);validateOcrLinks(state.notes,state.runs);validateVisionLinks(state.notes,state.runs);for(const {dialogue} of dialogues){validateVoiceInputs(dialogue,state.runs);validateInputReadings(dialogue,state.notes,state.runs);}
- validateTurnActivityBackup(state.settings,state.runs);
- const notesById=new Map<string,any>();for(const note of state.notes)if(!notesById.has(note.id))notesById.set(note.id,note);
+ jsonOnly(state);checkNotes(state.notes);entries(state.settings);entries(state.runs);
+ const dialogues=conversationDialogueEntries(state.settings);
+ const originals=validateOriginalLinks(state.notes,state.runs);
+ validateTranscriptLinks(originals);
+ validatePdfLinks(originals);
+ validateOcrLinks(originals);
+ validateVisionLinks(originals);
+ for(const {dialogue} of dialogues)validateInputLinks(dialogue,originals);
+ validateTurnActivityBackup(dialogues,state.runs);
+ const {notesById}=originals;
  const checkSourceRefs=createHistoricalSourceRefsValidator(state.notes);
  for(const n of state.notes){validateDialogueCopyRecord(n);const path=notePath(n),group=preferenceGroup(path);
   if(n.ui?.managed&&group)parsePreference(group,latest(n).body);
@@ -65,11 +70,17 @@ export function validateState(state:StateSnapshot){
   if(n.ui?.recordType==='execution'){const r=taskRunView(n);if(typeof r.startedAt!=='string'||!['running','succeeded','failed','stopped','missed','interrupted','skipped'].includes(r.status)||!notesById.get(r.taskId)?.revisions.some((v:any)=>v.version===r.taskRevision))throw Error('Invalid execution target');checkSourceRefs(r.sources??[]);for(const revision of n.revisions){const history=taskRunView({...n,revisions:[revision]});if(history.calculation!==undefined){validateRunCalculation(history);const source=notesById.get(history.taskId)?.revisions.find((v:any)=>v.version===history.taskRevision);if(!source||parseTask(source.body).prompt!==history.prompt||taskDefinition(parseTask(source.body))!==history.definition)throw Error('Invalid scheduled calculation target');}}}
   if(n.ui?.recordType==='notification')validateNoticeLinks(state.notes,n);
  }
+ for(const {dialogue} of dialogues){
+  if(dialogue.currentFile)validateWorkingFileLink(state.notes,dialogue.currentFile);
+  for(const turn of dialogue.turns){
+   if(turn.files!==undefined)validateFileResultLinks(state.notes,turn.files);
+   checkSourceRefs(turn.refs??[]);
+   checkSourceRefs(turn.results??[]);
+  }
+ }
  for(const {key,value} of state.settings){
   if(key===PENDING_CORRECTION_KEY)validatePendingCorrection(value);
   if(key===PENDING_NOTE_REVIEW_KEY)validatePendingNoteReview(value);
-  if(key==='ui-v1-dialogue'||isConversationDialogueKey(key)){const d=validateDialogue(value);if(d.currentFile)validateWorkingFileLink(state.notes,d.currentFile);for(const turn of d.turns){if(turn.files!==undefined)validateFileResultLinks(state.notes,turn.files);checkSourceRefs(turn.refs??[]);checkSourceRefs(turn.results??[]);if(turn.attachments!==undefined&&(!Array.isArray(turn.attachments)||turn.attachments.some(a=>!a||['id','name','kind','status'].some(k=>typeof (a as any)[k]!=='string'))))throw Error('Invalid dialogue attachments');}}
-  if(key===CONVERSATION_SESSIONS_KEY)validateConversationSessions(value);
   if(key==='ui-v1-folders'){if(!Array.isArray(value)||new Set(value).size!==value.length)throw Error('Invalid folder metadata');assertFolderNamespace(state.notes,value);for(const path of value){if(typeof path!=='string')throw Error('Invalid folder metadata');const parts=path.split('/');memoryFolderPath(parts.slice(0,-1).join('/'),parts.at(-1)!);}}
   if(key==='ui-v1-trash'){if(!Array.isArray(value))throw Error('Invalid recovery metadata');for(const batch of value){if(!batch||typeof batch.id!=='string'||typeof batch.label!=='string'||!Array.isArray(batch.notes)||!Array.isArray(batch.folders))throw Error('Invalid recovery metadata');for(const n of batch.notes)if(notesById.get(n.id)?.state!=='withdrawn')throw Error('Recovery target unavailable');}}
  }
