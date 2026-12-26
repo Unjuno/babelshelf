@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A442 | Request native LFM3 timing snapshots while generation is running | The pinned stream supplies cumulative timings before Stop and budget expiry. Existing Activity measurements consume only validated counters. | See ADR-A442 and the A442 [test results](TEST-RESULTS.txt). |
 | A441 | Measure missing runtime files before setup | Text and Decision review consume one bounded estimate. A verified app worker in the build cache remains usable under shared-cache quota pressure. | See ADR-A441 and the A441 [test results](TEST-RESULTS.txt). |
 | A440 | Use the downloader’s committed offset in setup and update estimates | The pinned store owns range alignment. The controller refreshes local file state after interrupted preparation. Review budgets honor retained ranges without treating partial weights as a verified model. | See ADR-A440 and the A440 [test results](TEST-RESULTS.txt). |
 | A439 | Defer automatic runtime checks while applying an update | Give the automatic Text, Decision and Vision checks one window in the app lifecycle. Controller changes still invalidate all readiness immediately. | See ADR-A439 and the A439 [test results](TEST-RESULTS.txt). |
@@ -218,6 +219,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A442 · Request native LFM3 timing snapshots while generation is running
+
+The adapter parsed stream timings but the LFM3 request only asked for prompt progress. A real interrupted request therefore reported elapsed time without a generation breakdown. Enable the pinned runtime’s per-token timings on the LFM3 path. Reuse the progress and Activity boundaries. Neither characters nor stream chunks are token counts. Keep the other engines, cache policy, deadlines, preview and Stop semantics unchanged.
 
 ## ADR-A441 · Measure missing runtime files before setup
 
