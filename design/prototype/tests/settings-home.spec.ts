@@ -431,3 +431,35 @@ test('a named palette edited in Memory appears as an explicit Appearance choice'
  await page.getByRole('button',{name:'Default',exact:true}).click();
  await expect(page.getByRole('button',{name:'Default',exact:true})).toHaveAttribute('aria-pressed','true');
 });
+
+test('feedback only clears the draft after a server receipt and separates worker refusal from HTTP 405',async({page})=>{
+ const requests:unknown[]=[];
+ await page.route('https://babelshelf-feedback-api.unjuno-org.workers.dev/v1/feedback',async route=>{
+  const headers={'access-control-allow-origin':'*','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'content-type','access-control-expose-headers':'X-BabelShelf-Failure'};
+  if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers});
+  requests.push(route.request().postDataJSON());
+  if(requests.length===1)return route.fulfill({status:405,headers:{...headers,'X-BabelShelf-Failure':'method'},body:'Method unavailable'});
+  if(requests.length===2)return route.fulfill({status:405,headers,json:{error:'method-not-allowed'}});
+  if(requests.length===3)return route.fulfill({status:200,headers,contentType:'text/html',body:'wrong route'});
+  return route.fulfill({status:201,headers,json:{ok:true}});
+ });
+ await page.goto('/');
+ const connection=page.getByRole('button',{name:/^(Online|Offline) · Tap to switch/});
+ if((await connection.innerText()).startsWith('Offline'))await connection.click();
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Send feedback',exact:true}).click();
+ const message=page.getByRole('textbox',{name:'Feedback message',exact:true}),button=page.getByRole('button',{name:'Send feedback',exact:true});
+ const status=page.locator('section[aria-label="Feedback"]').getByRole('status');
+ const draft='Do not discard my local draft';
+ await message.fill(draft);
+ for(const detail of ['App blocked feedback (405)','Feedback service returned 405','Delivery unconfirmed']){
+  await button.click();
+  await expect(status).toContainText(detail);
+  await expect(message).toHaveValue(draft);
+ }
+ await button.click();
+ await expect(status).toContainText('Sent · saved for product development');
+ await expect(message).toHaveValue('');
+ expect(requests).toEqual(Array(4).fill({message:draft,category:'usability',build:expect.stringMatching(/^.{0,64}$/)}));
+});

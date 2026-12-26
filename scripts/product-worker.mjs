@@ -190,7 +190,7 @@ self.addEventListener('fetch',event=>{
  if(request.method==='POST'&&FEEDBACK&&url.href===new URL(FEEDBACK,self.registration.scope).href&&request.credentials==='omit'&&request.redirect==='error'&&request.headers.get('content-type')==='application/json'){
   event.respondWith(externalRequest(event,true));return;
  }
- if(request.method!=='GET'){event.respondWith(new Response('Method unavailable',{status:405}));return;}
+ if(request.method!=='GET'){event.respondWith(new Response('Method unavailable',{status:405,headers:{'Cache-Control':'no-store','X-BabelShelf-Failure':'method'}}));return;}
  if(url.origin!==self.location.origin){event.respondWith(externalRequest(event));return;}
  // Keep the registration script reachable from a controlled page. Returning
  // without respondWith lets the browser fetch the current server copy; routing

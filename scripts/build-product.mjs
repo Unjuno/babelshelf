@@ -1,4 +1,5 @@
 import {productWorker} from './product-worker.mjs';
+import {feedbackEndpoint as resolveFeedbackEndpoint} from '../design/prototype/src/feedback-client.ts';
 import {semanticEmbeddingManifests} from '../design/prototype/src/semantic-embedding-manifest.ts';
 import {recoveryDocument,recoveryCSP} from './product-recovery.mjs';
 import {execFileSync} from 'node:child_process';
@@ -7,12 +8,19 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {assertPinnedRuntimeExcluded} from './runtime-redistribution-policy.mjs';
 const prototype=path.resolve('design/prototype');
+// Resolve once for both sides of the controlled POST. Vite's product root and
+// the parent build directory may have different .env files.
+const {loadEnv}=await import('../design/prototype/node_modules/vite/dist/node/index.js');
+const feedbackEndpoint=resolveFeedbackEndpoint(
+ loadEnv('production',path.join(prototype,'product'),'VITE_').VITE_FEEDBACK_API_URL,
+ loadEnv('production',prototype,'VITE_').VITE_FEEDBACK_API_URL
+);
 execFileSync(process.execPath,[path.join(prototype,'scripts/prepare-license-notices.mjs')],{stdio:'inherit'});
 execFileSync(process.execPath,['scripts/check-lfm.mjs'],{stdio:'inherit'});
 execFileSync(process.execPath,['scripts/check-lfm3-runtime.mjs'],{stdio:'inherit'});
 execFileSync(process.execPath,[path.join(prototype,'scripts/prepare-ocr-runtime.mjs')],{stdio:'inherit'});
 execFileSync(process.execPath,[path.join(prototype,'node_modules/typescript/bin/tsc'),'--project',path.join(prototype,'product/tsconfig.json')],{stdio:'inherit'});
-execFileSync(process.execPath,[path.join(prototype,'node_modules/vite/bin/vite.js'),'build','--config',path.join(prototype,'product.vite.config.ts')],{cwd:prototype,stdio:'inherit'});
+execFileSync(process.execPath,[path.join(prototype,'node_modules/vite/bin/vite.js'),'build','--config',path.join(prototype,'product.vite.config.ts')],{cwd:prototype,stdio:'inherit',env:{...process.env,VITE_FEEDBACK_API_URL:feedbackEndpoint}});
 const root=path.join(prototype,'dist/app'),files=[];
 // The iPhone report stalled during the pinned LFM3 runtime setup. Keep this
 // targeted so retryable chunks do not duplicate unrelated engine bundles.
@@ -78,8 +86,6 @@ const remote=[lfm3.file.url,lfm3IQ3M.file.url,lfm3Q8.file.url,...lfm.models.filt
 // The remote allowlist is part of the worker's behavior even when emitted app
 // assets and the worker template source are unchanged. Give that change a new
 // build ID so existing PWA registrations can receive the reviewed update.
-const {loadEnv}=await import('../design/prototype/node_modules/vite/dist/node/index.js');
-const feedbackEndpoint=(loadEnv('production',prototype,'VITE_').VITE_FEEDBACK_API_URL??'https://babelshelf-feedback-api.unjuno-org.workers.dev/v1/feedback').trim();
 const build=createHash('sha256').update(JSON.stringify(files)).update(workerSource).update(recoverySource).update(recoveryDocument).update(recoveryCSP).update(connectionPolicy).update(JSON.stringify(remote)).update(feedbackEndpoint).digest('hex').slice(0,16);
 const worker=productWorker({build,files,remote,feedbackEndpoint});
 await writeFile(path.join(root,'sw.js'),worker);await writeFile(path.join(root,'build.json'),JSON.stringify({build,files},null,2));
