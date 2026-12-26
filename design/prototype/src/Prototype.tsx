@@ -329,9 +329,6 @@ export default function Prototype() {
  useEffect(()=>{textDeviceDiagnostic.invalidate();},[model]);  const selectedCustomDecision=modelPreferences.customDecisionModels.find(m=>m.id===decisionModel);
  const decisionRuntime=runtimeAssets.status.decision;
  const decision=useDecision(decisionModel,modelPreferences.customDecisionModels,decisionRuntime==='ready');
- useEffect(()=>{
-  if(decision.enabled&&!decisionRuntime)void runtimeAssets.verify('decision').catch(()=>{});
- },[decision.enabled,decisionRuntime,runtimeAssets.verify]);
  const modelExecution=createModelExecutionManager({text:bonsai,decision,ensureRuntime:runtimeAssets.ensure});
  const modelRuntimeProgress=bonsai.busy?bonsai.progress:'';
  const modelLoadStagePinned=sending&&/^loading model…?$/i.test(chatProgress.trim());
@@ -345,9 +342,6 @@ export default function Prototype() {
  const [visionPreparationError,setVisionPreparationError]=useState('');
  useEffect(()=>{setVisionPreparationError('');runtimeAssets.invalidate('vision');},[visionModel,runtimeAssets.invalidate]);
  const visionRuntime=runtimeAssets.status.vision;
- useEffect(()=>{
-  if(visionModel&&!visionRuntime)void runtimeAssets.verify('vision').catch(()=>{});
- },[visionModel,visionRuntime,runtimeAssets.verify]);
  const visionAvailable=vision.ready&&visionRuntime==='ready',visionNeedsRuntime=vision.ready&&!visionAvailable;
  const textRuntimeRole=selectedTextRuntimeRole(model);
  const selectedRuntime=textRuntimeRole?runtimeAssets.status[textRuntimeRole]:undefined;
@@ -425,10 +419,15 @@ export default function Prototype() {
   return()=>{shellHealthProbe.current.cancel();container?.removeEventListener('controllerchange',check);};
  },[settingsPanel,offlineApp]);
  useEffect(()=>{
+  // A new controller invalidates runtime snapshots during Update. Rechecking
+  // them here would start work on the old page and block its own reload.
+  if(appRefreshing)return;
+  if(decision.enabled&&!decisionRuntime)void runtimeAssets.verify('decision').catch(()=>{});
+  if(visionModel&&!visionRuntime)void runtimeAssets.verify('vision').catch(()=>{});
   if((settingsPanel==='models'||settingsPanel==='connection')&&model&&textRuntimeRole&&storageReady&&!selectedRuntime){
    void runtimeAssets.verify(textRuntimeRole).catch(()=>{});
   }
- },[settingsPanel,model,textRuntimeRole,storageReady,selectedRuntime,runtimeAssets.verify]);
+ },[appRefreshing,decision.enabled,decisionRuntime,visionModel,visionRuntime,settingsPanel,model,textRuntimeRole,storageReady,selectedRuntime,runtimeAssets.verify]);
  const guidanceDraft=useGuidanceDraft(harnessPreferences.userGuidance);
  const {value:harnessGuidanceDraft,setValue:setHarnessGuidanceDraft}=guidanceDraft;
  const [diagnosticLogs,setDiagnosticLogs]=useState<DiagnosticLog[]>([]);
