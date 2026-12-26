@@ -23,6 +23,14 @@ test('quality Search profile is pinned to the same local runtime and a separate 
  const manifest=semanticEmbeddingManifestFor('granite-embedding-311m-multilingual-r2-onnx');
  assert.equal(semanticEmbeddingManifests.length,2);assert.equal(manifest.revision,'8f039f21d4181327268271bea4b11ddcc7eef88d');assert.equal(manifest.dimensions,768);assert.equal(semanticEmbeddingAssetBytesFor(manifest),347099150);
  assert.equal(manifest.files.find(file=>file.path==='onnx/model_quantized.onnx')?.sha256,'54d33d10f865516eda6770d7b0bbf5eaece861058907da0ad095c62e52958c3d');
- assert.equal(validateSemanticEmbeddingConfig({model_type:'modernbert',architectures:['ModernBertModel'],hidden_size:768,max_position_embeddings:32768,classifier_pooling:'cls'},manifest),true);
+ // Fields from the pinned 1,190-byte config. The classification head and
+ // the embedding's CLS token selection are independent quantities.
+ const config={model_type:'modernbert',architectures:['ModernBertModel'],hidden_size:768,max_position_embeddings:8192,classifier_pooling:'mean'};
+ assert.equal(validateSemanticEmbeddingConfig(config,manifest),true);
+ assert.equal(manifest.pooling,'cls');
+ for(const change of [{max_position_embeddings:32768},{classifier_pooling:'cls'},{hidden_size:384},{classifier_pooling:undefined}])
+  assert.throws(()=>validateSemanticEmbeddingConfig({...config,...change},manifest),/does not match/);
+ assert.throws(()=>validateSemanticEmbeddingConfig(config,semanticEmbeddingManifest),/does not match/);
+ assert.throws(()=>validateSemanticEmbeddingConfig({...config,hidden_size:384}),/does not match/);
  assert.throws(()=>validateSemanticEmbeddingConfig({model_type:'modernbert',architectures:['ModernBertModel'],hidden_size:384,max_position_embeddings:32768,classifier_pooling:'cls'},manifest),/does not match/);
 });

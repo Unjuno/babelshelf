@@ -13,7 +13,8 @@
   "normalize": true,
   "dimensions": 768,
   "hiddenSize": 768,
-  "contextTokens": 32768,
+  "contextTokens": 8192,
+  "classifierPooling": "mean",
   "runtime": {
     "name": "Transformers.js / ONNX Runtime Web",
     "revision": "@huggingface/transformers@4.3.0 + onnxruntime-web@1.31.0-dev.20260914-8d85527a0"

@@ -25,6 +25,9 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A460 | Identify the file and phase in Search progress | Use pin-specific events and one manifest size formatter for the picker and complete preset. | See ADR-A460 and the A460 [test results](TEST-RESULTS.txt). |
+| A459 | Use the supported Search profiles for production downloads and validation | Allow all exact 311M asset pins and validate its actual ONNX configuration. Keep CLS retrieval, index identities and offline policy. | See ADR-A459 and the A459 [test results](TEST-RESULTS.txt). |
+| A458 | Verify retained Search files within the explicit Load operation | Allow an offline cold start in one action. Verify the runtime and every pinned file before using the same snapshots during construction. | See ADR-A458 and the A458 [test results](TEST-RESULTS.txt). |
 | A457 | Share the scheduled prompt decision from the editor through completion | Use the same read-only classification for hints, execution, receipt checks and source requirements. Preserve the original prompt and keep personal questions grounded. | See ADR-A457 and the A457 [test results](TEST-RESULTS.txt). |
 | A456 | Preserve bounded execution evidence through the Activity tracer | Use one rule when accumulating generation routes and projecting their receipts. Require both offload counters in the same observation. | See ADR-A456 and the A456 [test results](TEST-RESULTS.txt). |
 | A455 | Distinguish evaluated input from requested prompt reuse | Expose native input work, reused tokens and the checkpoint decision in bounded generation evidence. Share the accumulation rule across calls and receipts. | See ADR-A455 and the A455 [test results](TEST-RESULTS.txt). |
@@ -234,6 +237,28 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A460 · Identify the file and phase in Search progress
+
+Both real preparations reported a sequence of percentages returning from 100 to zero. The counters referred to different files and to separate download and verification phases. A synthetic combined percentage would conceal hashing and could advance while a retry was still pending. The pin owner now identifies the file on each preparation event. The Search worker uses that name and the observed phase with its own percentage. The other asset clients keep their existing bounded counters.
+
+The complete 311M preset previously described 346 MB and claimed higher quality. The pinned total is 347,099,150 bytes. The picker and preset now share the selected manifest's decimal size. The two complete presets reuse the same non-Search choices. A controlled integration check does not establish a general quality ranking. User-selected sets and IDs do not change.
+
+## ADR-A459 · Use the supported Search profiles for production downloads and validation
+
+An Online 311M Prepare on A458 stopped on config.json. The Product Worker and its original acceptance test both knew only the 97M manifest. Independently, the 311M config passed the pinned hash but failed the profile check. The old test invented a 768-wide variant of the 97M config.
+
+The worker download allowlist now comes from the validated Search registry. A separate artifact test checks both JSON inventories against the generated worker and still rejects duplicate, extra or floating URLs. No new network authority is granted outside these five exact 311M pins. The registry validates the serialized encoder fields, including 8,192 positional entries and a mean classifier for this specific [311M export](https://huggingface.co/onnx-community/granite-embedding-311m-multilingual-r2-ONNX/blob/8f039f21d4181327268271bea4b11ddcc7eef88d/config.json). The classifier is not the retrieval head. The [embedding pooling configuration](https://huggingface.co/ibm-granite/granite-embedding-311m-multilingual-r2/blob/main/1_Pooling/config.json) selects CLS. Both workers still normalize the first token and truncate each input at 512. Neither chat context nor user settings change.
+
+Rejected an open-ended Hugging Face permission, accepting either configuration for both models, and changing the pooling operation to make a config check pass. Removing the registry would put a second model catalog and each profile's integrity policy into the builder.
+
+## ADR-A458 · Verify retained Search files within the explicit Load operation
+
+A457 reproduced an idle Load control with files present. Local availability came from a size probe. The UI also required session-only readiness flags that an offline restart could never recover until the user explicitly checked both groups.
+
+Rejected hashing on mount and a shortcut that treated presence as permission to use unverified bytes. Load already verifies its build-pinned runtime through the controlled worker. The embedding worker now checks the entire selected manifest first. The tokenizer and model share verified File objects for a single load only. Failure, Stop and completion remove access to those snapshots. Explicit Check files uses the same verifier and exposes its progress. Removing this boundary would again split integrity checks among the UI and optional file reads in the model library. No additional data is persisted.
+
+The UI reads the actual client status after Stop or failure. Offline preparation stays disabled. Test Search, index construction and model use require a live model. A different Search profile retains a separate asset directory and index.
 
 ## ADR-A457 · Share the scheduled prompt decision from the editor through completion
 

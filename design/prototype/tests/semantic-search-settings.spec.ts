@@ -44,3 +44,37 @@ test('an immediate Search file check waits for the initial status probe',async({
  await expect(section.locator('.model-preparation')).toContainText('Files not prepared');
  await expect(section.getByRole('alert').filter({hasText:'Embedding operation busy'})).toHaveCount(0);
 });
+
+test('offline Search can check retained files and runtime directly from Load after a cold start',async({page})=>{
+ const external:string[]=[];
+ page.on('request',request=>{if(/^https?:/.test(request.url())&&!request.url().startsWith('http://127.0.0.1:'))external.push(request.url());});
+ // Size-only presence is enough to try Load, never a proof of verified assets.
+ await page.addInitScript(()=>{
+  const send=Worker.prototype.postMessage;
+  Worker.prototype.postMessage=function(message:any,...rest:any[]){
+   if(message?.cmd==='status'){
+    queueMicrotask(()=>this.dispatchEvent(new MessageEvent('message',{data:{type:'done',id:message.id,value:{filesPresent:true}}})));
+    return;
+   }
+   return send.call(this,message,...rest);
+  };
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ const section=page.locator('[data-model-role="search"]');
+ await section.getByRole('combobox',{name:'Search model'}).selectOption('granite-embedding-97m-multilingual-r2-onnx');
+ const state=section.locator('.model-preparation'),load=section.getByRole('button',{name:'Load',exact:true});
+ await expect(state).toContainText('Files present · not verified · Runtime not checked · Model not loaded');
+ await expect(load).toBeEnabled();
+ await expect(section).toContainText('Load verifies local files and the runtime without downloading');
+ await expect(section).not.toContainText('Search model preparation needs downloads enabled');
+ await expect(section.getByRole('button',{name:'Prepare model',exact:true})).toBeDisabled();
+ await load.click();
+ await expect(section.getByRole('alert')).toContainText(/runtime|asset|file/i);
+ await expect(state).toContainText('Model not loaded');
+ await expect(load).toBeEnabled();
+ await expect(section.getByRole('button',{name:'Test Search',exact:true})).toBeDisabled();
+ expect(external).toEqual([]);
+});

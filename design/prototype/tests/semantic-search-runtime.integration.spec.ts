@@ -6,7 +6,10 @@ const assetDirectory=fileURLToPath(new URL('../dist/app/assets/',import.meta.url
 const runtimeAsset=readdirSync(assetDirectory).find(name=>/^semantic-search-runtime-.*\.js$/.test(name));
 if(!runtimeAsset)throw Error('Built semantic Search runtime asset is missing · build the app first');
 
-const enabled=process.env.BABELSHELF_RUN_SEMANTIC_INTEGRATION==='1';
+const requested=process.env.BABELSHELF_RUN_SEMANTIC_INTEGRATION;
+const enabled=requested==='1'||requested==='311m';
+const profile=requested==='311m'?'311m':'97m';
+const modelId=`granite-embedding-${profile}-multilingual-r2-onnx`;
 
 test.afterEach(async({page},testInfo)=>{
  if(testInfo.status===testInfo.expectedStatus)return;
@@ -14,8 +17,8 @@ test.afterEach(async({page},testInfo)=>{
  try{await testInfo.attach('semantic-search-failure.txt',{body:await page.locator('body').innerText(),contentType:'text/plain'});}catch{}
 });
 
-test('pinned multilingual Search model indexes saved notes and retrieves a Japanese paraphrase',async({page})=>{
- test.skip(!enabled,'Explicit opt-in: downloads about 124 MB of pinned Search weights plus its local runtime in an isolated browser profile.');
+test(`pinned multilingual Search model (${profile}) indexes saved notes and retrieves a Japanese paraphrase`,async({page})=>{
+ test.skip(!enabled,'Opt in to download the pinned 97M (123 MB) or 311M (347 MB) Search model and runtime in an isolated profile.');
  test.setTimeout(20*60_000);
  page.setDefaultTimeout(15_000);
  page.setDefaultNavigationTimeout(30_000);
@@ -62,17 +65,17 @@ test('pinned multilingual Search model indexes saved notes and retrieves a Japan
  await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  await page.getByRole('button',{name:'Models',exact:true}).click();
  const searchSettings=page.locator('[data-model-role="search"]');
- await searchSettings.getByRole('combobox',{name:'Search model'}).selectOption('granite-embedding-97m-multilingual-r2-onnx');
+ await searchSettings.getByRole('combobox',{name:'Search model'}).selectOption(modelId);
  await page.exposeFunction('reportSemanticProgress',(value:string)=>console.log('Search integration · '+value));
  stage('run real-model runtime and deterministic search repetitions');
- const result=await page.evaluate(async(runtimeUrl)=>{
+ const result=await page.evaluate(async({runtimeUrl,modelId})=>{
   const {createSemanticSearchRuntime}=await import(runtimeUrl);
   const runtime=createSemanticSearchRuntime({views:async()=>[
    {id:'meeting-location',path:'Inbox/meeting-location.md',body:'Meeting logistics: everyone will convene beside the north entrance of the main railway station.',version:1},
    {id:'lunch-menu',path:'Inbox/lunch-menu.md',body:'The lunch menu includes noodles, green tea and seasonal fruit.',version:1},
    {id:'secret-quokka',path:'Inbox/secret-quokka.md',body:'The secret word is QUOKKA.',version:1},
    {id:'secret-blueberry',path:'Inbox/secret-blueberry.md',body:'The secret word is BLUEBERRY.',version:1},
-  ]},'granite-embedding-97m-multilingual-r2-onnx');
+  ]},modelId);
   const signal=new AbortController().signal;let lastProgress='';
   const events=(_type:string,value:unknown)=>{
    const next=typeof value==='string'?value:JSON.stringify(value),percentage=next.match(/(\d{1,3})%/);
@@ -92,9 +95,9 @@ test('pinned multilingual Search model indexes saved notes and retrieves a Japan
    }
    return {loaded,indexed,paraphraseRuns,conflictRuns};
   }finally{await runtime.close();}
- },`/assets/${runtimeAsset}`);
+ },{runtimeUrl:`/assets/${runtimeAsset}`,modelId});
  console.log('Search integration · fixed-corpus result vectors · '+JSON.stringify({paraphrase:result.paraphraseRuns[0],conflict:result.conflictRuns[0]}));
- expect(result.loaded).toMatchObject({model:'granite-embedding-97m-multilingual-r2-onnx',device:'wasm'});
+ expect(result.loaded).toMatchObject({model:modelId,device:'wasm',dimensions:profile==='311m'?768:384});
  expect(result.indexed.sources).toBe(4);
  expect(result.paraphraseRuns).toHaveLength(4);
  for(const hits of result.paraphraseRuns){expect(hits.map(hit=>hit.noteId)).toEqual(['meeting-location']);expect(hits[0]?.quote).toContain('north entrance');}
@@ -106,13 +109,21 @@ test('pinned multilingual Search model indexes saved notes and retrieves a Japan
  // Exercise the actual Settings controls and Memory UI Search ON/OFF path with
  // the same downloaded model. Search OFF must keep keyword behavior; it cannot
  // return semantic-only matches after the setting is removed.
- stage('exercise Settings runtime verification, load, and indexing controls');
- await searchSettings.getByRole('button',{name:'Check runtime',exact:true}).click();
- await expect(searchSettings.locator('.model-preparation')).toContainText('Runtime ready');
- await searchSettings.getByRole('button',{name:'Check files',exact:true}).click();
- await expect(searchSettings.locator('.model-preparation')).toContainText('Files verified');
+ stage('reload the installed app offline and load Search without separate checks');
+ await page.context().setOffline(true);
+ await page.reload();
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ if(!await searchSettings.isVisible()){
+  await page.getByRole('button',{name:'Input',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'Models',exact:true}).click();
+ }
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Files present · not verified');
+ await expect(searchSettings.getByRole('button',{name:'Load',exact:true})).toBeEnabled();
  await searchSettings.getByRole('button',{name:'Load',exact:true}).click();
  await expect(searchSettings.locator('.model-preparation')).toContainText('Model loaded',{timeout:120_000});
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Files verified · Runtime ready');
+ await expect(searchSettings.getByRole('button',{name:'Load',exact:true})).toBeDisabled();
  await searchSettings.getByRole('button',{name:'Build index',exact:true}).click();
  await expect(searchSettings.getByRole('status',{name:'Semantic index status'})).toContainText('4 current notes');
  await page.getByRole('button',{name:'Input',exact:true}).click();
@@ -126,7 +137,16 @@ test('pinned multilingual Search model indexes saved notes and retrieves a Japan
  await page.getByRole('button',{name:'Input',exact:true}).click();
  await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  await page.getByRole('button',{name:'Models',exact:true}).click();
- await page.locator('[data-model-role="search"]').getByRole('button',{name:'Turn off',exact:true}).click();
+ stage('keep the separate local verification controls available after unloading');
+ await searchSettings.getByRole('button',{name:'Unload',exact:true}).click();
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Model not loaded');
+ await searchSettings.getByRole('button',{name:'Check runtime',exact:true}).click();
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Runtime ready');
+ await searchSettings.getByRole('button',{name:'Check files',exact:true}).click();
+ await expect(searchSettings.getByRole('button',{name:'Load',exact:true})).toBeEnabled();
+ await expect(searchSettings.locator('.model-preparation')).toContainText('Files verified');
+ await expect(searchSettings.getByRole('alert')).toHaveCount(0);
+ await searchSettings.getByRole('button',{name:'Turn off',exact:true}).click();
  await page.getByRole('button',{name:'Input',exact:true}).click();
  await page.getByRole('menuitem',{name:'Memory',exact:true}).click();
  stage('assert keyword-only result after Search is disabled');
