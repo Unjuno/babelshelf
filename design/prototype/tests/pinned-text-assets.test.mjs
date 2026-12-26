@@ -199,3 +199,12 @@ test('a renamed single GGUF is accepted only when its bytes match the pinned mod
  await assert.rejects(store.prepare(true,signal,()=>{},[new File([new Uint8Array([3,2,1])],'renamed.gguf')]),/verification/);assert.equal(fetches,0);
  await store.prepare(false,signal,()=>{},[new File([bytes],'renamed.gguf')]);assert.equal((await store.status(signal)).filesPresent,true);assert.equal(fetches,0);
 });
+
+test('each preparation progress event identifies its manifest file and phase',async()=>{
+ const f=fixture(),signal=new AbortController().signal,events=[];
+ for(const allowed of [true,false])await f.store.prepare(allowed,signal,(bytes,total,phase,path)=>events.push([bytes,total,phase,path]));
+ assert.deepEqual(events.filter(([bytes,total])=>bytes===total),[
+  [3,3,'downloading','onnx/model_quantized.onnx'],
+  [3,3,'verifying','onnx/model_quantized.onnx']
+ ]);
+});

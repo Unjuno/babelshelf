@@ -35,6 +35,9 @@ export const semanticEmbeddingManifest=semanticEmbeddingManifests[0];
 export function semanticEmbeddingManifestFor(id:string){const manifest=semanticEmbeddingManifests.find(item=>item.id===id);if(!manifest)throw Error('Search model is not supported');return manifest;}
 export function semanticEmbeddingAssetBytesFor(manifest:SemanticEmbeddingManifest){return manifest.files.reduce((sum,file)=>sum+file.bytes,0);}
 export const semanticEmbeddingAssetBytes=semanticEmbeddingAssetBytesFor(semanticEmbeddingManifest);
+export function semanticEmbeddingSizeLabel(manifest:SemanticEmbeddingManifest){
+ return (semanticEmbeddingAssetBytesFor(manifest)/1_000_000).toFixed(0)+' MB';
+}
 export function validateSemanticEmbeddingConfig(value:unknown,manifest:SemanticEmbeddingManifest=semanticEmbeddingManifest){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid semantic embedding model configuration');
  const config=value as Record<string,unknown>;

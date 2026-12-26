@@ -203,3 +203,10 @@ test('Q8 combined and Q4 complete sets prepare only their selected readers',()=>
  assert.deepEqual(plan.steps.map(step=>step.role),['text','speech','ocr','decision','vision','search']);
  assert.equal(plan.bytes,modelSetAssetBytes(before,'local-full'));
 });
+
+test('the 311M preset names the selected Search model and the size of its own files',()=>{
+ const preset=modelSets.find(set=>set.id==='local-full-search-311m');
+ assert.match(preset.label,/311M/);
+ assert.match(preset.detail,/347 MB/);
+ assert.doesNotMatch(preset.label+' '+preset.detail,/higher quality/i);
+});

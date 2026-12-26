@@ -6,7 +6,7 @@ import {createVerifiedOpfsSnapshotCache} from './verified-opfs-snapshot.ts';
 type Pin={path:string;url:string;bytes:number;sha256:string};
 type Manifest={id:string;revision:string;runtime:{revision:string};files:Pin[]};
 type IO={directory:()=>Promise<FileSystemDirectoryHandle>;fetch:typeof fetch;writeRange?:(handle:FileSystemFileHandle,start:number,expected:number,reader:ReadableStreamDefaultReader<Uint8Array>,signal:AbortSignal,onBytes:(count:number)=>void)=>Promise<void>;withLock?:<T>(key:string,signal:AbortSignal,work:()=>Promise<T>)=>Promise<T>};
-export type PinnedAssetProgress=(bytes:number,total:number,phase?:'downloading'|'verifying')=>void;
+export type PinnedAssetProgress=(bytes:number,total:number,phase?:'downloading'|'verifying',path?:string)=>void;
 type Progress=PinnedAssetProgress;
 class PinnedAssetVerificationError extends Error {constructor(){super('Asset verification failed');}}
 function isQuotaExceeded(error:unknown){return !!error&&typeof error==='object'&&((error as {name?:unknown}).name==='QuotaExceededError'||/would cause the application to exceed its storage quota/i.test(String((error as {message?:unknown}).message??'')));}
@@ -90,10 +90,13 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
    });}
    return {discardedBytes,discardedAssets};
   },
-  async prepare(allowNetwork:boolean,signal:AbortSignal,progress:Progress=()=>{},localFiles:File[]=[]){
+  async prepare(allowNetwork:boolean,signal:AbortSignal,report:Progress=()=>{},localFiles:File[]=[]){
    let downloadedBytes=0,downloadedAssets=0;
    try{
    for(const pin of pins.files){
+    // Byte counts are per pin and phase. Report their identity at the owner
+    // so consumers never have to infer a file from its length or ordering.
+    const progress:Progress=(done,total,phase)=>report(done,total,phase,pin.path);
     await withAssetLock(pin,signal,async()=>{
      try{await readPin(pin,signal,progress);return;}catch(error){stopped(signal);if(!(error instanceof PinnedAssetVerificationError)&&!(error instanceof Error&&error.name==='NotFoundError'))throw error;}
     const matches=localFiles.filter(f=>f.name===pin.path||f.name===pin.path.split('/').at(-1));

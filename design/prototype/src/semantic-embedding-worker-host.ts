@@ -71,7 +71,10 @@ export function createSemanticEmbeddingWorkerHandler(ports:{
      await verifiedFiles(active.signal,progress);
      value=true;
     }else if(data.cmd==='prepare'){
-     const result=await store.prepare(args.allowNetwork===true,active.signal,(done,total)=>progress('Preparing embedding files · '+Math.floor(done/total*100)+'%'),(args.localFiles as File[]|undefined)??[]);value=result;
+     value=await store.prepare(args.allowNetwork===true,active.signal,(done,total,phase,path)=>{
+      const action=phase==='verifying'?'Verifying':phase==='downloading'?'Downloading':'Preparing';
+      progress(action+' '+(path??'embedding files')+' · '+Math.floor(done/total*100)+'%');
+     },(args.localFiles as File[]|undefined)??[]);
     }else if(data.cmd==='load'){
      if(model)throw Error('Embedding model already loaded');
      const files=await verifiedFiles(active.signal,progress);

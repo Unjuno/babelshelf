@@ -157,3 +157,22 @@ test('stopping a file check prevents setup and releases any partial file set',as
  assert.deepEqual(messages.at(-1),{id:1,type:'error',value:'Stopped'});
  assert.equal(handler.fileForLoad('config.json'),undefined);
 });
+
+test('preparation labels each file and phase so a new percentage has a visible reason',async()=>{
+ const messages=[];
+ const handler=createSemanticEmbeddingWorkerHandler({
+  manifest:semanticEmbeddingManifest,postMessage:message=>messages.push(message),
+  store:{async prepare(_allow,_signal,progress){
+   progress(100,100,'verifying','config.json');
+   progress(5,100,'downloading','tokenizer.json');
+   progress(1,100,'verifying','tokenizer.json');
+   return {assetCount:5};
+  }}
+ });
+ await handler.handleMessage({id:1,cmd:'prepare',args:{allowNetwork:true}});
+ assert.deepEqual(messages.filter(m=>m.type==='progress').map(m=>m.value),[
+  'Verifying config.json · 100%',
+  'Downloading tokenizer.json · 5%',
+  'Verifying tokenizer.json · 1%'
+ ]);
+});

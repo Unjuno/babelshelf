@@ -1,12 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
 import {CaretRight} from '@phosphor-icons/react';
-import {semanticEmbeddingAssetBytesFor,semanticEmbeddingManifests,semanticEmbeddingManifest,semanticEmbeddingManifestFor} from './semantic-embedding-manifest.ts';
+import {semanticEmbeddingSizeLabel,semanticEmbeddingManifests,semanticEmbeddingManifest,semanticEmbeddingManifestFor} from './semantic-embedding-manifest.ts';
 import {semanticSearchRuntime} from './knowledge-runtime.ts';
 import {semanticSearchOperationMessage} from './semantic-search-errors.ts';
 
 type FilesState='Not checked'|'Files present · not verified'|'Files verified'|'Files prepared'|'Files not prepared';
 export function SemanticSearchSettings({modelId,downloads,disabled,onSelect}:{modelId:string;downloads:boolean;disabled?:boolean;onSelect:(modelId:string)=>void}){
- const selected=!!modelId,manifest=semanticEmbeddingManifestFor(selected?modelId:semanticEmbeddingManifest.id),assetBytes=semanticEmbeddingAssetBytesFor(manifest);
+ const selected=!!modelId,manifest=semanticEmbeddingManifestFor(selected?modelId:semanticEmbeddingManifest.id);
  const [filesState,setFilesState]=useState<FilesState>(selected?'Not checked':'Files not prepared'),[runtimeReady,setRuntimeReady]=useState(false),[loaded,setLoaded]=useState(false),[progress,setProgress]=useState(''),[busy,setBusy]=useState(false),[indexed,setIndexed]=useState<{sources:number;chunks:number;needsUpdate?:boolean}|null>(null),[testResult,setTestResult]=useState(''),[error,setError]=useState('');
  const operation=useRef<AbortController|null>(null),initialProbe=useRef<Promise<void>|null>(null),mounted=useRef(true);
  // Load owns local runtime and content verification. A size probe only
@@ -74,7 +74,7 @@ export function SemanticSearchSettings({modelId,downloads,disabled,onSelect}:{mo
    <option value="">Off · keyword search</option>
    {semanticEmbeddingManifests.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
   </select>
-  <div className="source-revision">Local multilingual embeddings · {(assetBytes/1_000_000).toFixed(0)} MB · Apache-2.0{manifest.id.includes('311m')?' · higher quality, slower on some devices':''}</div>
+  <div className="source-revision">Local multilingual embeddings · {semanticEmbeddingSizeLabel(manifest)} · Apache-2.0</div>
   <div className="model-preparation"><span>{selected?`${filesState} · Runtime ${runtimeReady?'ready':'not checked'} · Model ${loaded?'loaded':'not loaded'}`:'Off · keyword search'}</span>{selected&&<button className="quiet-button" disabled={blocked} onClick={()=>select('')}>Turn off</button>}</div>
   {!selected&&<div className="source-revision" role="status">Choose a Search model above to enable semantic search. Keyword search remains available while Search is off.</div>}
   {selected&&<>
