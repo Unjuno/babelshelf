@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A453 | Use one completion rule for bounded text generation | Apply reported finish reasons and the per-call allowance to answers, dialogue summaries and diagnostics. Preserve originals on partial output. | See ADR-A453 and the A453 [test results](TEST-RESULTS.txt). |
 | A452 | Separate source conflicts from draft validation | Compare field assignments once and bind unresolved values to the selected excerpts. Denials and literal field values cannot establish disagreement. | See ADR-A452 and the A452 [test results](TEST-RESULTS.txt). |
 | A451 | Keep reviewed and restored record counts consistent | Restore action, result and count types now have one contract owner. Review and completion show the same note and linked-entry units. | See ADR-A451 and the A451 [test results](TEST-RESULTS.txt). |
 | A450 | Validate a blank PDF before suggesting Image text | Only a valid PDF extraction with no text and no OCR evidence can direct the user to OCR setup. | See ADR-A450 and the A450 [test results](TEST-RESULTS.txt). |
@@ -229,6 +230,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A453 · Use one completion rule for bounded text generation
+
+The planner, grounded answer and scheduled answer each implemented the same token-limit decision. Compaction ignored a smaller effective cap, and validation of a startup or warm sample could accept a truncated reply. Keep `generationReachedLimit` with the generation contract. The caller handles Stop first. Explicit stop or EOS completes even at the limit. An explicit length cap is incomplete, and without such a reason the measured token count is compared to the effective call allowance. Keep each caller's own retry, continuation, report and persistence rules. In particular, an interrupted summary cannot replace dialogue and the short warm sample is evaluated against its own request. No generation limit or model setting changed.
 
 ## ADR-A452 · Separate source conflicts from draft validation
 

@@ -161,3 +161,13 @@ test('scheduled conflicting sources fail with a specific diagnostic rather than 
  await assert.rejects(executeScheduledAnswer({store:{all:async()=>notes,search:async()=>refs},models:{text:async()=>runtime}},{prompt:'What is the launch code in my notes?',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''}),error=>error instanceof ScheduleAnswerError&&error.message==='Sources disagree · review saved notes'&&error.diagnostic.reason==='The selected sources disagree');
  assert.equal(calls,2);
 });
+
+test('a source-free schedule checks the effective limit on each attempt and only accepts a complete answer',async()=>{
+ let calls=0;
+ const engine={loaded:'selected',manifest:{contextTokens:4096,models:[{id:'selected',revision:'test'}],runtime:{revision:'test'}},
+  count:async()=>({prompt_tokens:45}),generate:async()=>++calls===1
+   ?{text:'A partial answer',outputTokens:4,outputTokenLimit:4}
+   :{text:'Good morning!',outputTokens:4,outputTokenLimit:4,finishReason:'eos_token'}};
+ const result=await executeScheduledAnswer({store:{},models:{text:async()=>engine}},{prompt:'say hello briefly',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
+ assert.equal(calls,2);assert.equal(result.answer,'Good morning!');
+});

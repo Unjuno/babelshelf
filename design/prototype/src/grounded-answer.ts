@@ -10,7 +10,7 @@ import {parseAnswer,searchNotes,validateGroundingRefs} from '../../../dist/core.
 // @ts-expect-error The shared canonical path resolver is JavaScript.
 import {notePath} from '../../../dist/files.js';
 import type {KnowledgeStore} from './knowledge-store';
-import type {TextRuntime,GenerationFormat,GenerationResult} from './text-inference-contract.ts';
+import {generationReachedLimit,type TextRuntime,type GenerationFormat,type GenerationResult} from './text-inference-contract.ts';
 import {readingEvidence} from './input-readings.ts';
 import type {CurrentInputRef} from './input-reading-contract.ts';
 import {historyMessages,parseChatAnswer} from './conversation.ts';
@@ -36,11 +36,6 @@ async function checkedAnswerCount(engine:TextRuntime,...args:Parameters<TextRunt
  const result=await engine.count(...args);
  if(!Number.isSafeInteger(result.prompt_tokens)||result.prompt_tokens<0)throw Error('Invalid token count');
  return result;
-}
-function outputLimited(result:GenerationResult,budget:number){
- if(['length','max_tokens','max_new_tokens'].includes(result.finishReason??''))return true;
- if(['stop','eos_token'].includes(result.finishReason??''))return false;
- return result.outputTokens!==undefined&&result.outputTokens>=(result.outputTokenLimit??budget);
 }
 function conflictingEvidence(question:string,evidence:readonly LabelledSource[]){
  const indices=unresolvedSourceConflict(question,evidence);
@@ -84,7 +79,7 @@ export function cleanReasoningMarkup(text:string){
 }
 async function continueDialogue(engine:TextRuntime,messages:{role:string;content:string}[],initial:GenerationResult,segmentBudget:number,totalBudget:number,check:()=>void,onPreview?:(text:string)=>void){
  checkRepeatedOutput(initial.text);const parts=[initial.text];let result=initial,currentBudget=segmentBudget,spent=Math.min(totalBudget,segmentBudget);
- while(outputLimited(result,currentBudget)&&spent<totalBudget){
+ while(generationReachedLimit(result,currentBudget)&&spent<totalBudget){
   let previous=parts.join(''),continuation:{role:string;content:string}[]=[],available=0;
   for(let trim=0;trim<8;trim++){
    continuation=[...messages,{role:'assistant',content:previous},{role:'user',content:'Continue the preceding answer exactly where it ends. Do not repeat earlier text. Finish the original requested format and length. Return only the continuation.'}];
@@ -100,7 +95,7 @@ async function continueDialogue(engine:TextRuntime,messages:{role:string;content
   if(previousSegment.length>=32&&nextSegment===previousSegment)throw Error('Model continuation repeated · retry');
   parts.push(result.text);onPreview?.(parts.join(''));spent=Math.min(totalBudget,spent+budget);
  }
- if(outputLimited(result,currentBudget))throw Error('Response exceeded model output limit');
+ if(generationReachedLimit(result,currentBudget))throw Error('Response exceeded model output limit');
  const answer=cleanReasoningMarkup(parts.join(''));if(!answer)throw Error('Empty model response');return answer;
 }
 export type AnswerScope =
@@ -405,7 +400,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   // prompt explicitly permits insufficient evidence. Count and decode the
   // same bounded contract; tool-code generation keeps its strict answer-only form.
   check();
-  const safe=await engine.generate(fallback,budget,fallbackFormat);check();if(safe.stopped)throw Error('Stopped');checkRepeatedOutput(safe.text);if(outputLimited(safe,budget))throw Error('Response exceeded model output limit');
+  const safe=await engine.generate(fallback,budget,fallbackFormat);check();if(safe.stopped)throw Error('Stopped');checkRepeatedOutput(safe.text);if(generationReachedLimit(safe,budget))throw Error('Response exceeded model output limit');
   let value:unknown;try{value=JSON.parse(safe.text);}catch{throw Error('Invalid model JSON · retry');}
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid model JSON · retry');
   const row=value as Record<string,unknown>;
@@ -445,7 +440,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   parsed={answer:requestsOneSentence(question)?firstSentenceOnly(answer):answer,sources:[]};
  }
  else {
- if(outputLimited(generated,replyTokens))throw Error('Response exceeded model output limit');
+ if(generationReachedLimit(generated,replyTokens))throw Error('Response exceeded model output limit');
  try{parsed=parse(generated.text);}catch(error){
   const fileLabelRetry=!!workingFile&&mode==='answer'&&evidence.length===1&&!calculations.length&&!clockReadings.length;
   const labelLeak=error instanceof InternalSourceLabelLeakError,implementationLeak=error instanceof InternalImplementationLeakError;
@@ -462,7 +457,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
    const instruction=labelLeak?` The previous answer exposed an internal source label such as S1 in user-facing answer prose. Remove routing labels from the answer completely; put supporting labels only in the JSON sources field because the application renders citations separately. Preserve the answer's facts, requested language, and level of detail.`:implementationLeak?' The previous answer exposed internal implementation details in user-facing prose. Rewrite it naturally for the user, omitting tool calls, record identifiers and protocol fields unless the user explicitly requested them. Preserve supported facts, requested language and level of detail; keep source labels only in the JSON sources field.':' The previous response did not match the required answer and source format. Answer the original question again. Return each supporting evidence label exactly once in sources; the host will bind those labels to the original file, revision, and excerpt. Do not copy quotation text. Cite only excerpts that support your answer.';
   const retry=messages.map((message,index)=>index===answerSystemIndex?{...message,content:(labelOnly?sourceLabelSystem:message.content)+instruction}:message);
   const retryTokens=await retryBudget(retry,format,citationMismatch?'Context limit · citation retry':'Invalid model JSON · retry');
-  generated=await engine.generate(retry,retryTokens,format);check();if(generated.stopped)throw Error('Stopped');checkRepeatedOutput(generated.text);if(outputLimited(generated,retryTokens))throw Error('Response exceeded model output limit');
+  generated=await engine.generate(retry,retryTokens,format);check();if(generated.stopped)throw Error('Stopped');checkRepeatedOutput(generated.text);if(generationReachedLimit(generated,retryTokens))throw Error('Response exceeded model output limit');
   try{if(labelOnly){parsed=validateUserFacingAnswer(bindRetriedSourceLabels(JSON.parse(generated.text),evidence,question));summaryLabelBinding=true;}else parsed=parse(generated.text);if(citationMismatch)recovery='citation-retry';}catch(retryError){
    if(canRecover(retryError)||retryError instanceof SyntaxError&&(singleSourceRecovery||singleInputRecovery))parsed=await exactSingleSourceFallback(retryError);
    else {const conflict=await conflictAfterLabelLeak(retryError);if(conflict)return conflict;throw retryError;}
@@ -476,7 +471,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
  if(wantsOneSentence&&hasMultipleSentences(parsed.answer)){
   const retry=messages.map((message,index)=>index===answerSystemIndex?{...message,content:(summaryLabelBinding?singleLabelSystem:message.content)+' The user explicitly requested exactly one sentence. Produce one sentence, with no second sentence or list. Keep the original source citation exact.'}:message);
   const retryTokens=await retryBudget(retry,format,'Context limit · summary format retry');
-  const revised=await engine.generate(retry,retryTokens,format);check();if(revised.stopped)throw Error('Stopped');checkRepeatedOutput(revised.text);if(outputLimited(revised,retryTokens))throw Error('Response exceeded model output limit');
+  const revised=await engine.generate(retry,retryTokens,format);check();if(revised.stopped)throw Error('Stopped');checkRepeatedOutput(revised.text);if(generationReachedLimit(revised,retryTokens))throw Error('Response exceeded model output limit');
   parsed=summaryLabelBinding?parseSingleLabelSummary(revised.text):parse(revised.text);if(hasMultipleSentences(parsed.answer))throw Error('One sentence requested · try again');if(!summaryLabelBinding)recovery=undefined;
  }
  // A valid source label does not make an echoed instruction a summary.
@@ -488,7 +483,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   if(evidence.length!==1||calculations.length)throw Error('Summary repeated the request · try again');
   const retry=[...(guidance?[guidance]:[]),{role:'system',content:singleLabelSystem+' Summarize the excerpt, not the request. Do not repeat the request.'+(wantsOneSentence?' Write exactly one sentence.':'')},{role:'user',content:JSON.stringify({request:question,excerpt:evidence[0].quote,label:evidence[0].label})}];
   const retryTokens=await retryBudget(retry,format,'Context limit · summary retry');
-  const revised=await engine.generate(retry,retryTokens,format);check();if(revised.stopped)throw Error('Stopped');checkRepeatedOutput(revised.text);if(outputLimited(revised,retryTokens))throw Error('Response exceeded model output limit');
+  const revised=await engine.generate(retry,retryTokens,format);check();if(revised.stopped)throw Error('Stopped');checkRepeatedOutput(revised.text);if(generationReachedLimit(revised,retryTokens))throw Error('Response exceeded model output limit');
   parsed=parseSingleLabelSummary(revised.text);recovery='citation-retry';
   if(echoedRequest())throw Error('Summary repeated the request · try again');
   if(wantsOneSentence&&hasMultipleSentences(parsed.answer))throw Error('One sentence requested · try again');
@@ -506,7 +501,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
    const retryPromptTokens=(await checkedAnswerCount(engine,retry,format)).prompt_tokens;check();
    const retryTokens=Math.min(replyTokens,engine.manifest.contextTokens-retryPromptTokens);
    if(retryTokens<256)throw Error('Context limit · consistency retry');
-   generated=await engine.generate(retry,retryTokens,format);check();if(generated.stopped)throw Error('Stopped');checkRepeatedOutput(generated.text);if(outputLimited(generated,retryTokens))throw Error('Response exceeded model output limit');
+   generated=await engine.generate(retry,retryTokens,format);check();if(generated.stopped)throw Error('Stopped');checkRepeatedOutput(generated.text);if(generationReachedLimit(generated,retryTokens))throw Error('Response exceeded model output limit');
    try{parsed=summaryLabelBinding?parseSingleLabelSummary(generated.text):parse(generated.text);}catch(retryError){const conflict=await conflictAfterLabelLeak(retryError);if(conflict)return conflict;throw retryError;}
    if(parsed.status!=='insufficient_evidence'){
     try{checkAnswerConsistency(question,parsed.answer,parsed.sources,evidence);}

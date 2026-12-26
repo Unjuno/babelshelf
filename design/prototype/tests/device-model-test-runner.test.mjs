@@ -58,3 +58,20 @@ test('full-cycle refusal while Offline never downloads model files',async()=>{
  const f=fixture({mode:'full-cycle',filesPresentAtStart:false,online:false});const result=await executeDeviceModelTest(f.input);
  assert.equal(result.modelGeneration.status,'fail');assert.equal(result.modelGeneration.failureType,'offline-signal');assert.equal(f.events.includes('prepare-model'),false);assert.equal(f.finished,true);
 });
+
+test('the separate warm sample uses its own output budget and retains no draft in the failure report',async()=>{
+ const f=fixture({mode:'full-cycle'});
+ const budgets=[];
+ f.input.runtime.generate=async(_messages,limit)=>{
+  budgets.push(limit);
+  return budgets.length===1?{text:'A complete first answer.',finishReason:'stop'}:{text:'private unfinished draft',outputTokens:limit};
+ };
+ const report=await executeDeviceModelTest(f.input);
+ assert.deepEqual(budgets,[128,64]);
+ assert.equal(report.modelGeneration.status,'fail');
+ assert.equal(report.modelGeneration.failureType,'incomplete-output');
+ assert.equal(report.modelGeneration.failureStage,'warm-generation');
+ assert.equal(report.modelGeneration.warmOutputTokens,64);
+ assert.equal(f.events.filter(event=>event==='unload').length,1);
+ assert.ok(!JSON.stringify(f.saved).includes('private unfinished draft'));
+});

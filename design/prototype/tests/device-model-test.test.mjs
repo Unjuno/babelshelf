@@ -15,3 +15,13 @@ test('device failure reports use safe actionable codes and never preserve raw ex
  assert.equal(deviceModelTestFailureType(Object.assign(Error('Model load exceeded 30 minutes · worker stopped'),{code:'text_model_load_timeout'}),'model-load'),'text_model_load_timeout');
  assert.equal(deviceModelTestFailureType(Object.assign(Error('PRIVATE'),{code:'untrusted-code'}),'model-load'),'model-load-error');
 });
+
+test('device validation treats an explicit output cap as incomplete even with a parseable reply',()=>{
+ for(const finishReason of ['length','max_tokens','max_new_tokens']){
+  for(const mode of ['quick','performance','full-cycle']){
+   assert.throws(()=>validateDeviceModelTest(mode,{text:'{"answer":"READY"}',finishReason}),{code:'incomplete-output'});
+  }
+ }
+ assert.throws(()=>validateDeviceModelTest('performance',{text:'Cut off',outputTokens:128}),{code:'incomplete-output'});
+ assert.equal(validateDeviceModelTest('quick',{text:'{"answer":"READY"}',outputTokens:64,finishReason:'stop'}),5);
+});

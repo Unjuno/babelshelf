@@ -113,10 +113,10 @@ export async function executeDeviceModelTest(input:DeviceModelTestRunInput):Prom
     stage='generation';input.setStage('Generating first answer…');const generationStarted=(input.now??performance.now.bind(performance))();
     const generated=await runtime.generate(profile.messages,profile.maxTokens,profile.format,()=>{if(modelStartToFirstTextMs===undefined)modelStartToFirstTextMs=Math.round((input.now??performance.now.bind(performance))()-input.runStartedAt);});
     durationMs=Math.round((input.now??performance.now.bind(performance))()-generationStarted);outputTokens=generated.outputTokens;runtimeMetrics=generated.metrics;
-    stage='output-validation';answerCharacters=validateDeviceModelTest(mode==='full-cycle'?'performance':mode,generated);
+    stage='output-validation';answerCharacters=validateDeviceModelTest(mode,generated,profile.maxTokens);
     if(warmProfile){
      stage='warm-generation';input.setStage('Running warm sample…');const warmStarted=(input.now??performance.now.bind(performance))(),warm=await runtime.generate(warmProfile.messages,warmProfile.maxTokens,warmProfile.format);
-     warmDurationMs=Math.round((input.now??performance.now.bind(performance))()-warmStarted);warmOutputTokens=warm.outputTokens;warmRuntimeMetrics=warm.metrics;validateDeviceModelTest('performance',warm);
+     warmDurationMs=Math.round((input.now??performance.now.bind(performance))()-warmStarted);warmOutputTokens=warm.outputTokens;warmRuntimeMetrics=warm.metrics;validateDeviceModelTest('performance',warm,warmProfile.maxTokens);
      warmTokensPerSecond=warmDurationMs>0?Math.round((warm.outputTokens??0)*100000/warmDurationMs)/100:0;
     }
    }catch(error){

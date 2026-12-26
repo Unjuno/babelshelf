@@ -2659,3 +2659,26 @@ test('an explicit denial of a source conflict cannot become a verified answer af
  assert.deepEqual(result.conflictSources,refs);
  assert.deepEqual(result.checkedSources,refs);
 });
+
+test('compaction refuses a summary cut off by the request or a smaller turn allowance',async()=>{
+ const prior={...emptyDialogue(),turns:[{id:'a',user:'First'},{id:'b',user:'Second'}]},before=structuredClone(prior);
+ for(const imposed of [undefined,8]){
+  let calls=0;
+  const runtime={...engine(),generate:async(_messages,budget)=>{
+   ++calls;
+   return {text:'Unfinished',outputTokens:imposed??budget,outputTokenLimit:imposed};
+  }};
+  await assert.rejects(compactDialogue(prior,runtime,'Hi',()=>{},async context=>context.recent.length<=1),/Compaction incomplete · original retained/);
+  assert.equal(calls,1);assert.deepEqual(prior,before);
+ }
+});
+
+test('a single summary rewrite honors a smaller effective generation cap but accepts a reported EOS',async()=>{
+ const prior={...emptyDialogue(),turns:[{id:'old',user:'Keep RAVEN.'}],compaction:{through:1,summary:'Long history. '.repeat(55)}},before=structuredClone(prior);
+ const fit=async context=>context.summary.length<=80;
+ const attempt=finishReason=>compactDialogue(prior,{...engine(),generate:async()=>({text:'Keep RAVEN.',outputTokens:4,outputTokenLimit:4,finishReason})},'Hi',()=>{},fit);
+ await assert.rejects(attempt(undefined),/Compaction incomplete · original retained/);
+ const complete=await attempt('eos_token');
+ assert.equal(complete.compaction.summary,'Keep RAVEN.');
+ assert.deepEqual(prior,before);
+});

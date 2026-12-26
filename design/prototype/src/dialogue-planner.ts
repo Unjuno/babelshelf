@@ -17,7 +17,7 @@ import type {ReplyStyle} from './reply-style-contract.ts';
 import {AgentContextCapacityError,type AgentToolCapability} from './agent-loop.ts';
 import {historyPayload,historyMessages} from './conversation.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
-import type {TextEngine} from './text-inference-contract.ts';
+import {generationReachedLimit,type TextEngine} from './text-inference-contract.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 // @ts-expect-error Shared baseline is JavaScript.
 import {parseJSON,searchNotes} from '../../../dist/core.js';
@@ -537,7 +537,7 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
  if(Object.hasOwn(value,'reply')||(replySources.length||replyWebSources.length)&&replyAction){
   if(!replyAction||scope.inputs)invalid('terminal reply scope');
   if(conversationReply&&(replySources.length||replyWebSources.length||operationalEvidence||Object.keys(value).some(key=>!['action','query','reply'].includes(key))))invalid('terminal reply scope');
-  if(['length','max_tokens','max_new_tokens'].includes(generated.finishReason??'')||!['stop','eos_token'].includes(generated.finishReason??'')&&generated.outputTokens!==undefined&&generated.outputTokens>=(generated.outputTokenLimit??maxOutputTokens))invalid('terminal reply incomplete','Response exceeded model output limit');
+  if(generationReachedLimit(generated,maxOutputTokens))invalid('terminal reply incomplete','Response exceeded model output limit');
   let parsedReply:SourceLabelAnswer;
   const snapshots=[...(agent?.observedWebSources?.values()??[])].flat();
   try{parsedReply=bindMixedSourceLabelAnswer(value.reply,replySources,replyWebSources,snapshots,{userText:question});}catch(error){invalid(error instanceof InternalSourceLabelLeakError?'terminal answer source-label leak':error instanceof InternalImplementationLeakError?'terminal answer implementation leak':'terminal reply sources','Invalid answer or sources');}
