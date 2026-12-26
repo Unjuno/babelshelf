@@ -90,7 +90,7 @@ export type SubmissionView={
 export type SubmissionServices={
  knowledge:KnowledgeStore;
  builtinToolRegistry:typeof builtinToolRegistry;builtinToolPackages:typeof builtinToolPackages;
- bonsai:TextRuntime&{readonly busy:boolean;unload:()=>Promise<unknown>};
+ bonsai:TextRuntime&{protocolForModel:NonNullable<TextRuntime['protocolForModel']>;readonly busy:boolean;unload:()=>Promise<unknown>};
  decision:DecisionRuntime&{readonly enabled:boolean;readonly ready:boolean;readonly loaded:boolean;readonly busy:boolean;load:()=>Promise<unknown>;unload:()=>Promise<unknown>};
  ocr:{ready:boolean};
  speech:{ready:boolean;transcribe:AutomaticReadingAdapterPorts['transcribe']};
@@ -190,7 +190,7 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
     if(prior.currentFile&&!prior.turns.at(-1)!.refs!.some(ref=>ref.noteId===prior.currentFile!.noteId&&ref.revision===prior.currentFile!.revision))throw Error('Source changed · retry');
     await ensureText();return await reviewedCalculation();
    }
-   const decisionCanRoute=decisionMayRouteRequest(decision.enabled,decision.ready,text,bonsai.protocolForModel?.(model)??'json',{textResident:bonsai.loaded===model,textFilesPresent:bonsai.assets[model]?.filesPresent===true,enabledToolIds:activeHarnessProfile.enabledTools});
+   const decisionCanRoute=decisionMayRouteRequest(decision.enabled,decision.ready,text,bonsai.protocolForModel?.(model),{textResident:bonsai.loaded===model,textFilesPresent:bonsai.assets[model]?.filesPresent===true,enabledToolIds:activeHarnessProfile.enabledTools});
    const decisionFirst=!request&&decisionCanRoute;
    const activityEventCount=currentDialogue().turns.find(turn=>turn.id===id)?.activity?.length??0;
    const preplannerReserve=decisionFirst?4:2; // model/Decision loads and one context-fit/compaction receipt

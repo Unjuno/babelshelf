@@ -178,6 +178,48 @@ async function holdDecisionCheck(page:Page){
  return decision;
 }
 
+test('a cold native planner leaves Decision idle until Models is opened',async({page})=>{
+ const decision=await holdDecisionCheck(page);
+ await page.evaluate(()=>(window as any).finishD1Status());
+ await expect(decision.getByRole('status')).toHaveText('Not prepared · text decisions');
+ await expect(decision.getByText(/The selected Text model chooses actions itself/)).toBeVisible();
+ await decision.getByText('More decision options',{exact:true}).click();
+ await expect(decision.getByText(/Loading Decision unloads Text/)).toBeVisible();
+ const input=page.getByRole('button',{name:'Input',exact:true});
+ await input.click();
+ await input.click();
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});
+ await expect(draft).toBeVisible();
+ await page.reload();
+ await draft.fill('Keep this draft through a local check.');
+ await expect(page.getByRole('button',{name:'Send',exact:true})).toBeEnabled();
+ await input.click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ const models=page.getByRole('button',{name:'Models',exact:true});
+ await expect(models).toBeVisible();
+ expect(await page.evaluate(()=>typeof (window as any).finishD1Status)).toBe('undefined');
+ await models.click();
+ await expect(decision.getByRole('status')).toHaveText('Checking local D1 files');
+ await page.evaluate(()=>(window as any).finishD1Status());
+ await expect(decision.getByRole('status')).toHaveText('Not prepared · text decisions');
+ await input.click();
+ await input.click();
+ await expect(draft).toHaveValue('Keep this draft through a local check.');
+ // Returning to chat retains the last Settings panel in memory. A controller
+ // change must not turn that hidden panel into a new model check.
+ await page.evaluate(()=>{
+  delete (window as any).finishD1Status;
+  navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+ });
+ await input.click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await expect(models).toBeVisible();
+ expect(await page.evaluate(()=>typeof (window as any).finishD1Status)).toBe('undefined');
+ await models.click();
+ await expect(decision.getByRole('status')).toHaveText('Checking local D1 files');
+ await page.evaluate(()=>(window as any).finishD1Status());
+});
+
 test('model pickers wait for the same Decision check as their import handlers',async({page})=>{
  const decision=await holdDecisionCheck(page);
  const text=page.locator('[data-model-role="text"]');
