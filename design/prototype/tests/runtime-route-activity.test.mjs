@@ -26,3 +26,23 @@ test('turn activity tracer preserves mixed executionBackend and gpuFallbackReaso
  assert.equal(summary?.executionBackend,'mixed');
  assert.equal(summary?.gpuFallbackReason,undefined);
 });
+
+test('prompt policy survives a real tracer round trip only for bounded receipt labels',async()=>{
+ let activities=[];
+ const trace=createTurnActivityTracer({
+  check:()=>{},readActivities:()=>activities,persistActivities:async next=>{activities=next;},
+  onFailureRecorded:()=>{},diagnosticsEnabled:false,writeDiagnostic:()=>{},
+ });
+ for(const mode of ['disabled','context-window','cold','invalidated','requested','mixed']){
+  await trace('knowledge.answer',{},async()=>({
+   inference:{measuredModelCalls:1,runtimePromptCacheMode:mode,runtimeEvaluatedTokens:8,runtimeCachedTokens:0},
+   other:{runtimePromptCacheMode:'private input',arbitrary:'requested'},
+  }),result=>result);
+  const saved=activities.at(-1);
+  assert.equal(saved.output.inference.runtimePromptCacheMode,mode);
+  assert.deepEqual(saved.output.other,{runtimePromptCacheMode:{textBytes:13},arbitrary:{textBytes:9}});
+  assert.equal(summarizeTurnWork([saved]).runtimePromptCacheMode,mode);
+ }
+ assert.equal(summarizeTurnWork(activities).runtimePromptCacheMode,'mixed');
+ assert.equal(JSON.stringify(activities).includes('private input'),false);
+});

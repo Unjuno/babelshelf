@@ -1,17 +1,16 @@
 import type {ActivityRecord} from './activity-contract.ts';
-import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
+import {addMeasurement as add,addRuntimeExecution,addRuntimeWork} from './inference-measurements.ts';
+import type {RuntimeExecutionTotals,RuntimeWorkTotals} from './inference-measurements-contract.ts';
+import {safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 import {builtinToolIds} from './tools/builtin-tools.ts';
 
-export type TurnWorkSummary={
+export type TurnWorkSummary=RuntimeWorkTotals&{
  measuredModelCalls:number;
  decisionChecks:number;
  promptTokens?:number;
  lastCountedPromptTokens?:number;
  lastGenerationProgress?:RuntimeGenerationProgress;
  outputTokens?:number;
- runtimePrefillMs?:number;
- runtimeDecodeMs?:number;
- runtimeCachedTokens?:number;
  tokenCountMs?:number;
  generationMs?:number;
  decisionElapsedMs?:number;
@@ -26,12 +25,6 @@ export type TurnWorkSummary={
 function finiteCounter(value:unknown):value is number{
  return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=Number.MAX_SAFE_INTEGER;
 }
-function add(total:number|undefined,value:unknown,integer=false):number|undefined{
- if(!finiteCounter(value))return total;
- if(integer&&!Number.isSafeInteger(value))return total;
- const next=(total??0)+value;
- return Number.isFinite(next)&&next<=Number.MAX_SAFE_INTEGER?next:total;
-}
 function record(value:unknown):Record<string,unknown>|undefined{
  return !!value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:undefined;
 }
@@ -41,22 +34,12 @@ function isAgentTool(tool:string){
 
 /** Read-only rollup of measured model and registered-tool work from turn receipts. */
 export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWorkSummary|null{
- let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,lastCountedPromptTokens:number|undefined,lastGenerationProgress:RuntimeGenerationProgress|undefined,outputTokens:number|undefined,runtimePrefillMs:number|undefined,runtimeDecodeMs:number|undefined,runtimeCachedTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined,executionBackend:RuntimeExecutionBackend|'mixed'|undefined,gpuFallbackReason:RuntimeGpuFallbackReason|'mixed'|undefined,runtimeObservedGpuLayers:number|undefined,runtimeObservedGpuTotalLayers:number|undefined,gpuLayerConflict=false;
- const observeExecution=(metrics:Record<string,unknown>|undefined)=>{
-  const backend=metrics?.executionBackend;
-  if(isRuntimeExecutionBackend(backend)||backend==='mixed')executionBackend=executionBackend&&executionBackend!==backend?'mixed':executionBackend==='mixed'?'mixed':backend;
-  const fallback=metrics?.gpuFallbackReason;
-  if(isRuntimeGpuFallbackReason(fallback)||fallback==='mixed')gpuFallbackReason=gpuFallbackReason&&gpuFallbackReason!==fallback?'mixed':gpuFallbackReason==='mixed'?'mixed':fallback;
-  const layers=metrics?.runtimeObservedGpuLayers,totalLayers=metrics?.runtimeObservedGpuTotalLayers;
-  if(layers===null||totalLayers===null)gpuLayerConflict=true;
-  if(Number.isSafeInteger(layers)&&Number.isSafeInteger(totalLayers)&&Number(layers)>=1&&Number(totalLayers)>=Number(layers)&&Number(totalLayers)<=1024){
-   if(runtimeObservedGpuLayers===undefined){runtimeObservedGpuLayers=Number(layers);runtimeObservedGpuTotalLayers=Number(totalLayers);}
-   else if(runtimeObservedGpuLayers!==layers||runtimeObservedGpuTotalLayers!==totalLayers)gpuLayerConflict=true;
-  }
- };
+ const work:RuntimeWorkTotals={};
+ let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,lastCountedPromptTokens:number|undefined,lastGenerationProgress:RuntimeGenerationProgress|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined;
+ const route:RuntimeExecutionTotals={};
  for(const activity of activities){
   if(activity.tool==='model.load'&&activity.status!=='running'){
-   observeExecution(record(record(activity.output)?.metrics));
+   addRuntimeExecution(route,record(record(activity.output)?.metrics));
    continue;
   }
   if(activity.tool==='dialogue.plan'||activity.tool==='knowledge.answer'||activity.tool==='dialogue.compact'||activity.tool==='text.inspect'||activity.tool==='schedule.propose'||activity.tool==='memory.propose_correction'){
@@ -75,12 +58,10 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
    if(Object.hasOwn(inference,'lastCountedPromptTokens'))lastCountedPromptTokens=finiteCounter(inference.lastCountedPromptTokens)&&Number.isSafeInteger(inference.lastCountedPromptTokens)?inference.lastCountedPromptTokens:undefined;
    if(finiteCounter(recordedCalls)&&Number.isSafeInteger(recordedCalls)&&recordedCalls>0)lastGenerationProgress=safeRuntimeGenerationProgress(inference.lastGenerationProgress);
    outputTokens=add(outputTokens,inference.outputTokens,true);
-   runtimePrefillMs=add(runtimePrefillMs,inference.runtimePrefillMs);
-   runtimeDecodeMs=add(runtimeDecodeMs,inference.runtimeDecodeMs);
-   runtimeCachedTokens=add(runtimeCachedTokens,inference.runtimeCachedTokens,true);
+   addRuntimeWork(work,inference);
    tokenCountMs=add(tokenCountMs,inference.countMs);
    generationMs=add(generationMs,inference.generationWallMs);
-   observeExecution(inference);
+   addRuntimeExecution(route,inference);
    continue;
   }
   if(activity.tool==='decision.classify'&&activity.status!=='running'&&activity.finishedAt){
@@ -94,6 +75,7 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
   measuredToolCalls++;
   toolElapsedMs=add(toolElapsedMs,elapsed);
  }
- if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined&&!executionBackend&&lastCountedPromptTokens===undefined&&!lastGenerationProgress&&runtimePrefillMs===undefined&&runtimeDecodeMs===undefined&&runtimeCachedTokens===undefined)return null;
- return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(lastCountedPromptTokens!==undefined?{lastCountedPromptTokens}:{}),...(lastGenerationProgress?{lastGenerationProgress}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...(runtimePrefillMs!==undefined?{runtimePrefillMs}:{}),...(runtimeDecodeMs!==undefined?{runtimeDecodeMs}:{}),...(runtimeCachedTokens!==undefined?{runtimeCachedTokens}:{}),...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{}),...(executionBackend?{executionBackend}:{}),...(executionBackend==='mixed'?{}:gpuFallbackReason?{gpuFallbackReason}:{}),...(!gpuLayerConflict&&executionBackend==='webgpu'&&runtimeObservedGpuLayers!==undefined?{runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}: {})};
+ const {executionBackend,gpuFallbackReason,runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}=route;
+ if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined&&!executionBackend&&lastCountedPromptTokens===undefined&&!lastGenerationProgress&&!Object.keys(work).length)return null;
+ return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(lastCountedPromptTokens!==undefined?{lastCountedPromptTokens}:{}),...(lastGenerationProgress?{lastGenerationProgress}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...work,...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{}),...(executionBackend?{executionBackend}:{}),...(executionBackend==='mixed'?{}:gpuFallbackReason?{gpuFallbackReason}:{}),...(executionBackend==='webgpu'&&runtimeObservedGpuLayers!=null&&runtimeObservedGpuTotalLayers!=null?{runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}: {})};
 }

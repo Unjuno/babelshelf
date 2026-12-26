@@ -1,5 +1,5 @@
 import {WEBGPU_DIAGNOSTIC_LIMIT_NAMES} from './device-test-contract.ts';
-import {safeRuntimeLoadMetrics} from './runtime-metrics-contract.ts';
+import {safeRuntimeLoadMetrics,safeRuntimeMetrics} from './runtime-metrics-contract.ts';
 
 export type CopyResult='copied'|'select';
 
@@ -27,10 +27,15 @@ function projectChecks(value:unknown):Record<string,unknown>[]|undefined{
  }).filter((check):check is Record<string,unknown>=>!!check);
 }
 function projectMetrics(value:unknown):Record<string,unknown>|undefined{
- const metrics=pickFields(value,['countMs','visibleTextTtftMs','generationMs','outputTokens','generationTokensPerSecond','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers','runtimePromptTokens','runtimeCachedTokens','runtimePrefillMs','runtimeTtftMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'])??{};
- const source=objectRecord(value);if(!source)return;
- for(const name of ['memoryBefore','memoryAfter']){
-  const memory=objectRecord(source[name]);if(memory)metrics[name]=pickFields(memory,['gpuBytes','heapBytes','liveBytes','peakBytes'])??{};
+ const safe=safeRuntimeMetrics(value);
+ if(!safe)return;
+ // The saved report may contain additional device counters. A handoff only
+ // includes the public byte fields, with the same bounds as the live report.
+ const {memoryBefore,memoryAfter,...measurements}=safe;
+ const metrics:Record<string,unknown>={...measurements};
+ for(const [name,memory] of Object.entries({memoryBefore,memoryAfter})){
+  const bytes=pickFields(memory,['gpuBytes','heapBytes','liveBytes','peakBytes']);
+  if(bytes&&Object.keys(bytes).length)metrics[name]=bytes;
  }
  return metrics;
 }

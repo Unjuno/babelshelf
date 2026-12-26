@@ -92,6 +92,7 @@ const contractTypeOwnerEntries=[
  ['RuntimeGenerationProgress','runtime-metrics-contract.ts'],
  ['RuntimeExecutionBackend','runtime-metrics-contract.ts'],
  ['RuntimeGpuFallbackReason','runtime-metrics-contract.ts'],
+ ['RuntimePromptCacheMode','runtime-metrics-contract.ts'],
  ['RunStatus','task-run-contract.ts'],
  ['RunDiagnostic','task-run-contract.ts'],
  ['RunAttemptReceipt','task-run-contract.ts'],
@@ -99,6 +100,8 @@ const contractTypeOwnerEntries=[
  ['RunCompletion','task-run-contract.ts'],
  ['ScheduledRunOutput','task-run-contract.ts'],
  ['InferenceMeasurements','inference-measurements-contract.ts'],
+ ['RuntimeWorkTotals','inference-measurements-contract.ts'],
+ ['RuntimeExecutionTotals','inference-measurements-contract.ts'],
  ['CapturedNoteRequest','captured-note-workflow.ts']
 ];
 

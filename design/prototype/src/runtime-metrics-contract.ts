@@ -1,5 +1,10 @@
 export type RuntimeExecutionBackend='webgpu'|'cpu-wasm';
 export type RuntimeGpuFallbackReason='webgpu-unavailable'|'webgpu-model-load-failed'|'webgpu-no-layers-offloaded';
+const promptCacheModes=['disabled','context-window','cold','invalidated','requested'] as const;
+export type RuntimePromptCacheMode=typeof promptCacheModes[number];
+export function isRuntimePromptCacheMode(value:unknown):value is RuntimePromptCacheMode{
+ return promptCacheModes.some(mode=>mode===value);
+}
 export function isRuntimeExecutionBackend(value:unknown):value is RuntimeExecutionBackend{return value==='webgpu'||value==='cpu-wasm';}
 export function isRuntimeGpuFallbackReason(value:unknown):value is RuntimeGpuFallbackReason{return value==='webgpu-unavailable'||value==='webgpu-model-load-failed'||value==='webgpu-no-layers-offloaded';}
 export type RuntimeLoadMetrics={verificationMs?:number;importMs?:number;runtimeLoadMs?:number;totalLoadMs?:number;runtimeModuleReused?:boolean;executionBackend?:RuntimeExecutionBackend;runtimeVariant?:'standard'|'compatibility';gpuFallbackReason?:RuntimeGpuFallbackReason};
@@ -15,15 +20,35 @@ export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefin
  return Object.keys(result).length?result:undefined;
 }
 
-export type RuntimeGenerationMetrics={countMs?:number;visibleTextTtftMs?:number;generationMs?:number;outputTokens?:number;generationTokensPerSecond?:number;runtimeTtftMs?:number;runtimePrefillMs?:number;runtimeDecodeMs?:number;runtimeDecodeTokensPerSecond?:number;runtimePromptTokens?:number;runtimeCachedTokens?:number;requestedThreads?:number;runtimeThreads?:number;runtimeObservedGpuLayers?:number;runtimeObservedGpuTotalLayers?:number;executionBackend?:RuntimeExecutionBackend;gpuFallbackReason?:RuntimeGpuFallbackReason;decodePipelineDepth?:number;memoryBefore?:Record<string,number>;memoryAfter?:Record<string,number>};
+const metricNames=['countMs','visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
+const integerMetricNames=['runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const;
+const progressMetricNames=['runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens'] as const;
+const runtimeKeys=new Set<string>([...metricNames,...integerMetricNames,'runtimePromptCacheMode','executionBackend','gpuFallbackReason','memoryBefore','memoryAfter']);
+export type RuntimeGenerationMetrics=Partial<Record<typeof metricNames[number]|typeof integerMetricNames[number],number>>&{
+ runtimePromptCacheMode?:RuntimePromptCacheMode;
+ executionBackend?:RuntimeExecutionBackend;
+ gpuFallbackReason?:RuntimeGpuFallbackReason;
+ memoryBefore?:Record<string,number>;
+ memoryAfter?:Record<string,number>;
+};
 /** Validated prompt-processing counters emitted while a supported runtime is streaming. */
-export type RuntimeGenerationProgress={promptProcessedTokens?:number;promptTotalTokens?:number;runtimeMetrics?:Pick<RuntimeGenerationMetrics,'runtimePrefillMs'|'runtimeDecodeMs'|'runtimeDecodeTokensPerSecond'|'runtimePromptTokens'|'runtimeCachedTokens'|'outputTokens'>};
+export type RuntimeGenerationProgress={promptProcessedTokens?:number;promptTotalTokens?:number;runtimeMetrics?:Pick<RuntimeGenerationMetrics,typeof progressMetricNames[number]|'runtimePromptCacheMode'>};
 export function safeRuntimeGenerationProgress(value:unknown):RuntimeGenerationProgress|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return;
  const source=value as Record<string,unknown>,processed=source.promptProcessedTokens,total=source.promptTotalTokens,result:RuntimeGenerationProgress={};
  if(Number.isSafeInteger(processed)&&Number(processed)>=0&&Number.isSafeInteger(total)&&Number(total)>=1&&Number(processed)<=Number(total)){result.promptProcessedTokens=Number(processed);result.promptTotalTokens=Number(total);}
  const candidate=safeRuntimeMetrics(source.runtimeMetrics);
- if(candidate){const runtimeMetrics:NonNullable<RuntimeGenerationProgress['runtimeMetrics']>={};for(const key of ['runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','outputTokens'] as const){const metric=candidate[key];if(metric!==undefined)runtimeMetrics[key]=metric;}if(Object.keys(runtimeMetrics).length)result.runtimeMetrics=runtimeMetrics;}
+ if(candidate){
+  const runtimeMetrics:NonNullable<RuntimeGenerationProgress['runtimeMetrics']>={};
+  for(const key of progressMetricNames){
+   if(candidate[key]!==undefined)runtimeMetrics[key]=candidate[key];
+  }
+  // Metadata by itself cannot extend the inactivity timer.
+  if(Object.keys(runtimeMetrics).length){
+   if(candidate.runtimePromptCacheMode)runtimeMetrics.runtimePromptCacheMode=candidate.runtimePromptCacheMode;
+   result.runtimeMetrics=runtimeMetrics;
+  }
+ }
  return result.promptProcessedTokens!==undefined||result.runtimeMetrics?result:undefined;
 }
 /** Merge validated cumulative snapshots for one generation. A progress
@@ -33,7 +58,6 @@ export function mergeGenerationProgress(previous:RuntimeGenerationProgress|undef
  if(next.runtimeMetrics)merged.runtimeMetrics={...previous?.runtimeMetrics,...next.runtimeMetrics};
  return merged;
 }
-const metricNames=['countMs','visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
 function safeMetricMap(value:unknown):Record<string,number>|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
  const result:Record<string,number>={};
@@ -43,11 +67,27 @@ function safeMetricMap(value:unknown):Record<string,number>|undefined{
 export function safeRuntimeMetrics(value:unknown):RuntimeGenerationMetrics|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
  const source=value as Record<string,unknown>,result:RuntimeGenerationMetrics={};
- for(const key of metricNames){const number=source[key];if(typeof number==='number'&&Number.isFinite(number)&&number>=0&&number<=Number.MAX_SAFE_INTEGER)(result as Record<string,unknown>)[key]=number;}
- for(const key of ['runtimePromptTokens','runtimeCachedTokens','outputTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){const number=source[key],thread=key==='requestedThreads'||key==='runtimeThreads',gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';if(typeof number==='number'&&Number.isSafeInteger(number)&&number>=(thread?1:0)&&number<=(thread?64:gpu?1024:Number.MAX_SAFE_INTEGER))result[key]=number;}
+ for(const key of metricNames){const number=source[key];if(typeof number==='number'&&Number.isFinite(number)&&number>=0&&number<=Number.MAX_SAFE_INTEGER)result[key]=number;}
+ for(const key of integerMetricNames){const number=source[key],thread=key==='requestedThreads'||key==='runtimeThreads',gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';if(typeof number==='number'&&Number.isSafeInteger(number)&&number>=(thread?1:0)&&number<=(thread?64:gpu?1024:Number.MAX_SAFE_INTEGER))result[key]=number;}
  if(isRuntimeExecutionBackend(source.executionBackend))result.executionBackend=source.executionBackend;
  if(isRuntimeGpuFallbackReason(source.gpuFallbackReason))result.gpuFallbackReason=source.gpuFallbackReason;
+ if(isRuntimePromptCacheMode(source.runtimePromptCacheMode))result.runtimePromptCacheMode=source.runtimePromptCacheMode;
  const memoryBefore=safeMetricMap(source.memoryBefore),memoryAfter=safeMetricMap(source.memoryAfter);
  if(memoryBefore)result.memoryBefore=memoryBefore;if(memoryAfter)result.memoryAfter=memoryAfter;
  return Object.keys(result).length?result:undefined;
+}
+
+/** Stored device results must reject an unrecognized key or a dropped value.
+ * Empty legacy measurement maps remain valid, unlike a malformed map. */
+export function isRuntimeGenerationMetrics(value:unknown):value is RuntimeGenerationMetrics{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const safe=safeRuntimeMetrics(value);
+ for(const [key,entry] of Object.entries(value)){
+  if(!runtimeKeys.has(key))return false;
+  if(key==='memoryBefore'||key==='memoryAfter'){
+   if(!entry||typeof entry!=='object'||Array.isArray(entry))return false;
+   if(Object.keys(entry).length!==Object.keys(safe?.[key]??{}).length)return false;
+  }else if(safe?.[key as keyof RuntimeGenerationMetrics]!==entry)return false;
+ }
+ return true;
 }
