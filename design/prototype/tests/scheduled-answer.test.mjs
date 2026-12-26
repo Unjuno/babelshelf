@@ -2,8 +2,9 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {executeScheduledAnswer,ScheduleAnswerError} from '../src/scheduled-answer.ts';
 import {makeDecimalReceipt} from '../src/tools/math.calculate/decimal-receipt.ts';
 import {createNote} from '../../../dist/core.js';
-import {isSourceFreeConversationRequest} from '../src/dialogue-planner.ts';
+import {scheduledPromptRoute} from '../src/scheduled-prompt.ts';
 import {explicitCalculationInput} from '../src/explicit-calculation.ts';
+const isSourceFreeConversationRequest=prompt=>scheduledPromptRoute(prompt).kind==='conversation';
 const run=()=>{let calls=0;return {get calls(){return calls;},dependencies:{store:{},models:{text:async()=>{calls++;throw Error('Controlled acquisition refusal');}}}};};
 test('short source-free greeting schedules use one prose answer and never inspect Memory',async()=>{
  let generations=0,loads=0,counts=0;
@@ -127,6 +128,11 @@ test('source mentions stay on the evidence path and bounded answer directives ma
 test('scheduled capture is refused before any model acquisition',async()=>{const f=run();await assert.rejects(executeScheduledAnswer(f.dependencies,{prompt:'note: Change the memory',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''}),/read-only/);assert.equal(f.calls,0);});
 test('scheduled Stop prevents runtime acquisition',async()=>{const f=run(),c=new AbortController();c.abort();await assert.rejects(executeScheduledAnswer(f.dependencies,{prompt:'Summarize my notes',model:'selected',signal:c.signal,replyStyle:'balanced',userGuidance:''}),/Stopped/);assert.equal(f.calls,0);});
 test('scheduled work propagates the shared acquisition failure without another engine or retry',async()=>{const f=run();await assert.rejects(executeScheduledAnswer(f.dependencies,{prompt:'Summarize my notes',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''}),/Controlled acquisition refusal/);assert.equal(f.calls,1);});
+test('a missing calculator cannot turn arithmetic into a request for saved notes',async()=>{
+ const f=run();
+ await assert.rejects(executeScheduledAnswer(f.dependencies,{prompt:'Run B — 3+3',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''}),error=>error instanceof ScheduleAnswerError&&error.message==='Calculator unavailable');
+ assert.equal(f.calls,0);
+});
 test('scheduled calculation uses a verified local receipt without loading a model',async()=>{const f=run(),input={prompt:'Calculate 12 + 10',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''};f.dependencies.calculate=async expression=>makeDecimalReceipt(expression);const output=await executeScheduledAnswer(f.dependencies,input);assert.equal(output.answer,'12 + 10 = 22');assert.equal(output.calculation.result,'22');assert.deepEqual(output.sources,[]);assert.equal(f.calls,0);f.dependencies.calculate=async expression=>({...makeDecimalReceipt(expression),result:'23'});await assert.rejects(executeScheduledAnswer(f.dependencies,input),/Invalid decimal receipt/);});
 test('a bare scheduled arithmetic expression uses the local calculator instead of Memory search',async()=>{
  const f=run();f.dependencies.calculate=async expression=>makeDecimalReceipt(expression);
@@ -170,4 +176,30 @@ test('a source-free schedule checks the effective limit on each attempt and only
    :{text:'Good morning!',outputTokens:4,outputTokenLimit:4,finishReason:'eos_token'}};
  const result=await executeScheduledAnswer({store:{},models:{text:async()=>engine}},{prompt:'say hello briefly',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
  assert.equal(calls,2);assert.equal(result.answer,'Good morning!');
+});
+
+test('a complete city-name directive cannot redirect a global question to unrelated Memory',async()=>{
+ const store={all:async()=>assert.fail('Unexpected Memory read'),search:async()=>assert.fail('Unexpected search')};
+ for(const prompt of ['What is the capital of Finland? Reply with only the city name.','What is the capital of Portugal? Please answer with the city name only.','Name the capital of Greece. Respond with just its name.','フィンランドの首都は？ 都市名だけで。']){
+  const engine={loaded:'selected',manifest:{contextTokens:8192,maxOutputTokens:512,models:[],runtime:{}},
+   count:async()=>({prompt_tokens:65}),generate:async(messages,_budget,format)=>{
+    assert.equal(format,'prose');assert.equal(messages.at(-1).content,prompt);
+    return {text:'A complete response.',outputTokens:5,finishReason:'stop'};
+   }};
+  const reply=await executeScheduledAnswer({store,models:{text:async()=>engine}},{prompt,model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
+  assert.equal(reply.answer,'A complete response.');assert.deepEqual(reply.sources,[]);
+ }
+});
+test('output formatting cannot bypass a personal or saved-source requirement',()=>{
+ for(const prompt of [
+  'What is the capital of Finland according to my records? Reply with only the city name.',
+  'What is the capital of Finland? Reply with only the city name from our meeting.',
+  'Describe the current recording. Reply with its name only.',
+  'Name the city in the uploaded photo. Reply with just the city name.',
+  'Name the meeting location on our calendar.',
+  'What is the capital of Greece? Reply with only the city name? 都市名だけで。',
+  'What is the secret word? Reply with only the answer.',
+  'R11 — What time does the workshop start? Reply with the time only.',
+  'メモにあるフィンランドの首都は？ 都市名だけで。'
+ ])assert.equal(isSourceFreeConversationRequest(prompt),false,prompt);
 });

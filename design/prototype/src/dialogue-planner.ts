@@ -1,6 +1,6 @@
 import {calculate} from './tools/math.calculate/tool.ts';
 import {independentDialogueContext,planningContextForInputs} from './dialogue-context-projection.ts';
-import {requestNamesEarlierDialogue,requestNamesWorkingFile} from './dialogue-request.ts';
+import {isAnswerDirective,plainConversationRoute,requestNamesAnswerSource,requestNamesEarlierDialogue,requestNamesWorkingFile,withoutReplyFormat} from './dialogue-request.ts';
 import {namesExplicitSavedKnowledge,namesDeicticFile,requestsCrossSource} from './saved-knowledge-reference.ts';
 import {HARNESS_ACTIONS,plannerRoutingInstruction,validHarnessAction,validHarnessTarget,validAgentResultAction,type PlannerScope,type PlannerToolSchema} from './harness-actions.ts';
 import {harnessGuidanceMessage} from './harness-guidance.ts';
@@ -12,7 +12,7 @@ import {DEFERRED_TOOL_READ_SKILL_ID,DEFERRED_TOOL_SEARCH_CAPABILITY,DEFERRED_TOO
 import {nativeFinalPlanTools} from './native-output-format.ts';
 import {agentEvidenceFromCalls,agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,agentToolInfoFromCalls,bindMixedSourceLabelAnswer,InternalImplementationLeakError,InternalSourceLabelLeakError,sourceComparisonInstruction,type SourceLabelAnswer,type LabelledSource,type LabelledWebSource} from './agent-evidence.ts';
 import {createWebCitation,type WebSnapshot} from './web-evidence.ts';
-import {answerLanguageInstruction,englishOneSentenceFormat,groundedOutputTokens,replyStyleInstruction,requestsExtendedReply} from './reply-style.ts';
+import {answerLanguageInstruction,groundedOutputTokens,replyStyleInstruction,requestsExtendedReply} from './reply-style.ts';
 import type {ReplyStyle} from './reply-style-contract.ts';
 import {AgentContextCapacityError,type AgentToolCapability} from './agent-loop.ts';
 import {historyPayload,historyMessages} from './conversation.ts';
@@ -320,67 +320,11 @@ export function planDialogueMessages(question:string,context:DialogueContext,att
  if(stepInstructions.length)messages.push({role:'system',content:'Current execution status (application-owned): '+stepInstructions.join(' ')});
  if(!nativeToolProtocol)messages.push({role:'user',content:question});return messages;
 }
-const plainGreetings=new Set(['hello','hi','hey','hiya','goodbye','bye','farewell','good night','see you','good morning','good afternoon','good evening','hi there','hello there','hey there','how are you','what\'s up','こんにちは','こんばんは','おはよう','おはようございます','やあ','どうも','もしもし']);
-const greetingFormatPrefix=new RegExp(String.raw`^in\s+${englishOneSentenceFormat}\s*,?\s+`,'iu');
-const greetingFormatSuffix=new RegExp(String.raw`\s+in\s+${englishOneSentenceFormat}[.!?\s]*$`,'iu');
-function plainConversationRoute(question:string,attachments:{name:string;kind:string;status:string}[],context:DialogueContext){
- if(attachments.length)return null;
- const sourceReferent=/(?:メモ|ノート|ファイル|資料|記録|日記|予定|カレンダー|添付|原文|引用|会話|さっき|先ほど|前に|以前|過去|保存した|書いた|\b(?:attached|attachment|notes?|files?|documents?|sources?|citations?|excerpts?|records?|memor(?:y|ies)|schedules?|calendars?|previous|earlier|saved)\b|\b(?:according\s+to|based\s+on|from|in)\s+(?:the\s+)?(?:attached|provided|uploaded|current|my|our|saved|these|those)?\s*(?:notes?|files?|documents?|sources?|records?|memory|attachment|excerpt)\b|\b(?:selon|d['’]après)\s+(?:mes|les|ces|vos)?\s*(?:notes?|fichiers?|documents?|sources?)\b)/iu;
- // Small text models can misroute a plainly original writing request into a
- // knowledge search. This narrow grammar contains no file or memory verbs.
- if(!sourceReferent.test(question)&&/^(?:please\s+)?(?:write|compose|create|invent)\s+(?:(?:one|a|an|some|short|brief|long|detailed|original|creative|fictional|(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)-sentence)\s+)*(?:sentence|poem|story|joke|haiku|fictional dialogue)\b/i.test(question.trim()))return {action:'chat',query:''};
- // Match only explicit Japanese original-writing requests with no source
- // referent. A request about a note, current file or attachment still needs
- // the planner and the usual evidence boundary.
- if(!sourceReferent.test(question)
-  &&/(?:物語|詩|俳句|川柳|短歌|小説|ジョーク)/u.test(question)
-  &&/(?:書いて|作って|創作して|考えて)(?:ください|下さい)?[。.!！?？\s]*$/u.test(question))return {action:'chat',query:''};
- // A greeting request has no knowledge target or tool action. Route it to the
- // selected model for actual generation without making a small CPU model first
- // decode an unrelated action plan. Source-dependent greetings still plan.
- const greeting=question.trim().replace(greetingFormatPrefix,'').replace(greetingFormatSuffix,'');
- if(!sourceReferent.test(question)&&question.length<=80&&(
-  /^(?:(?:こんにちは|おはよう(?:ございます)?|こんばんは)[。.!！\s]*)?(?:(?:短い|ひとことの|一文の)\s*)?挨拶を(?:(?:一文で|短く)\s*)?(?:返して|書いて|作って)(?:ください|下さい)?[。.!！?？\s]*$/u.test(question.trim())
-  ||/^(?:please\s+)?(?:say\s+(?:hello|hi|goodbye|bye|farewell)(?:\s+(?:briefly|shortly|in\s+(?:one|a)\s+(?:short\s+)?sentence))?|(?:write|give me)\s+(?:(?:a|one)\s+)?(?:(?:short|brief|concise|one-sentence)\s+)?greeting)[.!?\s]*$/i.test(greeting)
-  ||/^(?:(?:hello|hi|hey|hiya)[.!?,\s]+)?(?:please\s+)?(?:reply with|respond with)\s+(?:(?:a|one)\s+)?(?:(?:short|brief)\s+)?(?:sentence\s*:\s*)?(?:greeting|say\s+(?:hello|hi|goodbye|bye|farewell))[.!?\s]*$/i.test(question.trim())
- ))return {action:'chat',query:''};
- if(question.length>64)return null;
- const text=question.normalize('NFKC').trim().toLowerCase().replace(/[\s.,!?。！？、…]+$/gu,'').replace(/\s+/gu,' ');
- return plainGreetings.has(text)?{action:'chat',query:''}:null;
-}
-/** Source-free conversation route shared with scheduled generation.
- * Explicit knowledge/history/input references remain on the evidence-aware path. */
-export function isSourceFreeConversationRequest(question:string){
- if(plainConversationRoute(question,[],independentDialogueContext())?.action==='chat')return true;
- // A small set of explicitly global fact questions can be answered from the
- // selected model's general knowledge. Keep questions about schedules,
- // personal records, attachments, and saved Memory on the evidence path.
- const normalized=question.normalize('NFKC').trim();
- const outputFormat=normalized.replace(/[.!?]\s+(?:please\s+)?(?:reply|respond|answer)\s+(?:(?:with|in)\s+)?(?:(?:just|only)\s+)?(?:(?:its|the|a|one)\s+)?(?:(?:short|brief|single)\s+)?(?:name|answer|result|value|number|city|phrase|sentence)(?:\s+only)?[.!?]?$/iu,'');
- const sourceReference=/(?:メモ|ノート|ファイル|資料|記録|日記|予定|カレンダー|添付|原文|引用|会話|以前|過去|保存した|\b(?:saved|memory|my|our|earlier|previous|attached|attachment|notes?|files?|documents?|sources?|citations?|excerpts?|records?)\b|\b(?:according\s+to|based\s+on|from|in)\s+(?:the\s+)?(?:attached|provided|uploaded|current|my|our|saved|these|those)?\s*(?:notes?|files?|documents?|sources?|records?|memory|attachment|excerpt)\b|\b(?:selon|d['’]après)\s+(?:mes|les|ces|vos)?\s*(?:notes?|fichiers?|documents?|sources?)\b)/iu;
- if(!sourceReference.test(normalized)
-  &&(/^(?:(?:what is|what's) the capital of|where is (?:the )?capital of|name (?:the )?capital of|state (?:the )?capital of) [\p{L}][\p{L} .'-]{0,60}[?.!]?$/iu.test(outputFormat)
-   ||/^(?:quelle est|quelle ville est) la capitale de [\p{L}][\p{L} .'-]{0,60}[?.!？]?$/iu.test(outputFormat)
-   ||/^[\p{L}][\p{L}・ー .'-]{0,40}の首都は(?:どこ|何処)?[ですか？?。.!！]*$/u.test(outputFormat)))return true;
- if(!sourceReference.test(normalized)&&/^(?:please\s+)?(?:name|identify|state|list|define|explain|describe)\s+(?:me\s+)?(?:the\s+)?[\p{L}\p{N}][\p{L}\p{N}'’ ,:-]{1,140}[.!?]?$/iu.test(outputFormat))return true;
- // Explicit original-writing prompts in Japanese have no saved-source target.
- // Keep this grammar narrow so factual questions that may refer to Memory do
- // not bypass evidence selection.
- if(!/(?:メモ|ノート|ファイル|資料|記録|日記|予定|カレンダー|添付|原文|引用|会話|以前|過去|保存した)/u.test(question)
-  &&/^(?:(?:.{1,20}について|.{1,20}をテーマに)\s*)?(?:(?:短い|ひとことの|一文の|一つの)\s*)?(?:文|文章|一文)(?:(?:を|で)?(?:書いて|作って|考えて)(?:ください|下さい)?)?[。.!！?？\s]*$/u.test(question.trim()))return true;
- // Schedules and test fixtures often prefix a plain greeting with a short
- // run label (for example, "R11 run test 1 — say hello briefly"). Treat only
- // this tightly bounded metadata form as decoration; source/tool references
- // and arbitrary leading prose remain on the knowledge/planner path.
- const labelled=question.trim().match(/^(?:R\d{1,3}\s+)?run\s+test\s+\d{1,3}\s*[—–:-]\s*(.{1,80})$/iu)
-  ??question.trim().match(/^(?:R\d{1,3}\s*[—–:-]\s*)(.{1,80})$/iu);
- return !!labelled&&plainConversationRoute(labelled[1],[],independentDialogueContext())?.action==='chat';
-}
 /** Select a source-free conversation intent before route classifiers, with no stale topic context. */
 export function contextIndependentConversation(question:string,attachments:{name:string;kind:string;status:string}[],context:DialogueContext){
- let request=plainConversationRoute(question,attachments,context),keepDialogueContext=false;
+ let request=plainConversationRoute(question,attachments),keepDialogueContext=false;
  if(!request&&!attachments.length){
-  const text=question.trim(),sourceReferent=/(?:メモ|ノート|ファイル|資料|記録|日記|予定|カレンダー|添付|画像|写真|文書|音声|動画|原文|引用|会話|さっき|先ほど|前に|以前|過去|保存した|書いた|\b(?:notes?|files?|documents?|attachments?|attached|images?|photos?|pictures?|recordings?|audio|videos?|memor(?:y|ies)|schedules?|calendars?|previous|earlier|saved)\b)/iu;
+  const text=question.trim();
   const conversationalReference=/\b(?:that|this|it|they|those|these)\s*(?:\?|[.!])?$|\b(?:that|this|it|they|those|these)\s+(?:color|colour|answer|reply|response|result|name|option|thing|one)\b|\b(?:that|this|it|they|those|these)\s+(?:is|was|means|does|did|looks|sounds|seems)\b|(?:それ|これ|あれ|その|この)(?:[\p{L}\p{N}]{0,12})?(?:は|が|を|の|に|について|って)/u.test(text);
   const guidanceRequest=/\b(?:not sure|unsure|uncertain|don't know|do not know)\b.{0,100}\b(?:what to do|what action|which action|how to proceed|best (?:action|step|approach|way)|action is best)\b/iu.test(text);
   const explicitEvidenceRequest=/\b(?:search|find|look up|open|read|review|inspect|based on|according to|from)\b.{0,100}\b(?:my|our|the|saved|previous|earlier|current|provided|these|those|attached|uploaded|note|file|memory|document|source|record)\b/iu.test(text);
@@ -397,14 +341,13 @@ export function contextIndependentConversation(question:string,attachments:{name
   // Accept one trailing output-format clause after a complete prose request.
   // Without this, ordinary prompts such as "Name the largest ocean. Reply
   // with its name only." fall through to the expensive action planner.
-  const directiveText=text.replace(/[.!]\s+(?:reply|respond|answer)\s+(?:(?:with|in)\s+)?(?:(?:just|only)\s+)?(?:(?:its|the|a|one)\s+)?(?:name|answer|result|value|number|city|phrase|sentence)(?:\s+only)?[.!]?$/iu,'');
-  const answerDirective=/^(?:please\s+)?(?:name|identify|state|list|define|explain|describe)\s+(?:me\s+)?(?:the\s+)?[\p{L}\p{N}][\p{L}\p{N}'’ ,:-]{1,140}[.!?]?$/iu.test(directiveText);
+  const answerDirective=isAnswerDirective(withoutReplyFormat(text));
   // A standalone open-domain question is a conversation request, even when
   // the retained transcript is long. Keep the original records intact, but
   // give this answer a clean context so unrelated history cannot redirect it
   // into a historical capture or another operation. Explicit references and
   // source/tool requests continue through the ordinary scoped planner.
-  if((standaloneQuestion||answerDirective)&&!sourceReferent.test(text)&&!localOrDialogueIntent&&!conversationalReference&&!requestNamesEarlierDialogue(text))request={action:'chat',query:''};
+  if((standaloneQuestion||answerDirective)&&!requestNamesAnswerSource(text)&&!localOrDialogueIntent&&!conversationalReference&&!requestNamesEarlierDialogue(text))request={action:'chat',query:''};
  }
  return request?{request,context:keepDialogueContext?structuredClone(context):independentDialogueContext()}:null;
 }
@@ -452,7 +395,7 @@ export async function plannerContextFits(engine:TextEngine,question:string,conte
  return capacity-count.prompt_tokens>=reserve;
 }
 export async function planDialogue(engine:TextEngine,question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[]=[],agent?:AgentPlannerContext):Promise<DialoguePlan>{
- const direct=plainConversationRoute(question,attachments,context);if(direct)return direct as DialoguePlan;
+ const direct=plainConversationRoute(question,attachments);if(direct)return direct;
  engine=engine.pin?.()??engine;
  const input=plannerInput(question,context,attachments,agent,engine.plannerProtocol==='native-tool-calls'),{scope}=input;let {messages,format,replySources,replyWebSources,operationalEvidence}=input;
  let promptTokens=0,countMs=0;

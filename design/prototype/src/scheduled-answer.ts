@@ -5,14 +5,10 @@ import type {RunDiagnostic} from './task-run-contract.ts';
 import type {ReplyStyle} from './reply-style-contract.ts';
 import {observeInference} from './inference-measurements.ts';
 import {hasInternalImplementationLeak} from './agent-evidence.ts';
-import {explicitCalculationInput} from './explicit-calculation.ts';
 import {formatCalculation} from './calculation-action.ts';
 import {validateScheduledCalculation} from './scheduled-calculation.ts';
 import {validateDecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
-import {isSourceFreeConversationRequest} from './dialogue-planner.ts';
-import {isSchedulePromptEcho,schedulePromptBody} from './scheduled-prompt.ts';
-// @ts-expect-error Shared literal request parser is JavaScript.
-import {localRequest} from '../../../dist/requests.js';
+import {isSchedulePromptEcho,scheduledPromptRoute} from './scheduled-prompt.ts';
 
 type Dependencies={store:GroundedAnswerDependencies['store'];models:{text:(model:string,check:()=>void)=>Promise<TextRuntime>};calculate?:(expression:string,check:()=>void)=>Promise<unknown>};
 type Request={prompt:string;model:string;signal:AbortSignal;replyStyle:ReplyStyle;userGuidance:string};
@@ -69,13 +65,23 @@ async function scheduledConversation(engine:TextRuntime,input:{question:string;m
 export async function executeScheduledAnswer(dependencies:Dependencies,input:Request){
  const {prompt,model,signal,replyStyle,userGuidance}=input;
  const check=()=>{if(signal.aborted)throw Error('Stopped');};check();
- const question=schedulePromptBody(prompt);
- const request=localRequest(question);
- if(request?.action==='capture')throw new ScheduleAnswerError('Scheduled work is read-only',{stage:'answer-validation',reason:'Scheduled work is read-only',model:{id:model}});
- const calculation=explicitCalculationInput(question);
- if(calculation&&dependencies.calculate){try{const receipt=validateDecimalReceipt(await dependencies.calculate(calculation.expression,check));check();const answer=formatCalculation(receipt,calculation.showExpression?calculation.expression:undefined,calculation.unit);return {answer,sources:[],calculation:validateScheduledCalculation(question,answer,receipt)};}catch(error){if(error instanceof ScheduleAnswerError)throw error;throw new ScheduleAnswerError((error as Error).message,{stage:'generation',reason:(error as Error).message,model:{id:model}});}}
- const conversationRequest=isSourceFreeConversationRequest(question);
+ const route=scheduledPromptRoute(prompt),{question}=route;
+ if(route.kind==='capture')throw new ScheduleAnswerError('Scheduled work is read-only',{stage:'answer-validation',reason:'Scheduled work is read-only',model:{id:model}});
+ if(route.kind==='calculation'){
+  const {calculation}=route;
+  try{
+   if(!dependencies.calculate)throw Error('Calculator unavailable');
+   const receipt=validateDecimalReceipt(await dependencies.calculate(calculation.expression,check));
+   check();
+   const answer=formatCalculation(receipt,calculation.showExpression?calculation.expression:undefined,calculation.unit);
+   return {answer,sources:[],calculation:validateScheduledCalculation(prompt,answer,receipt)};
+  }catch(error){
+   if(error instanceof ScheduleAnswerError)throw error;
+   throw new ScheduleAnswerError((error as Error).message,{stage:'generation',reason:(error as Error).message,model:{id:model}});
+  }
+ }
  let engine:TextRuntime;try{engine=await dependencies.models.text(model,check);check();}catch(error){throw new ScheduleAnswerError((error as Error).message,{stage:'model-acquisition',reason:(error as Error).message,model:{id:model}});}
+ if(route.kind==='conversation')return scheduledConversation(engine,{question,model,signal,replyStyle,userGuidance});
  let inference:InferenceMeasurements|undefined,candidate='';
  const observeEngine=(runtime:TextRuntime):TextRuntime=>new Proxy(runtime,{get(target,property){if(property==='generate'){const generate=Reflect.get(target,property,target) as TextRuntime['generate'];return async(...args:Parameters<TextRuntime['generate']>)=>{const result=await generate.apply(target,args);if(typeof result.text==='string')candidate=result.text.slice(0,4000);return result;};}if(property==='pin'){const pin=Reflect.get(target,property,target) as TextRuntime['pin'];return typeof pin==='function'?()=>{const pinned=pin.call(target);return pinned?observeEngine(pinned):pinned;}:undefined;}return Reflect.get(target,property,target);}});
  const observedEngine=observeEngine(engine);
@@ -83,10 +89,7 @@ export async function executeScheduledAnswer(dependencies:Dependencies,input:Req
   const message=(error as Error).message,sourceLeak=['InternalSourceLabelLeakError','InternalImplementationLeakError'].includes((error as Error).name)||message==='Invalid answer or sources'||message==='Citation mismatch';
   throw new ScheduleAnswerError(message,{stage:sourceLeak?'answer-validation':'generation',reason:message,...(candidate?{candidate}:{}),model:{id:model,revision:engine.manifest.models.find(item=>item.id===model)?.revision,runtime:engine.manifest.runtime.revision},...(inference?{inference}:{})});
  });
- if(conversationRequest){
-  return scheduledConversation(engine,{question,model,signal,replyStyle,userGuidance});
- }
- const result=await answer({model,question,query:request?.query??question,mode:request?.action==='summary'?'summary':'answer',check,scope:{kind:'knowledge'},replyStyle,userGuidance});
+ const result=await answer({model,question,query:route.query,mode:route.mode,check,scope:{kind:'knowledge'},replyStyle,userGuidance});
  if(result.status==='insufficient_evidence')throw new ScheduleAnswerError('conflictSources' in result&&result.conflictSources?'Sources disagree · review saved notes':'Not enough evidence · '+result.answer,{stage:'answer-validation',reason:'conflictSources' in result&&result.conflictSources?'The selected sources disagree':'The saved sources do not support an answer',candidate:result.answer.slice(0,4000),model:{id:model,revision:engine.manifest.models.find(item=>item.id===model)?.revision,runtime:engine.manifest.runtime.revision},...(inference?{inference}:{})});
  // A verbatim-source recovery is useful in an interactive answer, where its
  // provenance is shown. A scheduled run exposes only the answer text; storing
