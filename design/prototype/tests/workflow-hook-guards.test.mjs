@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
+import { createProductRuntimeSession } from '../src/product-runtime-session.ts';
 import { makePendingNoteReview, validatePendingNoteReview } from '../src/pending-note-review.ts';
 
 const deferred = () => {
@@ -141,32 +142,24 @@ test('useProductRuntimeAssets aborts superseded role acquire and cancels active 
 
   try {
     const useProductRuntimeAssets = new Function(
-      'useCallback',
       'useEffect',
       'useRef',
       'useState',
-      'canReusePreparedRuntime',
-      'prepareProductRuntimeAssets',
-      'productRuntimeProgressLabel',
-      'verifyProductRuntimeAssets',
-      'requireVisionWebGPU',
+      'createProductRuntimeSession',
       `${source};return useProductRuntimeAssets;`,
     )(
-      rt.hooks.useCallback,
       rt.hooks.useEffect,
       rt.hooks.useRef,
       rt.hooks.useState,
-      (ready, forceCheck) => Boolean(ready) && !forceCheck,
-      async (_role, opts) => {
-        signals.push(opts.signal);
-        const gate = deferred();
-        gates.push(gate);
-        opts.signal.addEventListener('abort', () => gate.reject(Error('Stopped')));
-        return gate.promise;
-      },
-      value => String(value?.stage ?? value ?? ''),
-      async () => ({ role: 'ocr', ready: true }),
-      async () => {},
+      publish => createProductRuntimeSession(publish, {
+        async prepare(_role, opts) {
+          signals.push(opts.signal);
+          const gate = deferred();
+          gates.push(gate);
+          opts.signal.addEventListener('abort', () => gate.reject(Error('Stopped')));
+          return gate.promise;
+        },
+      }),
     );
 
     const api = rt.render(useProductRuntimeAssets);

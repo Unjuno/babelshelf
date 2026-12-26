@@ -1,4 +1,6 @@
-type State={selected:boolean;custom:boolean;present:boolean;presenceOnly?:boolean;statusError?:boolean;storageAvailable?:boolean;loaded:boolean;loadedStatus?:string;busy:boolean;downloads:boolean;runtime?:'checking'|'ready'|'missing'|'unavailable'};
+import type {ProductRuntimeState} from './product-runtime-assets.ts';
+
+type State={selected:boolean;custom:boolean;present:boolean;presenceOnly?:boolean;statusError?:boolean;storageAvailable?:boolean;loaded:boolean;loadedStatus?:string;busy:boolean;downloads:boolean;runtime?:ProductRuntimeState};
 // Registration alone never enables execution or acquisition of custom weights.
 export function textModelControls(s:State){
  const storageUnavailable=s.storageAvailable===false;

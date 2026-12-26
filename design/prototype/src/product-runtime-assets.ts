@@ -1,4 +1,5 @@
 export type ProductRuntimeRole='text-wllama'|'text-lfm3'|'text-lfm-check'|'decision'|'speech'|'vision'|'search'|'ocr'|'pdf'|'custom-tools';
+export type ProductRuntimeState='checking'|'ready'|'missing'|'unavailable';
 const runtimeLabels:Record<ProductRuntimeRole,string>={'text-wllama':'GGUF text runtime','text-lfm3':'LFM3 WebGPU runtime','text-lfm-check':'LFM text checker',decision:'Decision runtime',speech:'Speech runtime',vision:'Vision runtime',search:'Semantic Search runtime',ocr:'OCR runtime',pdf:'PDF reader runtime','custom-tools':'Custom tool runtime'};
 export type ProductRuntimeProgress={status:'progress';role:ProductRuntimeRole;completed:number;total:number;bytes:number;totalBytes?:number};
 export type ProductRuntimeResult={status:'prepared';role:ProductRuntimeRole;assets:number;bytes:number;downloadedBytes?:number};
@@ -16,10 +17,12 @@ type RuntimeReply=ProductRuntimeProgress|ProductRuntimeResult|{status:'failed';e
 type RuntimeWorker={postMessage:(message:unknown,transfer?:Transferable[])=>void};
 type RuntimeOptions=NonNullable<Parameters<typeof prepareProductRuntimeAssets>[1]>;
 
+export function isRuntimeMissing(error:unknown){
+ return !!error&&typeof error==='object'&&'code' in error&&error.code==='runtime-not-prepared';
+}
 /** Only a confirmed cache miss justifies the Full-cycle transition from local verification to acquisition. */
 export function shouldAcquireRuntimeAfterVerification(error:unknown,downloads:boolean,online:boolean){
- const code=error&&typeof error==='object'?'code' in error?(error as {code?:unknown}).code:undefined:undefined;
- return downloads&&online&&code==='runtime-not-prepared';
+ return downloads&&online&&isRuntimeMissing(error);
 }
 /** Reuse a runtime verified in this app session unless the user explicitly asks to check it. */
 export function canReusePreparedRuntime(ready:boolean,forceCheck=false){return ready&&!forceCheck;}

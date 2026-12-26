@@ -12,6 +12,8 @@ Historical unit notes and research reports are observations at their recorded bu
 
 ## Connected implementation
 
+`product-runtime-session.ts` owns per-role runtime status and in-flight work. Settings and loading share the same result. Keep Check local-only, allow explicit preparation to wait for the first controller, and revoke old outcomes on replacement.
+
 Worker-reported execution backend and GPU fallback reasons are validated by `runtime-metrics-contract.ts`; `lfm-text-runtime.ts` reports WebGPU only after runtime GPU-layer evidence, and CPU fallback only after the corresponding load outcome. `inference-measurements.ts` carries that bounded evidence into turn receipts, while `turn-work-summary.ts` projects a read-only summary from model-load and inference receipts. Keep adapter availability separate from proof of inference execution.
 
 The native product entry shares the accepted UI with a canonical IndexedDB adapter. Notes, settings, tasks, executions, notifications, folder/Trash metadata, dialogue and processing receipts persist locally. The Markdown hierarchy is a projection; explicit exports and backups create separate local files.

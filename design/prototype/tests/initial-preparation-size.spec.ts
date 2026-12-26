@@ -12,6 +12,58 @@ test('initial preparation does not present a partial asset estimate as a maximum
  await expect(dialog.getByRole('switch',{name:'Allow model downloads'})).not.toBeChecked();
 });
 
+test('a worker change revokes runtime readiness, ignores old replies and checks locally',async({page})=>{
+ await page.addInitScript(()=>{
+  const requests:{acquire:boolean;port:MessagePort;id:string}[]=[],canceled:string[]=[];
+  function controller(){
+   return {postMessage:(message:any,ports:MessagePort[])=>{
+    if(message.type==='prepare-product-assets'&&message.role==='text-lfm3'){
+     requests.push({acquire:message.acquire,port:ports[0],id:message.operationId});
+    }else if(message.type==='cancel-product-assets')canceled.push(message.operationId);
+   }};
+  }
+  const worker=navigator.serviceWorker;
+  let current=controller();
+  Object.defineProperty(worker,'controller',{configurable:true,get:()=>current});
+  (window as any).runtimeProbe={
+   change(){current=controller();worker.dispatchEvent(new Event('controllerchange'));},
+   replies:()=>requests.map(({acquire,id})=>({acquire,canceled:canceled.includes(id)})),
+   complete(index:number,ok:boolean){
+    requests[index].port.postMessage(ok?{status:'prepared',role:'text-lfm3',assets:1,bytes:42}:
+      {status:'failed',error:'No local runtime',code:'runtime-not-prepared'});
+   },
+  };
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ const text=page.locator('[data-model-role="text"]');
+ const calls=()=>page.evaluate(()=>(window as any).runtimeProbe.replies());
+ await expect.poll(calls).toEqual([{acquire:false,canceled:false}]);
+ await expect(text.getByText('Runtime · Checking',{exact:true})).toBeVisible();
+ await page.evaluate(()=>(window as any).runtimeProbe.change());
+ await expect.poll(calls).toEqual([{acquire:false,canceled:true},{acquire:false,canceled:false}]);
+ await page.evaluate(()=>{(window as any).runtimeProbe.complete(0,true);(window as any).runtimeProbe.complete(1,false);});
+ await expect(text.getByText('Runtime · Not prepared',{exact:true})).toBeVisible();
+ await text.getByRole('button',{name:'Check local text runtime files'}).click();
+ await expect.poll(calls).toHaveLength(3);
+ await page.evaluate(()=>(window as any).runtimeProbe.complete(2,true));
+ await expect(text.getByText('Runtime · Prepared',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Offline · Tap to switch Online'}).click();
+ await text.getByRole('button',{name:'Check text runtime'}).click();
+ await expect.poll(calls).toHaveLength(4);
+ await expect(text.getByRole('button',{name:'Stop',exact:true})).toBeVisible();
+ await text.getByRole('button',{name:'Stop',exact:true}).click();
+ await expect.poll(async()=>(await calls())[3]).toEqual({acquire:false,canceled:true});
+ await expect(text.getByText('Runtime · Check unavailable',{exact:true})).toBeVisible();
+ await text.getByRole('button',{name:'Check runtime',exact:true}).click();
+ await expect.poll(calls).toHaveLength(5);
+ await page.evaluate(()=>(window as any).runtimeProbe.complete(4,false));
+ await expect(text.getByText('Runtime · Not prepared',{exact:true})).toBeVisible();
+ expect((await calls()).every((call:{acquire:boolean})=>!call.acquire)).toBe(true);
+});
+
 test('LFM3 initial setup shows model weights and runtime as separate assets',async({page})=>{
  await page.goto('/');
  await page.getByRole('button',{name:'Input',exact:true}).click();
@@ -48,8 +100,7 @@ test('the Q8 image and audio set persists without an implicit download',async({p
  await page.getByRole('button',{name:'Apply set',exact:true}).click();
  await expect(page.getByText('Set selected · files are prepared separately',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Done',exact:true}).click();await page.reload();
- await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
- await page.getByRole('button',{name:'Models',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Models',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Model set · Text + image + audio · Q8',exact:true})).toBeVisible();
  await expect.poll(()=>page.evaluate(async()=>{const {KnowledgeStore}=await import('/src/knowledge-store.ts');const {parsePreference}=await import('/src/preference-records.ts');const store=new KnowledgeStore();try{const note=(await store.all()).find((item:any)=>item.id==='settings-models');if(!note)return null;const value=parsePreference('models',note.revisions.at(-1).body);return {selected:[value.textModel,value.transcriptionModel,value.ocrModel,value.visionModel],original:parsePreference('models',note.revisions[0].body).textModel,revisionCount:note.revisions.length};}finally{store.close();}})).toEqual({selected:['lfm3-1.7b-q8-0','whisper-tiny','tesseract-7','lfm25-vl-450m-q4f16'],original:'lfm3-1.7b-qad-q4-0',revisionCount:2});
  expect(remote).toEqual([]);

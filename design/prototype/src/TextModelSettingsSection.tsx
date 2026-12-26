@@ -6,8 +6,9 @@ import {selectedTextFileGuidance} from './model-file-guidance.ts';
 import {requiresLargeContextLoadConfirmation} from './large-context-load.ts';
 import {storageBytes} from './device-storage.ts';
 import type {textModelControls} from './text-model-controls.ts';
+import type {ProductRuntimeState} from './product-runtime-assets.ts';
 
-type TextRuntimeState='checking'|'ready'|'missing'|'unavailable'|'unknown'|undefined;
+type TextRuntimeState=ProductRuntimeState|'unknown'|undefined;
 type Props={
  view:{
   model:{id:string;label:string;custom:boolean;lfm3:boolean;contextTokens:number;loaded:boolean;filesPresent:boolean;statusError:boolean;incompleteAssets:number;partialBytes:number};
