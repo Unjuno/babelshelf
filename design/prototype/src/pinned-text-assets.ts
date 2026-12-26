@@ -13,6 +13,14 @@ function isQuotaExceeded(error:unknown){return !!error&&typeof error==='object'&
 // Large pinned files are fetched in bounded, durable ranges. Closing each range
 // commits it to OPFS, so a later attempt can continue after the last full range.
 const resumableRangeBytes=16*1024*1024;
+/** A direct writer may leave a torn tail. A whole-file writer can only
+ * resume a fully committed, aligned range. Neither proves content identity. */
+export function pinnedResumeOffset(size:number,expected:number,directWriter:boolean){
+ if(!Number.isSafeInteger(expected)||expected<=resumableRangeBytes||
+    !Number.isSafeInteger(size)||size<=0||size>=expected)return 0;
+ const aligned=size-size%resumableRangeBytes;
+ return directWriter||size===aligned?aligned:0;
+}
 const localAssetLocks=new Map<string,Promise<void>>();
 async function withLocalAssetLock<T>(key:string,work:()=>Promise<T>):Promise<T>{
  const previous=localAssetLocks.get(key)??Promise.resolve();let release!:()=>void;const gate=new Promise<void>(resolve=>release=resolve),tail=previous.then(()=>gate);localAssetLocks.set(key,tail);await previous;
@@ -98,13 +106,13 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
       stopped(signal);const directory=await io.directory();stopped(signal);const handle=await directory.getFileHandle(pin.sha256,{create:true});stopped(signal);
       let existing=await handle.getFile(),offset=existing.size;
        if(offset===pin.bytes){try{await verify(pin,existing,signal,progress);return;}catch(error){stopped(signal);if(!(error instanceof PinnedAssetVerificationError))throw error;await forgetSnapshot(pin);await truncate(handle,0,existing.size);existing=await handle.getFile();offset=existing.size;}}
-      // Only complete, aligned ranges from this protocol are resumable. A
-      // legacy or malformed partial is truncated before requesting the model.
-      if(offset>pin.bytes){await forgetSnapshot(pin);await truncate(handle,0,existing.size);existing=await handle.getFile();offset=existing.size;}
-      // Direct worker writes can be interrupted mid-range. Keep every prior
-      // complete range and truncate only the incomplete tail on retry.
-      if(io.writeRange&&offset%resumableRangeBytes!==0){const aligned=Math.floor(offset/resumableRangeBytes)*resumableRangeBytes;const access=await handle.createSyncAccessHandle();try{if(access.getSize()!==offset)throw Error('Model file changed during preparation · retry');access.truncate(aligned);access.flush();}finally{access.close();}existing=await handle.getFile();offset=existing.size;}
-      else if(offset%resumableRangeBytes!==0){await forgetSnapshot(pin);await truncate(handle,0,offset);existing=await handle.getFile();offset=existing.size;}
+      const resume=pinnedResumeOffset(offset,pin.bytes,!!io.writeRange);
+      if(offset!==resume){
+       if(!io.writeRange||offset>pin.bytes)await forgetSnapshot(pin);
+       // Check the size again under the writer lock before removing a torn tail.
+       await truncate(handle,resume,offset);
+       offset=(await handle.getFile()).size;
+      }
       progress(offset,pin.bytes,'downloading');
       downloadedAssets++;
       while(offset<pin.bytes){

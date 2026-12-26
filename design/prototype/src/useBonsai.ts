@@ -50,16 +50,46 @@ export function useBonsai(models:CustomLocalModel[]=[],ready=true,selectedModel=
     :await engine.current.call('status',{model:target});
    check();setAssets(assets);engine.current.manifest=next;configured.current=key;statusTarget.current=target;webmlConfigured.current=webmlKey;setProgress('');return assets;
   }
-  if(statusTarget.current!==target){if(engine.current.loaded&&engine.current.loaded!==target)await unloadResident(check);engine.current.releaseInactive(target);const assets=await engine.current.call('status',{model:target});check();setAssets(assets);statusTarget.current=target;setProgress('');return assets;}
+  if(statusTarget.current!==target){if(engine.current.loaded&&engine.current.loaded!==target)await unloadResident(check);engine.current.releaseInactive(target);const assets=await refreshFileStatus(target,check);setProgress('');return assets;}
  }
  useEffect(()=>{if(!ready||operationLock.current||observed.current===selectionKey)return;observed.current=selectionKey;void operation(check=>syncRegistry(records.current,check)).catch(()=>{});},[ready,selectionKey,busy]);
  const events=(type:string,value:string)=>{if(type==='progress')setProgress(String(value));};
  async function operation<T>(work:(check:()=>void)=>Promise<T>){if(operationLock.current)throw Error('Model busy');const epoch=cancelEpoch.current,check=()=>{if(epoch!==cancelEpoch.current)throw Error('Stopped');};operationLock.current=true;setBusy(true);try{if(stopBarrier.current){await stopBarrier.current;check();}const result=await work(check);check();return result;}catch(e){if((e as {cleanupUnconfirmed?:boolean})?.cleanupUnconfirmed===true){const barrier=Promise.reject(e);void barrier.catch(()=>{});stopBarrier.current=barrier;}else if((e as {cleanupConfirmed?:boolean})?.cleanupConfirmed===true&&!engine.current?.loaded&&residentLease.current){try{if(stopBarrier.current)await stopBarrier.current;const lease=residentLease.current;if(lease){await lease.release();if(residentLease.current===lease)residentLease.current=null;setLoaded('');}}catch{/* Keep the lease when cleanup cannot be confirmed. */}}setProgress((e as Error).message);throw e;}finally{setWork(null);operationLock.current=false;setBusy(false);}}
- async function prepare(model:string,allowNetwork:boolean,localFiles?:File[]){return operation(async check=>{await syncRegistry(records.current,check);check();if(!allowNetwork&&!localFiles)throw Error('Downloads are off');const result=await engine.current.call('prepare',{model,allowNetwork,localFiles,...(records.current.some(m=>m.id===model)?{modelFile:localFiles?.find(f=>f.name.toLowerCase().endsWith('.gguf'))}:{})},events);check();const assets=await engine.current.call('status',{model});check();setAssets(assets);statusTarget.current=model;setProgress('Verified');return result;});}
- async function verify(model:string){return operation(async check=>{await syncRegistry(records.current,check);check();await engine.current.call('verify',{model},events);check();const assets=await engine.current.call('status',{model});check();setAssets(assets);statusTarget.current=model;setProgress('Verified');});}
- async function discardIncomplete(model:string){return operation(async check=>{await syncRegistry(records.current,check);check();const result=await engine.current.call('discard-incomplete',{model});check();const assets=await engine.current.call('status',{model});check();setAssets(assets);statusTarget.current=model;setProgress('');return result as {discardedBytes:number;discardedAssets:number};});}
- async function refreshStatus(){return operation(async check=>{const synced=await syncRegistry(records.current,check);check();const assets=synced??await engine.current.call('status',{model:selection.current});check();setAssets(assets);statusTarget.current=selection.current;setProgress('');return assets;});}
- async function importCustom(record:CustomLocalModel,files:File[]){return operation(async check=>{const models=[...records.current.filter(m=>m.id!==record.id),record];await syncRegistry(models,check);check();await engine.current.call('prepare',{model:record.id,allowNetwork:false,modelFile:files.find(f=>f.name.toLowerCase().endsWith('.gguf')),localFiles:files},events);check();const assets=await engine.current.call('status',{model:record.id});check();setAssets(assets);statusTarget.current=record.id;setProgress('Verified');});}
+ // A failed transfer can still commit whole ranges. Read file presence on
+ // both paths, keeping the original failure if storage itself is unavailable.
+ async function refreshFileStatus(model:string,check:()=>void){
+  check();
+  const assets=await engine.current.call('status',{model});
+  check();setAssets(assets);statusTarget.current=model;
+  return assets;
+ }
+ async function refreshAfterFailure(model:string,check:()=>void){
+  try{await refreshFileStatus(model,check);}catch{check();}
+ }
+ async function prepare(model:string,allowNetwork:boolean,localFiles?:File[]){
+  return operation(async check=>{
+   await syncRegistry(records.current,check);check();
+   if(!allowNetwork&&!localFiles)throw Error('Downloads are off');
+   let result;
+   try{
+    const custom=records.current.some(m=>m.id===model);
+    result=await engine.current.call('prepare',{model,allowNetwork,localFiles,
+     ...(custom?{modelFile:localFiles?.find(f=>f.name.toLowerCase().endsWith('.gguf'))}:{}),
+    },events);
+   }catch(error){
+    if((error as {cleanupUnconfirmed?:boolean})?.cleanupUnconfirmed!==true&&selection.current===model){
+     await refreshAfterFailure(model,check);
+    }
+    throw error;
+   }
+   await refreshFileStatus(model,check);setProgress('Verified');
+   return result;
+  });
+ }
+ async function verify(model:string){return operation(async check=>{await syncRegistry(records.current,check);check();await engine.current.call('verify',{model},events);await refreshFileStatus(model,check);setProgress('Verified');});}
+ async function discardIncomplete(model:string){return operation(async check=>{await syncRegistry(records.current,check);check();const result=await engine.current.call('discard-incomplete',{model});await refreshFileStatus(model,check);setProgress('');return result as {discardedBytes:number;discardedAssets:number};});}
+ async function refreshStatus(){return operation(async check=>{const synced=await syncRegistry(records.current,check);check();const assets=synced??await refreshFileStatus(selection.current,check);check();setProgress('');return assets;});}
+ async function importCustom(record:CustomLocalModel,files:File[]){return operation(async check=>{const models=[...records.current.filter(m=>m.id!==record.id),record];await syncRegistry(models,check);check();await engine.current.call('prepare',{model:record.id,allowNetwork:false,modelFile:files.find(f=>f.name.toLowerCase().endsWith('.gguf')),localFiles:files},events);await refreshFileStatus(record.id,check);setProgress('Verified');});}
  function restoreTestContext(){if(testContextOverride.current===null||!engine.current||engine.current.loaded)return;engine.current.replaceRegistration('lfm3-text',createLfm3Registration(records.current,contextSelection.current));testContextOverride.current=null;}
  async function load(model:string,options?:{testContextTokens?:number}){return operation(async check=>{
   if(!textExecutionRoute(model,records.current))throw Error('Selected text engine route unavailable');
@@ -68,7 +98,7 @@ export function useBonsai(models:CustomLocalModel[]=[],ready=true,selectedModel=
   await syncRegistry(records.current,check);check();if(options?.testContextTokens!==undefined){if(engine.current.loaded)throw Error('Unload the current model before using a test context');engine.current.replaceRegistration('lfm3-text',createLfm3Registration(records.current,contextSelection.current,options.testContextTokens));testContextOverride.current=options.testContextTokens;}setLoaded('');
   let acquired:InferenceLease|null=null;
   try{if(!residentLease.current)acquired=await inferenceLeaseManager.acquire('Text');check();const result=await engine.current.load(model,events);if(acquired){residentLease.current=acquired;acquired=null;}check();setLoaded(model);setProgress(result?.executionBackend==='cpu-wasm'?'Loaded · CPU WASM':'Loaded');return result?.timings??result;}
-  catch(error){if(acquired&&(error as {cleanupUnconfirmed?:boolean})?.cleanupUnconfirmed===true){residentLease.current=acquired;acquired=null;const barrier=Promise.reject(error);void barrier.catch(()=>{});stopBarrier.current=barrier;throw error;}if(acquired){try{if(stopBarrier.current)await stopBarrier.current;}catch{residentLease.current=acquired;acquired=null;throw error;}await acquired.release();acquired=null;}if(!engine.current?.loaded&&residentLease.current){const lease=residentLease.current;residentLease.current=null;await lease.release();}if(!engine.current?.loaded)restoreTestContext();check();try{const currentAssets=await engine.current.call('status',{model});check();setAssets(currentAssets);statusTarget.current=model;}catch{check();}throw error;}
+  catch(error){if(acquired&&(error as {cleanupUnconfirmed?:boolean})?.cleanupUnconfirmed===true){residentLease.current=acquired;acquired=null;const barrier=Promise.reject(error);void barrier.catch(()=>{});stopBarrier.current=barrier;throw error;}if(acquired){try{if(stopBarrier.current)await stopBarrier.current;}catch{residentLease.current=acquired;acquired=null;throw error;}await acquired.release();acquired=null;}if(!engine.current?.loaded&&residentLease.current){const lease=residentLease.current;residentLease.current=null;await lease.release();}if(!engine.current?.loaded)restoreTestContext();await refreshAfterFailure(model,check);throw error;}
  });}
  async function unload(){return operation(async check=>{await initialized.current;check();await unloadResident(check);restoreTestContext();setProgress('Unloaded');});}
  async function generate(messages:unknown[],maxTokens=256,format?:EngineGenerationFormat,onPreview?:(text:string)=>void,onGenerationProgress?:(progress:RuntimeGenerationProgress)=>void){return operation(async check=>{await syncRegistry(records.current,check);check();if(!engine.current?.loaded)throw Error('Model not loaded');cancelled.current=false;const epoch=cancelEpoch.current,startedAt=Date.now();setProgress('Generating…');setWork({kind:'generate',startedAt,updatedAt:startedAt,phase:'Processing prompt'});const result=await engine.current.generate(messages,(type:string,value:any)=>{if(epoch!==cancelEpoch.current)return;events(type,value);if(type==='progress')setWork(current=>current?{...current,phase:String(value),updatedAt:Date.now()}:null);if(type==="answer-preview"&&typeof value==="string")onPreview?.(value);},maxTokens,format,onGenerationProgress);check();if(cancelled.current)throw Error('Stopped');setProgress('');return result;});}

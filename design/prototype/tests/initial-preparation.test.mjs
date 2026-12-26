@@ -277,3 +277,27 @@ test('Decision model readiness cannot hide a missing runtime or count an already
  assert.ok(both.steps[0].modelBytes>0);
  assert.equal(both.bytes,both.steps[0].modelBytes+12345);
 });
+
+test('a pinned LFM3 retry budgets only complete ranges for the current model, then verifies the full file',async()=>{
+ const prefs=initial(),model='lfm3-1.7b-qad-q4-0',total=1049615680,kept=805306368;
+ prefs.textModel=model;
+ const plan=(status,runtime=true,id=model)=>initialPreparationPlan({...prefs,textModel:id},{
+  ...textPreparationStatus({[model]:status},model),speech:false,ocr:false,runtime,
+ },'text');
+ const partial={filesPresent:false,presenceOnly:true,partialBytes:kept+21,expectedBytes:total,incompleteAssets:1};
+ const retry=plan(partial);
+ assert.equal(retry.bytes,total-kept);
+ assert.equal(retry.steps[0].modelBytes,total);
+ assert.equal(retry.steps[0].retainedBytes,kept);
+ assert.equal(retry.steps[0].modelReady,false);
+ const withRuntime=plan(partial,false);
+ assert.equal(withRuntime.bytes,total-kept+withRuntime.steps[0].runtimeBytes);
+ for(const change of [{incompleteAssets:2},{partialBytes:91},{partialBytes:total},{partialBytes:total+1},{partialBytes:NaN},{partialBytes:1.5},{partialBytes:-1},{expectedBytes:total-1},{statusError:true}]){
+  assert.equal(plan({...partial,...change}).bytes,total);
+ }
+ const other=(await import('../src/lfm3-text-manifest.ts')).lfm3TextModels.find(m=>m.id!==model);
+ assert.equal(plan(partial,true,other.id).bytes,other.file.bytes);
+ const complete=plan({...partial,filesPresent:true});
+ assert.equal(complete.bytes,0);
+ assert.equal(complete.steps[0].retainedBytes??0,0);
+});

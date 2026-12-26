@@ -23,3 +23,71 @@ test('partial pinned model download is visibly discarded only after confirmation
  await expect(page.getByRole('button',{name:/Discard incomplete download/})).toHaveCount(0);
  expect(await page.evaluate(async({digest})=>{const root=await navigator.storage.getDirectory(),directory=await root.getDirectoryHandle('babelshelf-text-lfm3-v1');try{await directory.getFileHandle(digest);return true;}catch(error){return (error as DOMException).name!=='NotFoundError';}},{digest:pinned.file.sha256})).toBe(false);
 });
+
+test('a setup review budgets only committed ranges and leaves an interrupted file untouched',async({page})=>{
+ const committed=16*1024*1024,size=committed+173;
+ await page.goto('/tests/runtime-fixture.html');
+ await page.evaluate(async({digest,size})=>{
+  const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-text-lfm3-v1',{create:true});
+  const writer=await (await directory.getFileHandle(digest,{create:true})).createWritable();
+  await writer.truncate(size);
+  await writer.close();
+ },{digest:pinned.file.sha256,size});
+ await page.goto('/');
+ const kept=(committed/1e6).toFixed(1)+' MB';
+ const left=((pinned.file.bytes-committed)/1e6).toFixed(1)+' MB';
+ const welcome=page.getByRole('region',{name:'Welcome to BabelShelf'});
+ await expect(welcome).toContainText(kept+' of the selected model is saved');
+ await welcome.getByRole('button',{name:'Review model setup'}).click();
+ const review=page.getByRole('dialog',{name:'Initial preparation'});
+ await expect(review).toContainText(kept+' saved on this device');
+ await expect(review.getByText(left,{exact:true})).toBeVisible();
+ await expect(review).toContainText('The full file will be verified before use.');
+ await expect(review.getByRole('switch',{name:'Allow model downloads'})).not.toBeChecked();
+ await review.getByRole('button',{name:'Cancel'}).click();
+ await page.getByRole('button',{name:'Offline · Tap to switch Online'}).click();
+ await page.getByRole('button',{name:'Update app'}).click();
+ const update=page.getByRole('dialog',{name:'App update'});
+ await expect(update).toContainText(kept+' of the selected model is saved');
+ await update.getByRole('button',{name:'Cancel'}).click();
+ expect(await page.evaluate(async digest=>{
+  const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-text-lfm3-v1');
+  return (await (await directory.getFileHandle(digest)).getFile()).size;
+ },pinned.file.sha256)).toBe(size);
+});
+
+test('an interrupted worker refreshes the displayed balance before leaving setup',async({page})=>{
+ // Reproduce a committed range and a subsequent storage failure. No model
+ // request or inference is needed to check the OPFS-to-UI handoff.
+ await page.addInitScript(({digest})=>{
+  const controller={postMessage:(message:any,ports:MessagePort[])=>{
+   if(message.type==='prepare-product-assets')ports[0].postMessage({
+    status:'prepared',role:message.role,assets:1,bytes:1,downloadedBytes:0,
+   });
+  }};
+  Object.defineProperty(navigator.serviceWorker,'controller',{configurable:true,get:()=>controller});
+  window.Worker=new Proxy(window.Worker,{construct(Target,args){
+   if(!String(args[0]).includes('lfm3-assets-worker'))return Reflect.construct(Target,args);
+   return {onmessage:null as null|((event:MessageEvent)=>void),terminate(){},async postMessage(message:any){
+    const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-text-lfm3-v1',{create:true});
+    const writer=await (await directory.getFileHandle(digest,{create:true})).createWritable();
+    await writer.truncate(16*1024*1024);await writer.close();
+    this.onmessage?.(new MessageEvent('message',{data:{
+     id:message.id,code:'storage-quota-exceeded',error:'The browser stopped accepting model data.',
+    }}));
+   }};
+  }});
+ },{digest:pinned.file.sha256});
+ await page.goto('/');
+ await page.getByRole('button',{name:'Offline · Tap to switch Online'}).click();
+ await page.getByRole('button',{name:'Review model setup'}).click();
+ const review=page.getByRole('dialog',{name:'Initial preparation'});
+ await review.getByRole('button',{name:'Prepare',exact:true}).click();
+ await expect(review).toContainText('The browser stopped accepting model data');
+ await expect(review.getByRole('button',{name:'Review again'})).toBeVisible();
+ await expect(review).not.toContainText('1049.6 MB');
+ await review.getByRole('button',{name:'Cancel'}).click();
+ await expect(page.getByRole('region',{name:'Welcome to BabelShelf'})).toContainText('16.8 MB of the selected model is saved');
+ await page.getByRole('button',{name:'Update app'}).click();
+ await expect(page.getByRole('dialog',{name:'App update'})).toContainText('16.8 MB of the selected model is saved');
+});
