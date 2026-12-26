@@ -50,10 +50,10 @@ test('full skill guidance is available for an exact enabled tool without a prere
 test('a direct lookup may resolve exactly one enabled guide without granting execution',()=>{
  const tool={id:'user.qa-colour',effect:'read',network:'none',usage:'Look up a colour by passing a query.'};
  const question='Use my colour lookup tool with {"query":"colour"} and report the result.';
- const expected={tool:tool.id,arguments:{query:'colour'}};
+ const expected={tool:tool.id,literal:false,arguments:{query:'colour'}};
  assert.deepEqual(directToolReport(question,[tool]),expected);
- assert.deepEqual(directToolReport(question.replace('my colour lookup tool',tool.id),[tool]),expected);
- assert.deepEqual(directToolReport(question.replace('my colour lookup tool',tool.id).replace('colour"}','user.recipe"}'),[tool,...enabled]),{tool:tool.id,arguments:{query:'user.recipe'}});
+ assert.deepEqual(directToolReport(question.replace('my colour lookup tool',tool.id),[tool]),{...expected,literal:true});
+ assert.deepEqual(directToolReport(question.replace('my colour lookup tool',tool.id).replace('colour"}','user.recipe"}'),[tool,...enabled]),{tool:tool.id,literal:true,arguments:{query:'user.recipe'}});
  for(const tools of [[],enabled,[tool,{...tool,id:'user.colour-guide'}],[{...tool,id:'user.other'}],[{...tool,effect:'external'}],[{...tool,network:'explicit-online'}]]){
   assert.equal(directToolReport(question,tools),undefined);
  }

@@ -72,7 +72,7 @@ export function directToolReport(question:string,enabled:readonly AgentToolCapab
   id=matches[0].id;
  }
  if(!enabled.some(tool=>tool.id===id&&tool.effect==='read'&&tool.network==='none'))return;
- try{return {tool:id,arguments:JSON.parse(request[2]) as Record<string,unknown>};}catch{return;}
+ try{return {tool:id,literal:request[1]===id,arguments:JSON.parse(request[2]) as Record<string,unknown>};}catch{return;}
 }
 
 export function deferredToolReferences(value:unknown,enabled:readonly AgentToolCapability[]){
