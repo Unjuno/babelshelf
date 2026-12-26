@@ -54,6 +54,27 @@ export function searchDeferredTools(query:unknown,enabled:readonly AgentToolCapa
  }).filter(item=>item.score===100||item.matched>=Math.max(1,Math.ceil(queryTerms.length*0.35))).sort((a,b)=>b.score-a.score||a.tool.id.localeCompare(b.tool.id)).slice(0,limit).map(({tool})=>({id:tool.id,usage:boundedPrefix(tool.usage??'',360)}));
 }
 
+/** Resolve the guide for a single explicit lookup and its expected receipt.
+ * This describes a user request. Only the planner can propose the execution,
+ * which still goes through the registry, permission and input checks. */
+export function directToolReport(question:string,enabled:readonly AgentToolCapability[]){
+ const text=question.trim();
+ const request=/^(?:please\s+)?(?:call|use|run|invoke)\s+([^\n{}]{1,120}?)\s+(?:with|using)\s+(\{[\s\S]*\})[,.;]?\s+(?:and\s+)?(?:report|return|show|display|give me)\s+(?:only\s+)?(?:the\s+)?(?:result|output|value)[.!]?$/iu.exec(text)
+  ??/^(\S+?)\s*を\s*(\{[\s\S]*\})\s*で(?:実行して|呼び出して)[、,]?\s*(?:結果|出力)(?:だけ)?を(?:教えて|表示して|返して)(?:ください)?[。！]?$/u.exec(text);
+ if(!request)return;
+ let id=request[1];
+ if(!id.startsWith('user.')){
+  const description=/^(?:(?:my|the)\s+)?([\p{L}\p{N}-]+(?:\s+[\p{L}\p{N}-]+){0,5})\s+tool$/iu.exec(id)?.[1];
+  if(!description||/\b(?:and|then|or|not|instead)\b/iu.test(description))return;
+  const matches=searchDeferredTools(description,enabled);
+  const words=normalized(description).split(' ');
+  if(matches.length!==1||!matches[0].id.slice(5).split('-').some(word=>words.includes(word)))return;
+  id=matches[0].id;
+ }
+ if(!enabled.some(tool=>tool.id===id&&tool.effect==='read'&&tool.network==='none'))return;
+ try{return {tool:id,arguments:JSON.parse(request[2]) as Record<string,unknown>};}catch{return;}
+}
+
 export function deferredToolReferences(value:unknown,enabled:readonly AgentToolCapability[]){
  if(!Array.isArray(value)||value.length>3)return [];
  const known=new Set(enabled.filter(tool=>tool.id.startsWith('user.')).map(tool=>tool.id));

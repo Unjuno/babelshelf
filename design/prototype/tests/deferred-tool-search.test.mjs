@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFERRED_TOOL_READ_SKILL_CAPABILITY,DEFERRED_TOOL_SEARCH_CAPABILITY,deferredToolReferences,explicitDeferredToolIds,readDeferredToolSkill,searchDeferredTools} from '../src/deferred-tool-search.ts';
+import {DEFERRED_TOOL_READ_SKILL_CAPABILITY,DEFERRED_TOOL_SEARCH_CAPABILITY,deferredToolReferences,directToolReport,explicitDeferredToolIds,readDeferredToolSkill,searchDeferredTools} from '../src/deferred-tool-search.ts';
 
 const enabled=[
  {id:'memory.search',effect:'read',network:'none',usage:'Search saved notes.'},
@@ -45,4 +45,19 @@ test('full skill guidance is available for an exact enabled tool without a prere
  assert.throws(()=>readDeferredToolSkill('user.recipe',[skill]),/unavailable/);
  assert.throws(()=>readDeferredToolSkill('user.weather',[]),/unavailable/);
  assert.throws(()=>readDeferredToolSkill('user.weather',[{...skill,usage:'あ'.repeat(3_000)}]),/context limit/);
+});
+
+test('a direct lookup may resolve exactly one enabled guide without granting execution',()=>{
+ const tool={id:'user.qa-colour',effect:'read',network:'none',usage:'Look up a colour by passing a query.'};
+ const question='Use my colour lookup tool with {"query":"colour"} and report the result.';
+ const expected={tool:tool.id,arguments:{query:'colour'}};
+ assert.deepEqual(directToolReport(question,[tool]),expected);
+ assert.deepEqual(directToolReport(question.replace('my colour lookup tool',tool.id),[tool]),expected);
+ assert.deepEqual(directToolReport(question.replace('my colour lookup tool',tool.id).replace('colour"}','user.recipe"}'),[tool,...enabled]),{tool:tool.id,arguments:{query:'user.recipe'}});
+ for(const tools of [[],enabled,[tool,{...tool,id:'user.colour-guide'}],[{...tool,id:'user.other'}],[{...tool,effect:'external'}],[{...tool,network:'explicit-online'}]]){
+  assert.equal(directToolReport(question,tools),undefined);
+ }
+ for(const input of [question.replace('colour lookup','colour and calendar'),question.replace('colour lookup','!'),question.replace('my colour lookup tool','user.unknown'),question.replace('report','save'),question+' Compare two results.']){
+  assert.equal(directToolReport(input,[tool]),undefined);
+ }
 });

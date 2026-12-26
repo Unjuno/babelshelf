@@ -19,7 +19,7 @@ function requestsAnswerWithoutNote(question:string){
  const affirmative=question.replace(/\b(?:do\s+not|don't|never)\s+(?:save|store|record|create|write|capture|add)\s+(?:(?:it|this|that|the\s+result)\s+)?as\s+(?:(?:a|the|new)\s+)*(?:note|memo|file)\b/giu,'').replace(/\b(?:do\s+not|don't|never)\s+(?:save|store|record|create|write|capture|add|copy)\b/giu,'').replace(/(?:保存|記録|作成|コピー|転記)(?:しないで|しない|しなくて|不要|禁止)/gu,'');
  return answer.test(question)&&!save.test(affirmative);
 }
-export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;engine:TextEngine;question:string;context:DialogueContext;attachments:{name:string;kind:string;status:string}[];allowedTools:readonly AgentToolCapability[];maxToolCalls?:number|null;maxResultChars?:number;userGuidance?:string;replyStyle?:ReplyStyle;readObservedSources?:()=>AgentPlannerContext['observedSources'];readObservedWebSources?:()=>AgentPlannerContext['observedWebSources'];hasUsefulEvidence?:(history:readonly AgentToolAttempt[])=>boolean;selectNextPlan?:(history:readonly AgentToolAttempt[])=>DialoguePlan|null;normalizeToolArguments?:(tool:string,args:Record<string,unknown>,history:readonly AgentToolAttempt[])=>Record<string,unknown>;execute:(call:AgentToolCall,attemptIndex:number)=>Promise<unknown>;check:()=>void;tracePlan?:(step:number,work:()=>Promise<DialoguePlan>,metrics:()=>PlannerInferenceMetrics|undefined)=>Promise<DialoguePlan>;traceTool?:(call:AgentToolCall,work:()=>Promise<unknown>,attemptIndex:number)=>Promise<unknown>}){
+export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;engine:TextEngine;question:string;context:DialogueContext;attachments:{name:string;kind:string;status:string}[];allowedTools:readonly AgentToolCapability[];maxToolCalls?:number|null;maxResultChars?:number;userGuidance?:string;replyStyle?:ReplyStyle;readObservedSources?:()=>AgentPlannerContext['observedSources'];readObservedWebSources?:()=>AgentPlannerContext['observedWebSources'];hasUsefulEvidence?:(history:readonly AgentToolAttempt[])=>boolean;selectNextPlan?:(history:readonly AgentToolAttempt[])=>DialoguePlan|null;normalizeToolArguments?:(tool:string,args:Record<string,unknown>,history:readonly AgentToolAttempt[],inBatch:boolean)=>Record<string,unknown>;execute:(call:AgentToolCall,attemptIndex:number)=>Promise<unknown>;check:()=>void;tracePlan?:(step:number,work:()=>Promise<DialoguePlan>,metrics:()=>PlannerInferenceMetrics|undefined)=>Promise<DialoguePlan>;traceTool?:(call:AgentToolCall,work:()=>Promise<unknown>,attemptIndex:number)=>Promise<unknown>}){
  let historyRepairUsed=false,deferredToolRepairUsed=false,protocolRepairUsed=false;
  const loop=await runReadOnlyAgentLoop({allowedTools:input.allowedTools,maxToolCalls:input.maxToolCalls,maxResultChars:input.maxResultChars,check:input.check,
   plan:async (history,dispatchedToolCalls)=>{
@@ -29,6 +29,11 @@ export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;en
    const recordPlan=(propose:()=>Promise<DialoguePlan>)=>{
     const work=async():Promise<DialoguePlan>=>{
      const plan=await propose();
+     const normalize=input.normalizeToolArguments;
+     if(normalize&&plan?.action==='tool')return {...plan,arguments:normalize(plan.tool,plan.arguments,history,false)};
+     if(normalize&&plan?.action==='tool_batch'){
+      return {...plan,calls:plan.calls.map(call=>({...call,arguments:normalize(call.tool,call.arguments,history,true)}))};
+     }
      if(plan?.action==='capture'&&history.some(item=>!item.error)&&requestsAnswerWithoutNote(input.question)){
       return {action:'answer',query:input.question,...(plan.reply?{reply:plan.reply}:{})};
      }
@@ -81,11 +86,10 @@ export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;en
    // the unique hit before answering.
    if(raw?.action==='search'&&requestsImplicitSearchReadAnswer(input.question)&&input.allowedTools.some(tool=>tool.id==='memory.search'))raw={action:'tool',tool:'memory.search',arguments:{query:raw.query}};
    if(raw?.action==='tool'){
-    const args=input.normalizeToolArguments?input.normalizeToolArguments(raw.tool,raw.arguments,history):raw.arguments;input.check();
-    return {kind:'tool' as const,tool:raw.tool,arguments:args,...(raw.assistantContent?{assistantContent:raw.assistantContent}:{})};
+    return {kind:'tool' as const,tool:raw.tool,arguments:raw.arguments,...(raw.assistantContent?{assistantContent:raw.assistantContent}:{})};
    }
    if(raw?.action==='tool_batch'){
-    const calls=raw.calls.map(call=>({kind:'tool' as const,tool:call.tool,arguments:input.normalizeToolArguments?input.normalizeToolArguments(call.tool,call.arguments,history):call.arguments}));input.check();
+    const calls=raw.calls.map(call=>({kind:'tool' as const,tool:call.tool,arguments:call.arguments}));
     return {kind:'tools' as const,calls,...(raw.assistantContent?{assistantContent:raw.assistantContent}:{})};
    }
    return {kind:'final' as const,value:raw};

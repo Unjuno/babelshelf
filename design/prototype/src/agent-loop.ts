@@ -49,7 +49,7 @@ function stableJson(value:unknown):string|undefined{
  if(isPlainRecord(value))return `{${Object.keys(value).sort().flatMap(key=>{const serialized=stableJson(value[key]);return serialized===undefined?[]:[`${JSON.stringify(key)}:${serialized}`];}).join(',')}}`;
  return JSON.stringify(value);
 }
-function sameCall(left:AgentToolCall,right:AgentToolCall){
+export function sameCall(left:AgentToolCall,right:AgentToolCall){
  try{return left.tool===right.tool&&stableJson(left.arguments)===stableJson(right.arguments);}catch{return false;}
 }
 function sameSuccessfulOutcome(call:AgentToolCall,result:unknown,item:AgentToolAttempt){
