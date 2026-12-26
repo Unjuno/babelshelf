@@ -153,3 +153,24 @@ test('summaries keep reported evaluations independent from totals and unknown ca
  assert.equal(mixed.runtimeEvaluatedTokens,110);
  assert.equal(mixed.runtimePromptCacheMode,'mixed');
 });
+
+test('partial GPU layer counts from different generations never form a new offload claim',()=>{
+ const usage={measuredModelCalls:2};
+ for(const metrics of [{runtimeObservedGpuLayers:25},{runtimeObservedGpuTotalLayers:25}]){
+  recordGenerationMeasurements(usage,{text:'',metrics:{executionBackend:'webgpu',...metrics}});
+ }
+ const work=summarizeTurnWork([activity('knowledge.answer','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:usage})]);
+ assert.equal(work.executionBackend,'webgpu');
+ assert.equal(work.runtimeObservedGpuLayers,undefined);
+ assert.equal(work.runtimeObservedGpuTotalLayers,undefined);
+});
+
+test('disagreeing layer pairs stay ambiguous across calls and later receipts',()=>{
+ const usage={measuredModelCalls:3};
+ for(const count of [24,25,24])recordGenerationMeasurements(usage,{text:'',metrics:{executionBackend:'webgpu',runtimeObservedGpuLayers:count,runtimeObservedGpuTotalLayers:25}});
+ const rows=[usage,{measuredModelCalls:1,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:25}].map(inference=>
+  activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference}));
+ assert.equal(usage.runtimeObservedGpuLayers,null);
+ assert.equal(usage.runtimeObservedGpuTotalLayers,null);
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:4,decisionChecks:0,measuredToolCalls:0,executionBackend:'webgpu'});
+});

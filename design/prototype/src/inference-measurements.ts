@@ -1,5 +1,5 @@
 import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
-import type {InferenceMeasurements,RuntimeWorkTotals} from './inference-measurements-contract.ts';
+import type {InferenceMeasurements,RuntimeExecutionTotals,RuntimeWorkTotals} from './inference-measurements-contract.ts';
 import {isRuntimePromptCacheMode,isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,mergeGenerationProgress,safeRuntimeGenerationProgress,type RuntimeGenerationMetrics,type RuntimeGenerationProgress} from './runtime-metrics-contract.ts';
 import {TurnInferenceBudgetError} from './turn-inference-budget.ts';
 
@@ -20,6 +20,29 @@ export function addRuntimeWork(total:RuntimeWorkTotals,metrics:Partial<Record<ke
   total.runtimePromptCacheMode=total.runtimePromptCacheMode&&total.runtimePromptCacheMode!==mode?'mixed':mode;
  }
 }
+/** Merge a single observation or an earlier rollup. Partial layer counts
+ * must never combine across different load and generation calls. */
+export function addRuntimeExecution(total:RuntimeExecutionTotals,metrics:Partial<Record<keyof RuntimeExecutionTotals,unknown>>|undefined){
+ if(!metrics)return;
+ const {executionBackend:backend,gpuFallbackReason:fallback,runtimeObservedGpuLayers:layers,runtimeObservedGpuTotalLayers:available}=metrics;
+ if(isRuntimeExecutionBackend(backend)||backend==='mixed'){
+  total.executionBackend=total.executionBackend&&total.executionBackend!==backend?'mixed':backend;
+ }
+ if(isRuntimeGpuFallbackReason(fallback)||fallback==='mixed'){
+  total.gpuFallbackReason=total.gpuFallbackReason&&total.gpuFallbackReason!==fallback?'mixed':fallback;
+ }
+ if(layers===null||available===null){
+  total.runtimeObservedGpuLayers=total.runtimeObservedGpuTotalLayers=null;
+  return;
+ }
+ if(typeof layers!=='number'||typeof available!=='number'||!Number.isSafeInteger(layers)||!Number.isSafeInteger(available)||layers<1||available<layers||available>1024)return;
+ if(total.runtimeObservedGpuLayers===undefined){
+  total.runtimeObservedGpuLayers=layers;
+  total.runtimeObservedGpuTotalLayers=available;
+ }else if(total.runtimeObservedGpuLayers!==layers||total.runtimeObservedGpuTotalLayers!==available){
+  total.runtimeObservedGpuLayers=total.runtimeObservedGpuTotalLayers=null;
+ }
+}
 /** Aggregate bounded runtime evidence, never model text or raw metadata. */
 export function recordGenerationMeasurements(usage:InferenceMeasurements,result:GenerationResult){
  recordGenerationMetrics(usage,result.metrics,result.outputTokens);
@@ -30,20 +53,7 @@ function recordGenerationMetrics(usage:InferenceMeasurements,metrics:RuntimeGene
  const ttft=addMeasurement(usage.runtimeTtftMs,metrics?.runtimeTtftMs);
  if(ttft!==undefined)usage.runtimeTtftMs=ttft;
  addRuntimeWork(usage,metrics);
- const backend=metrics?.executionBackend;
- if(isRuntimeExecutionBackend(backend)){
-  if(usage.executionBackend===undefined)usage.executionBackend=backend;
-  else if(usage.executionBackend!==backend)usage.executionBackend='mixed';
- }
- const fallback=metrics?.gpuFallbackReason;
- if(isRuntimeGpuFallbackReason(fallback)){
-  if(usage.gpuFallbackReason===undefined)usage.gpuFallbackReason=fallback;
-  else if(usage.gpuFallbackReason!==fallback)usage.gpuFallbackReason='mixed';
- }
- for(const key of ['runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){
-  const value=metrics?.[key];if(typeof value!=='number'||!Number.isSafeInteger(value)||value<0)continue;
-  if(usage[key]===undefined)usage[key]=value;else if(usage[key]!==value)usage[key]=null;
- }
+ addRuntimeExecution(usage,metrics);
 }
 /** Native counters are cumulative. A timeout may include more recent
  * values than the stream. Before decode starts, keep the prefill denominator

@@ -9,5 +9,13 @@ export type RuntimeWorkTotals={
  runtimePromptCacheMode?:RuntimePromptCacheMode|'mixed';
 };
 
+/** Keep layer evidence as one observation. Null marks a conflict that later calls cannot resolve. */
+export type RuntimeExecutionTotals={
+ executionBackend?:RuntimeExecutionBackend|'mixed';
+ gpuFallbackReason?:RuntimeGpuFallbackReason|'mixed';
+ runtimeObservedGpuLayers?:number|null;
+ runtimeObservedGpuTotalLayers?:number|null;
+};
+
 /** Bounded local text inference totals and the verified execution route. */
-export type InferenceMeasurements=RuntimeWorkTotals&{measuredModelCalls:number;promptTokens?:number;outputTokens?:number;lastCountedPromptTokens?:number|null;lastGenerationProgress?:RuntimeGenerationProgress;countMs?:number;generationWallMs?:number;runtimeTtftMs?:number;executionBackend?:RuntimeExecutionBackend|'mixed';gpuFallbackReason?:RuntimeGpuFallbackReason|'mixed';runtimeObservedGpuLayers?:number|null;runtimeObservedGpuTotalLayers?:number|null};
+export type InferenceMeasurements=RuntimeWorkTotals&RuntimeExecutionTotals&{measuredModelCalls:number;promptTokens?:number;outputTokens?:number;lastCountedPromptTokens?:number|null;lastGenerationProgress?:RuntimeGenerationProgress;countMs?:number;generationWallMs?:number;runtimeTtftMs?:number};

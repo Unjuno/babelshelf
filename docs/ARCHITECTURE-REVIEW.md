@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A456 | Preserve bounded execution evidence through the Activity tracer | Use one rule when accumulating generation routes and projecting their receipts. Require both offload counters in the same observation. | See ADR-A456 and the A456 [test results](TEST-RESULTS.txt). |
 | A455 | Distinguish evaluated input from requested prompt reuse | Expose native input work, reused tokens and the checkpoint decision in bounded generation evidence. Share the accumulation rule across calls and receipts. | See ADR-A455 and the A455 [test results](TEST-RESULTS.txt). |
 | A454 | Use the runtime metric contract for local reports and copies | Retain the observed backend and fallback reason while filtering mislabeled values and private memory keys. | See ADR-A454 and the A454 [test results](TEST-RESULTS.txt). |
 | A453 | Use one completion rule for bounded text generation | Apply reported finish reasons and the per-call allowance to answers, dialogue summaries and diagnostics. Preserve originals on partial output. | See ADR-A453 and the A453 [test results](TEST-RESULTS.txt). |
@@ -232,6 +233,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A456 · Preserve bounded execution evidence through the Activity tracer
+
+The durable Activity filter reduced the new checkpoint label to a text length. Allow only the labels in the runtime contract and the aggregate `mixed` value. Keep unknown strings redacted. Accumulating two layer counts separately also allowed unrelated incomplete observations to become a fictitious GPU ratio. `addRuntimeExecution` merges backend, fallback and a validated layer pair for both generations and receipt groups. Once complete pairs disagree, keep the conflict through later receipts. Do not change execution, model selection or validation of existing archives.
 
 ## ADR-A455 · Distinguish evaluated input from requested prompt reuse
 

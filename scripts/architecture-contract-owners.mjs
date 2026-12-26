@@ -101,6 +101,7 @@ const contractTypeOwnerEntries=[
  ['ScheduledRunOutput','task-run-contract.ts'],
  ['InferenceMeasurements','inference-measurements-contract.ts'],
  ['RuntimeWorkTotals','inference-measurements-contract.ts'],
+ ['RuntimeExecutionTotals','inference-measurements-contract.ts'],
  ['CapturedNoteRequest','captured-note-workflow.ts']
 ];
 
