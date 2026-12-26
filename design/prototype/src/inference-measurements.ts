@@ -1,6 +1,6 @@
 import type {GenerationResult,TextRuntime} from './text-inference-contract.ts';
 import type {InferenceMeasurements} from './inference-measurements-contract.ts';
-import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
+import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,mergeGenerationProgress,safeRuntimeGenerationProgress,type RuntimeGenerationMetrics,type RuntimeGenerationProgress} from './runtime-metrics-contract.ts';
 import {TurnInferenceBudgetError} from './turn-inference-budget.ts';
 
 export function addMeasurement(total:number|undefined,value:unknown,integer=false){
@@ -33,16 +33,15 @@ function recordGenerationMetrics(usage:InferenceMeasurements,metrics:RuntimeGene
   if(usage[key]===undefined)usage[key]=value;else if(usage[key]!==value)usage[key]=null;
  }
 }
-function recordFailedGenerationMeasurements(usage:InferenceMeasurements,error:unknown){
- if(!(error instanceof TurnInferenceBudgetError)||!error.runtimeMetrics)return false;
- recordGenerationMetrics(usage,error.runtimeMetrics,error.runtimeMetrics.outputTokens);
- return true;
-}
-function recordInterruptedGenerationMeasurements(usage:InferenceMeasurements){
- const metrics=usage.lastGenerationProgress?.runtimeMetrics;
- if(!metrics)return;
- recordGenerationMetrics(usage,metrics);
- delete usage.lastGenerationProgress;
+/** Native counters are cumulative. A timeout may include more recent
+ * values than the stream. Before decode starts, keep the prefill denominator
+ * separately because prompt_n can still be only the first processed batch. */
+export function interruptedGenerationMeasurements(progress:RuntimeGenerationProgress|undefined,error:unknown){
+ const final=error instanceof TurnInferenceBudgetError?error.runtimeMetrics:undefined;
+ const metrics=final||progress?.runtimeMetrics?{...progress?.runtimeMetrics,...final}:undefined;
+ const prefill=progress?.promptProcessedTokens!==undefined&&!metrics?.outputTokens
+  ?{promptProcessedTokens:progress.promptProcessedTokens,promptTotalTokens:progress.promptTotalTokens}:undefined;
+ return {metrics,prefill};
 }
 /** Capture bounded inference measurements without retaining generated content.
  * Observers receive a cumulative snapshot after each generation call. */
@@ -58,15 +57,21 @@ export function observeInference<T extends Pick<TextRuntime,'count'|'generate'>>
    return async(...args:Parameters<TextRuntime['generate']>)=>{
     const started=performance.now();usage.measuredModelCalls++;delete usage.lastGenerationProgress;
     const onProgress=args[4],callArgs:Parameters<TextRuntime['generate']>=[...args];
-    callArgs[4]=(value:unknown)=>{const progress=safeRuntimeGenerationProgress(value);if(!progress)return;const previous=usage.lastGenerationProgress;usage.lastGenerationProgress={...(progress.promptProcessedTokens!==undefined?{promptProcessedTokens:progress.promptProcessedTokens,promptTotalTokens:progress.promptTotalTokens}:previous?.promptProcessedTokens!==undefined?{promptProcessedTokens:previous.promptProcessedTokens,promptTotalTokens:previous.promptTotalTokens}:{}),...(progress.runtimeMetrics||previous?.runtimeMetrics?{runtimeMetrics:{...previous?.runtimeMetrics,...progress.runtimeMetrics}}:{})};notify();try{if(typeof onProgress==='function')onProgress(progress);}catch{/* Progress observers cannot change inference results. */}};
+    callArgs[4]=(value:unknown)=>{
+     const progress=safeRuntimeGenerationProgress(value);if(!progress)return;
+     usage.lastGenerationProgress=mergeGenerationProgress(usage.lastGenerationProgress,progress);
+     notify();
+     try{if(typeof onProgress==='function')onProgress(progress);}catch{/* Progress observers cannot change inference results. */}
+    };
     try{
      const result=await generate.apply(target,callArgs);
      recordGenerationMeasurements(usage,result);
      delete usage.lastGenerationProgress;
      return result;
     }catch(error){
-     if(recordFailedGenerationMeasurements(usage,error))delete usage.lastGenerationProgress;
-     else recordInterruptedGenerationMeasurements(usage);
+     const {metrics,prefill}=interruptedGenerationMeasurements(usage.lastGenerationProgress,error);
+     if(metrics)recordGenerationMetrics(usage,metrics);
+     if(prefill)usage.lastGenerationProgress=prefill;else delete usage.lastGenerationProgress;
      throw error;
     }finally{usage.generationWallMs=addMeasurement(usage.generationWallMs,performance.now()-started);notify();}
    };

@@ -250,3 +250,26 @@ test('a newly activated worker does not start a passive model check that blocks 
  await page.evaluate(()=>(window as any).finishD1Status());
  await expect(page.getByText('App updated',{exact:true})).toBeVisible();
 });
+
+test('the text review uses the verified balance without acquiring on behalf of the user',async({page})=>{
+ await page.addInitScript(()=>{
+  const attempts:boolean[]=[];
+  (window as any).runtimeDownloads=attempts;
+  const controller={postMessage:(message:any,ports:MessagePort[])=>{
+   if(message.type!=='prepare-product-assets')return;
+   attempts.push(message.acquire);
+   ports[0].postMessage({status:'failed',error:'Worker changed',code:'runtime-not-prepared',totalBytes:27500000,missingBytes:986024});
+  }};
+  Object.defineProperty(navigator.serviceWorker,'controller',{configurable:true,get:()=>controller});
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Review model setup'}).click();
+ const dialog=page.getByRole('dialog',{name:'Initial preparation'});
+ await expect(dialog.getByText('LFM3 runtime',{exact:true})).toBeVisible();
+ await expect(dialog.getByText('1.0 MB',{exact:true})).toBeVisible();
+ await expect(dialog.getByText('27.5 MB',{exact:true})).toHaveCount(0);
+ await expect(dialog.getByRole('switch',{name:'Allow model downloads'})).not.toBeChecked();
+ const attempts=await page.evaluate(()=>(window as any).runtimeDownloads as boolean[]);
+ expect(attempts.length).toBeGreaterThan(0);
+ expect(attempts).not.toContain(true);
+});

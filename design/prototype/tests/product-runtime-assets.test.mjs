@@ -285,3 +285,16 @@ test('runtime setup budgets a cache miss without treating a broken controller as
  const failure=Object.assign(Error('controller changed'),{code:'runtime-unavailable'});
  await assert.rejects(runtimeSetupEstimate('decision',async()=>{throw failure;}),error=>error===failure);
 });
+
+test('only a checked subset of pinned runtime assets can reduce the size presented for download',async()=>{
+ for(const [totalBytes,missingBytes] of [[110,10],[110,110],[110,0],[110,-1],[110,111],[110,'1'],[110,1.5],[undefined,10]]){
+  const channel=fakeChannel(),worker=fakeWorker(channel,(message,_transfer,state)=>{
+   if(message.type==='cancel-product-assets')return;
+   queueMicrotask(()=>state.channel.port1.onmessage({data:{status:'failed',error:'Runtime missing',code:'runtime-not-prepared',totalBytes,missingBytes}}));
+  });
+  const estimate=runtimeSetupEstimate('decision',role=>verifyProductRuntimeAssets(role,{worker,operationId:'test-op-0042',makeChannel:()=>channel.channel}));
+  if(totalBytes===110&&(missingBytes===10||missingBytes===110))assert.deepEqual(await estimate,{ready:false,bytes:missingBytes});
+  else await assert.rejects(estimate,{code:'runtime-invalid-response'});
+  assert.equal(channel.channel.port1.closed,true);
+ }
+});

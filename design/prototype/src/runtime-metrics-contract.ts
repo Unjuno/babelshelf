@@ -26,7 +26,14 @@ export function safeRuntimeGenerationProgress(value:unknown):RuntimeGenerationPr
  if(candidate){const runtimeMetrics:NonNullable<RuntimeGenerationProgress['runtimeMetrics']>={};for(const key of ['runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','outputTokens'] as const){const metric=candidate[key];if(metric!==undefined)runtimeMetrics[key]=metric;}if(Object.keys(runtimeMetrics).length)result.runtimeMetrics=runtimeMetrics;}
  return result.promptProcessedTokens!==undefined||result.runtimeMetrics?result:undefined;
 }
-const metricNames=['countMs','visibleTextTtftMs','generationMs','outputTokens','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
+/** Merge validated cumulative snapshots for one generation. A progress
+ * update can carry either the prefill counters or just a timing delta. */
+export function mergeGenerationProgress(previous:RuntimeGenerationProgress|undefined,next:RuntimeGenerationProgress):RuntimeGenerationProgress{
+ const merged={...previous,...next};
+ if(next.runtimeMetrics)merged.runtimeMetrics={...previous?.runtimeMetrics,...next.runtimeMetrics};
+ return merged;
+}
+const metricNames=['countMs','visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
 function safeMetricMap(value:unknown):Record<string,number>|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
  const result:Record<string,number>={};
@@ -37,7 +44,7 @@ export function safeRuntimeMetrics(value:unknown):RuntimeGenerationMetrics|undef
  if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
  const source=value as Record<string,unknown>,result:RuntimeGenerationMetrics={};
  for(const key of metricNames){const number=source[key];if(typeof number==='number'&&Number.isFinite(number)&&number>=0&&number<=Number.MAX_SAFE_INTEGER)(result as Record<string,unknown>)[key]=number;}
- for(const key of ['runtimePromptTokens','runtimeCachedTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){const number=source[key],thread=key==='requestedThreads'||key==='runtimeThreads',gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';if(typeof number==='number'&&Number.isSafeInteger(number)&&number>=(thread?1:0)&&number<=(thread?64:gpu?1024:Number.MAX_SAFE_INTEGER))result[key]=number;}
+ for(const key of ['runtimePromptTokens','runtimeCachedTokens','outputTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){const number=source[key],thread=key==='requestedThreads'||key==='runtimeThreads',gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';if(typeof number==='number'&&Number.isSafeInteger(number)&&number>=(thread?1:0)&&number<=(thread?64:gpu?1024:Number.MAX_SAFE_INTEGER))result[key]=number;}
  if(isRuntimeExecutionBackend(source.executionBackend))result.executionBackend=source.executionBackend;
  if(isRuntimeGpuFallbackReason(source.gpuFallbackReason))result.gpuFallbackReason=source.gpuFallbackReason;
  const memoryBefore=safeMetricMap(source.memoryBefore),memoryAfter=safeMetricMap(source.memoryAfter);

@@ -3,7 +3,7 @@ import {createRecentPreparedFileReader} from '../design/prototype/src/prepared-f
 
 test('LFM3 forwards advancing prefill progress and bounded counters without treating repeated or invalid values as work',async()=>{
  const progress=[],counters=[],adapter=new PreparedGgufAdapter({Wllama:class{},paths:{default:'wasm'},compat:{wasm:'compat',worker:{code:''}},models:[],architecture:'lfm3',onProgress:value=>progress.push(value)});
- adapter.loaded='local';adapter.runtime={createChatCompletion:async options=>{assert.equal(options.return_progress,true);return (async function*(){
+ adapter.loaded='local';adapter.runtime={createChatCompletion:async options=>{assert.equal(options.return_progress,true);assert.equal(options.timings_per_token,true);return (async function*(){
   for(const processed of [0,128,128,64,256,4001])yield {prompt_progress:{total:4000,processed},choices:[{delta:{content:null}}]};
   yield {choices:[{delta:{content:'Hello!'}}]};
  })();}};

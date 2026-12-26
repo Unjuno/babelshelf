@@ -1232,3 +1232,26 @@ test('malformed custom tool arguments cannot turn their repair into an unrequest
  assert.equal(receipts.filter(row=>row.tool==='dialogue.plan'&&row.status==='failed').length,2,'both the invalid call and rejected capture have failed receipts');
  assert.ok(!receipts.some(row=>row.tool==='dialogue.plan'&&row.status==='succeeded'&&row.output?.action==='capture'));
 });
+
+test('only the interrupted planner attempt receives its partial counters during a repair',async()=>{
+ const {value}=input([],{question:'Summarize the previous answer.',context:{...context(),recent:[{id:'prior',user:'Hello',answer:'Previous answer'}],turnCount:1}});
+ const receipts=[];let calls=0;
+ value.engine.plannerProtocol='native-tool-calls';
+ value.engine.generate=async(_messages,_limit,_format,_preview,progress)=>{
+  if(++calls===1){
+   progress({runtimeMetrics:{runtimePrefillMs:510,runtimeCachedTokens:87,outputTokens:2},text:'private preview'});
+   throw new PlannerOutputError('Invalid native tool calls','PRIVATE_NATIVE','native-tool-call');
+  }
+  return {text:'{"action":"chat","query":""}',outputTokens:9,metrics:{runtimePrefillMs:91}};
+ };
+ value.trace=(tool,details,work,project,failureOf,failureProject)=>recordOperation(tool,details,work,async row=>receipts.push(row),project,failureOf,failureProject);
+ const result=await coordinateAgentTurn(value);
+ assert.equal(result.final.action,'chat');
+ const updates=receipts.filter(row=>row.tool==='dialogue.plan');
+ assert.deepEqual(updates.map(r=>r.status),['running','failed','running','succeeded']);
+ const plans=updates.filter(row=>row.status!=='running');
+ assert.deepEqual(plans.map(r=>r.output.inference.outputTokens),[2,9]);
+ assert.deepEqual(plans.map(r=>r.output.inference.runtimePrefillMs),[510,91]);
+ assert.deepEqual(plans.map(r=>r.output.inference.runtimeCachedTokens),[87,undefined]);
+ assert.doesNotMatch(JSON.stringify(plans.map(r=>r.output.inference)),/private preview|PRIVATE_NATIVE/);
+});

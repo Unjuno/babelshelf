@@ -302,11 +302,18 @@ self.addEventListener('message',event=>{
    const pool=await caches.open(SHARED);
    for(let index=0;index<selected.length;index++){
     if(job.stopped)throw Error('Stopped');
-    const file=selected[index],key=poolKey(file),saved=await pool.match(key);let networkSource=false,networkRead=0;const onBytes=read=>{if(networkSource){downloadedBytes+=Math.max(0,read-networkRead);networkRead=read;}if(!job.stopped&&!revoked())reply({status:'progress',role,completed:index,total:selected.length,bytes:bytes+read,totalBytes});};
-    if(saved&&await verified(saved,file,onBytes)){await deleteUnusedParts(pool,file.parts);if(job.stopped||revoked())throw Error('Stopped');bytes+=file.bytes;reply({status:'progress',role,completed:index+1,total:selected.length,bytes,totalBytes});continue;}
-    if(saved)await pool.delete(key);
+    const file=selected[index],key=poolKey(file);
+    // A shell worker may live in the build cache after a shared-cache quota
+    // failure. Honor the same verified locations that serve the script.
+    const saved=file.shell?null:await pool.match(key);
+    let networkSource=false,networkRead=0;const onBytes=read=>{if(networkSource){downloadedBytes+=Math.max(0,read-networkRead);networkRead=read;}if(!job.stopped&&!revoked())reply({status:'progress',role,completed:index,total:selected.length,bytes:bytes+read,totalBytes});};
+    const present=file.shell?await cachedAppAsset(file,await caches.open(CACHE),pool):saved&&await verified(saved,file,onBytes);
+    if(present){if(acquire)await deleteUnusedParts(pool,file.parts);if(job.stopped||revoked())throw Error('Stopped');bytes+=file.bytes;reply({status:'progress',role,completed:index+1,total:selected.length,bytes,totalBytes});continue;}
     if(job.stopped||revoked())throw Error('Stopped');
-    if(!acquire)throw Error('Runtime not prepared · switch Online to prepare');
+    // Keep scanning locally after a miss. Later files can be much larger
+    // than the first missing one, especially after a worker-only update.
+    if(!acquire)continue;
+    if(saved)await pool.delete(key);
     if(!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB)||revoked())throw Error('Downloads are off');
     let response,preverified=false;
     if(Array.isArray(file.parts)&&file.parts.length){
@@ -368,11 +375,12 @@ self.addEventListener('message',event=>{
     if(job.stopped||revoked())throw Error('Stopped');
      bytes+=file.bytes;reply({status:'progress',role,completed:index+1,total:selected.length,bytes,totalBytes});
    }
+   if(!acquire&&bytes<totalBytes)throw Error('Runtime not prepared · switch Online to prepare');
    reply({status:'prepared',role,assets:selected.length,bytes,downloadedBytes});
    }catch(error){
     const failure=job.stopped?Error('Stopped'):revoked()?Error('Downloads are off'):error;
     const code=productAssetFailureCode(failure);
-    reply({status:'failed',error:failure instanceof Error?failure.message:'App runtime preparation failed',code,downloadedBytes,...(code==='runtime-not-prepared'?{totalBytes}:{})});
+    reply({status:'failed',error:failure instanceof Error?failure.message:'App runtime preparation failed',code,downloadedBytes,...(code==='runtime-not-prepared'?{totalBytes,missingBytes:totalBytes-bytes}:{})});
    }
   })().finally(()=>productAssetJobs.delete(operationId));
   event.waitUntil?.(work);return;

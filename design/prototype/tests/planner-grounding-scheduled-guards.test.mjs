@@ -158,3 +158,48 @@ test('conversation focusExcerpt clamps tiny limits safely and compactDialogue va
  const state={schema:1,revision:1,turns:[{id:'t1',user:'x'.repeat(500),answer:'y'.repeat(500)}]};
  await assert.rejects(()=>compactDialogue(state,engine,'hi'),/Invalid token count/);
 });
+
+test('a planner interruption reports one bounded snapshot without replacing the counted prompt length',async()=>{
+ const {TurnInferenceBudgetError}=await import('../src/turn-inference-budget.ts');
+ for(const cause of ['time','stop','worker','prefill','native-prefill']){
+  const observed=[];
+  const timeout=new TurnInferenceBudgetError('time',{outputTokens:6,runtimeDecodeMs:820,executionBackend:'cpu-wasm',private:'omit'});
+  const engine={
+   manifest:{contextTokens:4096,maxOutputTokens:512},count:async()=>({prompt_tokens:123}),
+   generate:async(_messages,_max,_format,_preview,progress)=>{
+    progress?.({promptProcessedTokens:64,promptTotalTokens:123,private:'omit'});
+    if(cause==='native-prefill')progress?.({runtimeMetrics:{runtimePromptTokens:64,runtimeCachedTokens:0,runtimePrefillMs:34.67,outputTokens:0}});
+    else if(cause!=='prefill'){
+     progress?.({runtimeMetrics:{runtimePromptTokens:122,runtimePrefillMs:460,runtimeCachedTokens:16,outputTokens:3,private:'omit'}});
+     progress?.({runtimeMetrics:{runtimeDecodeMs:580,outputTokens:5}});
+     progress?.({runtimeMetrics:{outputTokens:1.5,runtimeCachedTokens:NaN,private:'omit'}});
+    }
+    if(cause==='time')throw timeout;
+    throw Error(cause==='worker'?'worker failed':'Stopped');
+   }
+  };
+  await assert.rejects(planDialogue(engine,'What does my project note say?',{summary:'',recent:[],refs:[],turnCount:0},[],{allowedTools:[],history:[],onInference:value=>observed.push(value)}),
+   error=>cause==='time'?error===timeout:cause==='worker'?/worker failed/.test(error.message):error.message==='Stopped');
+  assert.equal(observed.length,1);
+  const [receipt]=observed;
+  assert.equal(receipt.measuredModelCalls,1);assert.equal(receipt.promptTokens,123);
+  assert.ok(Number.isFinite(receipt.generationWallMs));assert.equal(JSON.stringify(receipt).includes('omit'),false);
+  if(cause==='prefill'||cause==='native-prefill'){
+   assert.deepEqual(receipt.lastGenerationProgress,{promptProcessedTokens:64,promptTotalTokens:123});
+   assert.equal(receipt.outputTokens,cause==='prefill'?undefined:0);continue;
+  }
+  assert.equal(receipt.runtimePromptTokens,122);
+  assert.equal(receipt.runtimePrefillMs,460);assert.equal(receipt.runtimeCachedTokens,16);
+  assert.equal(receipt.runtimeDecodeMs,cause==='time'?820:580);
+  assert.equal(receipt.outputTokens,cause==='time'?6:5);
+  assert.equal(receipt.executionBackend,cause==='time'?'cpu-wasm':undefined);
+  assert.equal(receipt.lastGenerationProgress,undefined);
+ }
+});
+
+test('a failing planner measurement callback cannot mask a stop or replace an answer',async()=>{
+ const base={manifest:{contextTokens:4096,maxOutputTokens:512},count:async()=>({prompt_tokens:100})};
+ const plan=generate=>planDialogue({...base,generate},'What does my project note say?',{summary:'',recent:[],refs:[],turnCount:0},[],{allowedTools:[],history:[],onInference(){throw Error('observer');}});
+ await assert.rejects(plan(async()=>{throw Error('Stopped');}),{message:'Stopped'});
+ assert.equal((await plan(async()=>({text:'{"action":"chat","query":""}'}))).action,'chat');
+});
