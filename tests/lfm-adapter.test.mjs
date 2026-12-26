@@ -229,12 +229,23 @@ test('LFM2, LFM3 and Qwen adapters accept context-sized budgets; the host enforc
 
 test('a verified immutable File snapshot is hashed once per adapter while a new snapshot is still verified',async()=>{
  const s=setup(),progress=[];s.adapter.onProgress=value=>progress.push(value);const verified=file;
- await s.adapter.load(verified,model.id,{backend:'cpu'});await s.adapter.unload();
+ const first=await s.adapter.load(verified,model.id,{backend:'cpu'});
+ assert.equal(first.verificationSource,'digest');assert.ok(first.fileHashMs>=0&&first.fileHashMs<=first.verificationMs);
+ await s.adapter.unload();
  const firstVerificationProgress=progress.filter(value=>value==='Verifying model · 100%').length;
- await s.adapter.load(verified,model.id,{backend:'cpu'});
+ const reused=await s.adapter.load(verified,model.id,{backend:'cpu'});
+ assert.equal(reused.verificationSource,'snapshot');assert.ok(!('fileHashMs' in reused));
  assert.equal(firstVerificationProgress,1);assert.equal(progress.filter(value=>value==='Verifying model · 100%').length,1);
  await s.adapter.unload();const changed=new File(['xxxxxxx'],'model.gguf');
  await assert.rejects(s.adapter.load(changed,model.id,{backend:'cpu'}),/integrity mismatch/);assert.equal(s.adapter.runtime,null);
+});
+test('a verified snapshot supplied by the file reader has no fabricated hash duration',async()=>{
+ const s=setup();
+ s.adapter.isVerifiedFile=async value=>value===file;
+ const metrics=await s.adapter.load(file,model.id,{backend:'cpu'});
+ assert.equal(metrics.verificationSource,'reader');
+ assert.ok(!('fileHashMs' in metrics));
+ await s.adapter.unload();
 });
 test('a same-size corrupt prepared snapshot is rejected before the runtime loads',async()=>{
  const corrupt=new File(['xxxxxxx'],model.file.sha256),read=createRecentPreparedFileReader(async()=>corrupt,()=>model.file.sha256,()=>model.file.bytes);

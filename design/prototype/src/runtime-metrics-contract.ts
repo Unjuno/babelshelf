@@ -7,12 +7,15 @@ export function isRuntimePromptCacheMode(value:unknown):value is RuntimePromptCa
 }
 export function isRuntimeExecutionBackend(value:unknown):value is RuntimeExecutionBackend{return value==='webgpu'||value==='cpu-wasm';}
 export function isRuntimeGpuFallbackReason(value:unknown):value is RuntimeGpuFallbackReason{return value==='webgpu-unavailable'||value==='webgpu-model-load-failed'||value==='webgpu-no-layers-offloaded';}
-export type RuntimeLoadMetrics={verificationMs?:number;importMs?:number;runtimeLoadMs?:number;totalLoadMs?:number;runtimeModuleReused?:boolean;executionBackend?:RuntimeExecutionBackend;runtimeVariant?:'standard'|'compatibility';gpuFallbackReason?:RuntimeGpuFallbackReason};
+export type RuntimeLoadMetrics={verificationSource?:'digest'|'snapshot'|'reader';fileOpenMs?:number;backendPreflightMs?:number;fileHashMs?:number;verificationMs?:number;importMs?:number;runtimeLoadMs?:number;totalLoadMs?:number;runtimeModuleReused?:boolean;executionBackend?:RuntimeExecutionBackend;runtimeVariant?:'standard'|'compatibility';gpuFallbackReason?:RuntimeGpuFallbackReason};
 /** Optional worker-reported load phases only; never adapter identity or raw output. */
 export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return;
  const source=value as Record<string,unknown>,result:RuntimeLoadMetrics={};
- for(const key of ['verificationMs','importMs','runtimeLoadMs','totalLoadMs'] as const){const n=source[key];if(typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER)result[key]=n;}
+ for(const key of ['fileOpenMs','backendPreflightMs','verificationMs','importMs','runtimeLoadMs','totalLoadMs'] as const){const n=source[key];if(typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER)result[key]=n;}
+ if(source.verificationSource==='digest'||source.verificationSource==='snapshot'||source.verificationSource==='reader')result.verificationSource=source.verificationSource;
+ const hash=source.fileHashMs;
+ if(result.verificationSource==='digest'&&typeof hash==='number'&&Number.isFinite(hash)&&hash>=0&&hash<=(result.verificationMs??Number.MAX_SAFE_INTEGER))result.fileHashMs=hash;
  if(typeof source.runtimeModuleReused==='boolean')result.runtimeModuleReused=source.runtimeModuleReused;
  if(isRuntimeExecutionBackend(source.executionBackend))result.executionBackend=source.executionBackend;
  if(source.runtimeVariant==='standard'||source.runtimeVariant==='compatibility')result.runtimeVariant=source.runtimeVariant;
