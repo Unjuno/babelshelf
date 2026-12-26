@@ -305,13 +305,25 @@ if(customToolInstallOwners.length!==1||customToolInstallOwners[0]!==customToolIn
 const customToolInstallSource=sourceByFile.get(customToolInstall);
 for(const marker of ['options.settleWrites()','options.refreshSnapshot()','options.readFolders()','options.setNotes(latest=>addToolToActiveProfile([...latest,...created],options.id))','options.flush()'])if(!customToolInstallSource.includes(marker))throw Error(`Custom-tool package install owner is missing persistence behavior: ${marker}`);
 if(!prototypeSource.includes('installCustomToolPackage({...toolPackageInstallPorts,files,id})')||!prototypeSource.includes('installCustomToolPackage({...toolPackageInstallPorts,files:review.files,id:verified.id})')||prototypeSource.includes('persistToolPackageFiles(')||prototypeSource.includes('addToolToActiveProfile('))throw Error('Prototype must delegate both custom-tool create/import installation flows to custom-tool-package-install.ts');
-const productRuntimeWorkflow=path.join(sourceRoot,'use-product-runtime-assets.ts'),productRuntimeWorkflowOwners=[];
-for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+function\s+useProductRuntimeAssets\s*\(/g))productRuntimeWorkflowOwners.push(file);
-if(productRuntimeWorkflowOwners.length!==1||productRuntimeWorkflowOwners[0]!==productRuntimeWorkflow)throw Error('Session runtime readiness, progress and cancellation must have one owner in use-product-runtime-assets.ts');
+const productRuntimeWorkflow=path.join(sourceRoot,'use-product-runtime-assets.ts');
+const productRuntimeSession=path.join(sourceRoot,'product-runtime-session.ts');
+for(const [name,owner] of [['useProductRuntimeAssets',productRuntimeWorkflow],['createProductRuntimeSession',productRuntimeSession]]){
+ const declaration=new RegExp('\\bexport\\s+function\\s+'+name+'\\s*\\(');
+ const owners=files.filter(file=>declaration.test(sourceByFile.get(file)));
+ if(owners.length!==1||owners[0]!==owner)throw Error(name+' must have one owner in '+path.basename(owner));
+}
 const productRuntimeWorkflowSource=sourceByFile.get(productRuntimeWorkflow);
-for(const marker of ['worker?.addEventListener(\'controllerchange\',invalidate)','controller.abort()','canReusePreparedRuntime(readyRef.current[role]===true,forceCheck)','setReady(current=>({...current,[role]:true}))','setReady(current=>({...current,[role]:false}))'])if(!productRuntimeWorkflowSource.includes(marker))throw Error(`Product runtime workflow is missing session lifecycle behavior: ${marker}`);
-if(!prototypeSource.includes('useProductRuntimeAssets()')||prototypeSource.includes('prepareProductRuntimeAssets(')||prototypeSource.includes('verifyProductRuntimeAssets(')||prototypeSource.includes('setRuntimeAssetsReady(')||prototypeSource.includes('runtimeAssetAbort='))throw Error('Prototype must delegate runtime readiness, verification, progress and cancellation to use-product-runtime-assets.ts');
-if(productRuntimeWorkflowSource.includes('registerAbortController')||productRuntimeWorkflowSource.includes('reportProgress'))throw Error('Product runtime ownership must not accept Search preparation controllers or progress');
+const runtimeSessionSource=sourceByFile.get(productRuntimeSession);
+if(!graph.get(productRuntimeWorkflow).includes(productRuntimeSession)||!productRuntimeWorkflowSource.includes('useEffect(()=>observe('))throw Error('The runtime hook must bind the session to the service worker lifetime');
+for(const file of files){
+ if(file!==productRuntimeWorkflow&&graph.get(file).includes(productRuntimeSession))throw Error('Only the runtime hook may instantiate the app runtime session');
+}
+if(moduleSpecifiersByFile.get(productRuntimeSession).some(specifier=>/^react(?:-dom|-native)?(?:\/|$)/.test(specifier)))throw Error('The runtime session must remain independent of React');
+for(const marker of ["addEventListener('controllerchange',changed)",'controller.abort(','canReusePreparedRuntime(','io.prepare','io.verify']){
+ if(!runtimeSessionSource.includes(marker))throw Error('Missing runtime session contract '+marker);
+}
+if(!prototypeSource.includes('useProductRuntimeAssets()')||/prepareProductRuntimeAssets\(|verifyProductRuntimeAssets\(|setRuntimeAssetsReady\(|setTextRuntimeCheck\(|runtimeAssetAbort=/.test(prototypeSource))throw Error('Prototype must delegate runtime readiness, verification, progress and cancellation to the session');
+if(/registerAbortController|reportProgress/.test(productRuntimeWorkflowSource+runtimeSessionSource))throw Error('Product runtime ownership must not accept Search preparation controllers or progress');
 const turnActivityPagesHook=path.join(sourceRoot,'use-turn-activity-pages.ts'),turnActivityPagesHookSource=sourceByFile.get(turnActivityPagesHook);
 if(!prototypeSource.includes('refresh:refreshActivityPages')||prototypeSource.includes('activityPageVersion')||prototypeSource.includes('refreshVersion:'))throw Error('Prototype must trigger activity page refresh through the page lifecycle owner');
 for(const marker of ['const [refreshVersion,setRefreshVersion]=useState(0)','refresh:()=>setRefreshVersion(value=>value+1)'])if(!turnActivityPagesHookSource.includes(marker))throw Error(`Turn activity page hook must own its refresh lifecycle: ${marker}`);

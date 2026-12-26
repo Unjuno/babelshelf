@@ -9,7 +9,8 @@ import {
 } from '../src/offline-shell.ts';
 import {runCustomToolSource} from '../src/custom-tool-runtime.ts';
 
-test('offline-shell isolates throwing status listeners and shares one deadline across install + controllerchange',async()=>{
+test('offline-shell isolates throwing status listeners and shares one deadline across install + controllerchange',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
  const throwingStop=subscribeOfflineShell(()=>{throw Error('listener boom');});
  let notified=0;
  const healthyStop=subscribeOfflineShell(()=>{notified++;});
@@ -32,11 +33,20 @@ test('offline-shell isolates throwing status listeners and shares one deadline a
    addEventListener(type,fn){listeners.set(type,fn);},
    removeEventListener(type){listeners.delete(type);}
   };
-  const start=Date.now();
-  await assert.rejects(()=>prepareOfflineAppShell(container,true,60),/not controlling this page/);
-  const elapsed=Date.now()-start;
+  let outcome='pending';
+  const task=prepareOfflineAppShell(container,true,60).then(()=>{outcome='installed';},error=>{outcome=error.message;});
+  t.mock.timers.tick(35);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(listeners.has('controllerchange'));
+  t.mock.timers.tick(24);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(outcome,'pending');
+  t.mock.timers.tick(1);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(outcome,/not controlling this page/);
+  assert.equal(listeners.size,0);
+  await task;
   assert.ok(notified>0,'healthy listener must still be notified when an earlier listener throws');
-  assert.ok(elapsed<110,`expected shared 60ms deadline, got ${elapsed}ms`);
  }finally{
   throwingStop();
   healthyStop();

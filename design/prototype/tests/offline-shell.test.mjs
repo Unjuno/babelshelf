@@ -53,6 +53,49 @@ test('offline app-shell preparation requires a live connection and does not chan
  await prepareOfflineAppShell(container,true);assert.equal(registrations,0);assert.equal(offlineShellStatus(),'Installed');
 });
 
+for(const stalled of ['lookup','registration']){
+ test('offline preparation bounds '+stalled+' and ignores late results after timeout',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
+  const drain=()=>new Promise(resolve=>setImmediate(resolve));
+  let release,registered=0,outcome='pending';
+  const gate=new Promise(resolve=>{release=resolve;});
+  const container={
+   getRegistration:()=>stalled==='lookup'?gate:Promise.resolve(undefined),
+   register:()=>{registered++;return gate;},
+   controller:null,
+  };
+  const task=prepareOfflineAppShell(container,true,60).then(()=>{outcome='ready';},error=>{outcome=error.message;});
+  await drain();
+  t.mock.timers.tick(59);
+  await drain();
+  assert.equal(outcome,'pending');
+  t.mock.timers.tick(1);
+  await drain();
+  assert.match(outcome,/timed out/);
+  await task;
+  assert.equal(offlineShellStatus(),'Preparation failed');
+  const registration=Object.assign(new EventTarget(),{active:new Worker('activated')});
+  await initializeOfflineShell({getRegistration:async()=>registration},false);
+  assert.equal(offlineShellStatus(),'Installed');
+  release(stalled==='lookup'?undefined:new EventTarget());
+  await drain();
+  assert.equal(registered,stalled==='lookup'?0:1);
+  assert.equal(offlineShellStatus(),'Installed');
+ });
+}
+
+test('late lookup after a suspended page resumes cannot initiate registration',async t=>{
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:1000});
+ let registered=0;
+ const container={
+  controller:new Worker('activated'),
+  getRegistration:async()=>{t.mock.timers.setTime(1061);return undefined;},
+  register:async()=>{registered++;return Object.assign(new EventTarget(),{active:container.controller});},
+ };
+ await assert.rejects(prepareOfflineAppShell(container,true,60),/timed out/);
+ assert.equal(registered,0);
+});
+
 test('offline app preparation waits through the browser registration-to-installing gap',async()=>{
  const container=new EventTarget();container.controller=null;
  const registration=new EventTarget();registration.active=null;registration.installing=null;registration.waiting=null;

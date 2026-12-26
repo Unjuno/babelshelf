@@ -12,6 +12,12 @@ Preparing a selected model or PDF reader goes through the controlled same-origin
 
 Model preparation verifies or imports model data separately. For an initially selected model set, the app checks every selected role even if its weights were already present, because its runtime bundle may still be absent. Only missing model bytes count toward the model-set download estimate; runtime bytes are represented by their pinned app assets.
 
+## Checks during setup and updates
+
+Settings and a pending model load use the same session status for each runtime. A local check that overlaps explicit preparation waits for its verified result. A confirmed cache miss and an unavailable check have distinct states. The Check action requests only local verification even when downloads are allowed. Stop cancels active foreground work and leaves an explicit retry available. A settings probe cannot absorb a Stop intended for a running model.
+
+The first service worker to take control may satisfy an explicit preparation already waiting for it. A replacement controller invalidates earlier results, cancels outstanding operations, and requires fresh local checks before a new load. None of these transitions removes model files.
+
 ## Offline behavior
 
 After a feature runtime has been prepared and verified, it can be used offline from the retained app cache. If it is missing or corrupt while Offline is selected, verification fails closed and the UI asks for explicit preparation. The Service Worker fetch handler never repairs a missing runtime implicitly. Switching the app Offline also aborts active external requests and prevents later runtime acquisition.

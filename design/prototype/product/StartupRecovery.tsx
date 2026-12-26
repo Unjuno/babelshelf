@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {refreshAppVersion} from '../src/offline-shell';
+import {createAppUpdate} from '../src/offline-shell';
 import {recoverStartup,inspectStoredPaths,readRecoveryText,readRecoveryOriginal,readRecoverySnapshot} from './startup-recovery';
 
 export function StartupRecovery({message='App unavailable'}:{message?:string}){
@@ -7,7 +7,7 @@ export function StartupRecovery({message='App unavailable'}:{message?:string}){
  async function update(){
   if(busy.current)return;busy.current=true;setStatus('Checking…');
   try{if(!('serviceWorker' in navigator))throw Error('App update unavailable');const container=navigator.serviceWorker;
-   await recoverStartup({getRegistration:()=>container.getRegistration(),update:registration=>refreshAppVersion(registration,container),reload:()=>location.reload()});
+   await recoverStartup({...createAppUpdate(container),reload:()=>location.reload()});
   }catch{setStatus('Update failed · check connection and try again');}finally{busy.current=false;}
  }
  async function inspect(){try{setStatus('Checking…');setPaths(await inspectStoredPaths());setLimit(100);setStatus('');}catch{setStatus('Could not read local storage');}}
