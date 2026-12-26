@@ -2,7 +2,7 @@
 
 The integration baseline is `ba109ab3` from [#455](https://github.com/Unjuno/babelshelf/pull/455). Its [main workflow](https://github.com/Unjuno/babelshelf/actions/runs/51876618940) passed all 20 steps. The public [build manifest](https://babelshelf.com/build.json) still reported `37c8e49d6dff0939` and 173 entries during the 2026-12-26 no-cache check. GitHub integration and public deployment are tracked separately.
 
-The A432–A433 local candidate `68a7ed4313d6c8ca` retained the default Q4 model across an explicit worker update and cold offline restart. Two real WebGPU replies each repeated the correct city name. The pinned D1 Q4 graph completed a separate Chromium WASM classification. See A433 in [test results](TEST-RESULTS.txt) for measurement scope and [next work](../NEXT-REQUIREMENTS.md) for open tasks.
+The A432–A433 local candidate `68a7ed4313d6c8ca` retained the default Q4 model across an explicit worker update and cold offline restart. The A434 follow-up `879220b80333c3ec` kept one copy of each city in two real offline replies and their exported dialogue. The second upgrade required reopening the browser to see that worker. The pinned D1 Q4 graph completed a separate Chromium WASM classification. See A433–A434 in [test results](TEST-RESULTS.txt) for measurement scope and [next work](../NEXT-REQUIREMENTS.md) for open tasks.
 
 General release remains **DO-NOT-SHIP**. Open checks include fresh public asset and offline installation, model availability under constrained quota and after public Repair, backup recovery in the affected profile, Decision with tools, source validation, long generation and physical iPhone and Android operation.
 
