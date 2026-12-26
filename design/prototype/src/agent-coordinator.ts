@@ -3,6 +3,8 @@ import type {CustomToolSourceRecord} from './custom-tool-types.ts';
 import {agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,explicitToolResultReply,agentToolInfoFromCalls,agentEvidenceFromCalls,beginCustomEvidence,projectAgentActivityInput,projectAgentActivityResult,projectAgentToolResult} from './agent-evidence.ts';
 import {planDialogueAgent} from './dialogue-agent.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
+import {independentDialogueContext} from './dialogue-context-projection.ts';
+import {requestNamesEarlierDialogue,requestNamesWorkingFile} from './dialogue-request.ts';
 import type {TextEngine} from './text-inference-contract.ts';
 import type {DialoguePlan} from './dialogue-planner.ts';
 import {listMemoryEntries,resolveToolNotes,type ToolHost,type ToolNote} from './tools/tool-host.ts';
@@ -97,6 +99,20 @@ function namedFilesReadCompletely(question:string,history:readonly {tool:string;
 
 export type AgentBudgetReason='context'|'source-capacity'|'activity-capacity'|'profile-limit'|'both-limits'|'no-progress';
 
+/** Only project away prior turns for a literal enabled read with a complete
+ * input object. This is a planning scope, never permission to run a tool. */
+function independentLookupContext(lookup:ReturnType<typeof directToolReport>,tools:readonly AgentToolCapability[],context:DialogueContext,guidance:string):DialogueContext|undefined{
+ if(!lookup?.literal||context.selectedOriginal||context.outcomeOnly)return;
+ const schema=tools.find(tool=>tool.id===lookup.tool)?.inputSchema;
+ if(!schema)return;
+ try{validateToolArguments(schema as ToolInputSchema,lookup.arguments);}catch{return;}
+ // Inspect decoded arguments too. A reference can be JSON escaped.
+ for(const text of [guidance,JSON.stringify(lookup.arguments)]){
+  if(requestNamesEarlierDialogue(text)||requestNamesWorkingFile(text))return;
+ }
+ return independentDialogueContext();
+}
+
 /** Application boundary for registry selection, audited tool execution and source observation. */
 export async function coordinateAgentTurn(input:{
  onPreview?:(text:string)=>void;
@@ -142,7 +158,11 @@ export async function coordinateAgentTurn(input:{
  const allowedTools=canDeferCustom?[...registeredTools,DEFERRED_TOOL_SEARCH_CAPABILITY,DEFERRED_TOOL_READ_SKILL_CAPABILITY]:registeredTools;
  // Context fitting applies the same discovery projection as actual planning.
  // The two host discovery tools never displace configured custom-tool slots.
- const context=input.prepareContext?await input.prepareContext(allowedTools):input.context;input.check();
+ const lookup=canDeferCustom&&!input.attachments.length&&!input.context.currentFile
+  ?directToolReport(input.question,registeredTools):undefined;
+ const independent=independentLookupContext(lookup,registeredTools,input.context,input.snapshot.response.userGuidance);
+ const context=independent??(input.prepareContext?await input.prepareContext(allowedTools):input.context);
+ input.check();
  if(JSON.stringify(context.currentFile??null)!==JSON.stringify(input.context.currentFile??null))throw Error('Context file selection changed');
  let customEvidence:ReturnType<typeof agentEvidenceFromCalls>=[];
  let pendingCustomCommit:(()=>typeof customEvidence)|null=null;
@@ -164,8 +184,7 @@ export async function coordinateAgentTurn(input:{
  let latestExplicitReadIds:string[]=[];
  let namedFileResultsCompleteForSynthesis=false;
  const readSkillIds=new Set<string>();
- const report=canDeferCustom&&input.engine.plannerProtocol!=='native-tool-calls'&&!input.attachments.length&&!context.currentFile
-  ?directToolReport(input.question,registeredTools):undefined;
+ const report=input.engine.plannerProtocol==='native-tool-calls'?undefined:lookup;
  const namedGuides=(report?[report.tool]:explicitDeferredToolIds(input.question,registeredTools)).slice(0,maxToolCalls??registeredTools.length);
  const loop=await planDialogueAgent({
   onPreview:input.onPreview,engine:input.engine,question:input.question,context,attachments:input.attachments,

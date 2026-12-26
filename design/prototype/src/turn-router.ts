@@ -2,6 +2,7 @@
 // activity persistence and action execution remain behind caller-owned ports.
 import {currentDialogueResult,dialogueContext} from './conversation.ts';
 import {contextIndependentConversation,independentSavedKnowledgeContext,type DialoguePlan} from './dialogue-planner.ts';
+import {independentDialogueContext} from './dialogue-context-projection.ts';
 import type {Dialogue,DialogueContext} from './dialogue-contract.ts';
 import {requestNamesEarlierDialogue,requestNamesWorkingFile} from './dialogue-request.ts';
 import {explicitInputQuestion,explicitQuoteRequest,bindCurrentInputRequest} from './current-input-scope.ts';
@@ -316,7 +317,7 @@ export function resolveSubmittedTurnIntent<LiteralRequest>(input:{
  const namedCorrection=literalRequest?null:explicitSavedKnowledgeCorrection(question,hasAttachments||hasCurrentInputReadings);
  const inputQuestion=literalRequest?null:explicitInputQuestion(question,hasCurrentInputReadings);
  const answerRewrite=!literalRequest||(literalRequest as {action?:string}).action==='summary'?explicitCurrentAnswerRewrite(question):null;
- const priorContext:DialogueContext=socialAfterClarification?{summary:'',recent:[prior.turns.at(-1)!],refs:[],turnCount:1}:noteCapture||currentCapture||explicitSavedRequest||explicitFileQuestion||fileCorrection||inputQuestion||answerRewrite?{summary:'',recent:[],refs:[],turnCount:0}:independentSavedKnowledgeContext(question,hasAttachments||hasCurrentInputReadings)??dialogueContext(prior,question);
+ const priorContext:DialogueContext=socialAfterClarification?{summary:'',recent:[prior.turns.at(-1)!],refs:[],turnCount:1}:noteCapture||currentCapture||explicitSavedRequest||explicitFileQuestion||fileCorrection||inputQuestion||answerRewrite?independentDialogueContext():independentSavedKnowledgeContext(question,hasAttachments||hasCurrentInputReadings)??dialogueContext(prior,question);
  const contextIndependent=!operationContext&&!literalRequest&&!inputQuestion&&!explicitSavedRequest&&!explicitFileQuestion&&!fileCorrection&&!answerRewrite&&!noteCapture&&!currentCapture?contextIndependentConversation(question,attachments,priorContext):null;
  // All unmatched inputs share the route coordinator's explicit null sentinel.
  // Optional chaining otherwise produces undefined, which is not a selected route.

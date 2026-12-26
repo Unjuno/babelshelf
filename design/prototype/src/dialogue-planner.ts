@@ -1,5 +1,5 @@
 import {calculate} from './tools/math.calculate/tool.ts';
-import {planningContextForInputs} from './dialogue-context-projection.ts';
+import {independentDialogueContext,planningContextForInputs} from './dialogue-context-projection.ts';
 import {requestNamesEarlierDialogue,requestNamesWorkingFile} from './dialogue-request.ts';
 import {namesExplicitSavedKnowledge,namesDeicticFile,requestsCrossSource} from './saved-knowledge-reference.ts';
 import {HARNESS_ACTIONS,plannerRoutingInstruction,validHarnessAction,validHarnessTarget,validAgentResultAction,type PlannerScope,type PlannerToolSchema} from './harness-actions.ts';
@@ -29,7 +29,7 @@ import {parseJSON,searchNotes} from '../../../dist/core.js';
  * Mixed current/history references retain the ordinary disambiguation path. */
 export function independentSavedKnowledgeContext(question:string,inputs=false):DialogueContext|null{
  if(inputs||!namesExplicitSavedKnowledge(question)||namesDeicticFile(question)||requestNamesEarlierDialogue(question))return null;
- return {summary:'',recent:[],refs:[],turnCount:0};
+ return independentDialogueContext();
 }
 function planningContextForRequest(context:DialogueContext,inputs:boolean,question:string):DialogueContext{
  const saved=independentSavedKnowledgeContext(question,inputs);if(saved)return saved;
@@ -351,7 +351,7 @@ function plainConversationRoute(question:string,attachments:{name:string;kind:st
 /** Source-free conversation route shared with scheduled generation.
  * Explicit knowledge/history/input references remain on the evidence-aware path. */
 export function isSourceFreeConversationRequest(question:string){
- if(plainConversationRoute(question,[],{summary:'',recent:[],refs:[],turnCount:0})?.action==='chat')return true;
+ if(plainConversationRoute(question,[],independentDialogueContext())?.action==='chat')return true;
  // A small set of explicitly global fact questions can be answered from the
  // selected model's general knowledge. Keep questions about schedules,
  // personal records, attachments, and saved Memory on the evidence path.
@@ -374,7 +374,7 @@ export function isSourceFreeConversationRequest(question:string){
  // and arbitrary leading prose remain on the knowledge/planner path.
  const labelled=question.trim().match(/^(?:R\d{1,3}\s+)?run\s+test\s+\d{1,3}\s*[—–:-]\s*(.{1,80})$/iu)
   ??question.trim().match(/^(?:R\d{1,3}\s*[—–:-]\s*)(.{1,80})$/iu);
- return !!labelled&&plainConversationRoute(labelled[1],[],{summary:'',recent:[],refs:[],turnCount:0})?.action==='chat';
+ return !!labelled&&plainConversationRoute(labelled[1],[],independentDialogueContext())?.action==='chat';
 }
 /** Select a source-free conversation intent before route classifiers, with no stale topic context. */
 export function contextIndependentConversation(question:string,attachments:{name:string;kind:string;status:string}[],context:DialogueContext){
@@ -406,7 +406,7 @@ export function contextIndependentConversation(question:string,attachments:{name
   // source/tool requests continue through the ordinary scoped planner.
   if((standaloneQuestion||answerDirective)&&!sourceReferent.test(text)&&!localOrDialogueIntent&&!conversationalReference&&!requestNamesEarlierDialogue(text))request={action:'chat',query:''};
  }
- return request?{request,context:keepDialogueContext?structuredClone(context):{summary:'',recent:[],refs:[],turnCount:0} as DialogueContext}:null;
+ return request?{request,context:keepDialogueContext?structuredClone(context):independentDialogueContext()}:null;
 }
 function plannerInput(question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[],agent?:AgentPlannerContext,nativeToolProtocol=false,sourceCatalog?:readonly LabelledSource[],webCatalog?:readonly LabelledWebSource[]){
  const {scope,toolBudgetExhausted,visibleTools}=agentPlannerScope(question,context,attachments,agent);

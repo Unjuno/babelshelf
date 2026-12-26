@@ -183,7 +183,7 @@ function input(plans,overrides={}){
  const operations=[],calls=[];
  const base={engine:engine(plans),model:'local-text',question:'When is the meeting?',context:context(),attachments:[],enabledTools:['memory.search'],builtinPackages,maxToolCalls:3,maxResultChars:8000,readToolSources:async()=>[],search:async query=>{calls.push(['search',query]);return [{noteId:'meeting',revision:2,start:0,end:12,quote:'Monday at 10',title:'Notes/meeting.md'}];},views:async()=>[],ensureCustomRuntime:async()=>{},check:()=>{},signal:new AbortController().signal,trace:async(tool,details,work)=>{operations.push({tool,details});return work();}};
  const value={...base,...overrides};
- value.snapshot=overrides.snapshot??captureTurnExecutionSnapshot({turnId:'turn-test',textModel:value.model,textManifest:{models:[{id:value.model,revision:'model-r1'}],runtime:{revision:'runtime-r1'}},decisionModel:'',decisionIdentity:{model:'',revision:''},speechModel:'',ocrModel:'',visionModel:'',profile:{id:'test-profile',label:'Test',enabledTools:value.enabledTools,maxToolCalls:value.maxToolCalls,maxResultChars:value.maxResultChars},replyStyle:'balanced',userGuidance:'',attachments:[]});
+ value.snapshot=overrides.snapshot??captureTurnExecutionSnapshot({turnId:'turn-test',textModel:value.model,textManifest:{models:[{id:value.model,revision:'model-r1'}],runtime:{revision:'runtime-r1'}},decisionModel:'',decisionIdentity:{model:'',revision:''},speechModel:'',ocrModel:'',visionModel:'',profile:{id:'test-profile',label:'Test',enabledTools:value.enabledTools,maxToolCalls:value.maxToolCalls,maxResultChars:value.maxResultChars},replyStyle:'balanced',userGuidance:value.userGuidance??'',attachments:[]});
  return {value,operations,calls};
 }
 
@@ -1254,4 +1254,56 @@ test('only the interrupted planner attempt receives its partial counters during 
  assert.deepEqual(plans.map(r=>r.output.inference.runtimePrefillMs),[510,91]);
  assert.deepEqual(plans.map(r=>r.output.inference.runtimeCachedTokens),[87,undefined]);
  assert.doesNotMatch(JSON.stringify(plans.map(r=>r.output.inference)),/private preview|PRIVATE_NATIVE/);
+});
+
+test('a fully specified enabled lookup fits without unrelated conversation but still asks the selected planner',async()=>{
+ const {createCustomToolPackageFiles}=await import('../src/custom-tool-package.ts');
+ const files=createCustomToolPackageFiles({id:'user.qa-colour',title:'Colour lookup',instructions:'Use the supplied query to look up a colour.',code:'({input})=>input',capabilities:[]});
+ const request='Call user.qa-colour with {"query":"colour"} and report the result.';
+ for(const plannerProtocol of ['native-tool-calls','json']){
+  const retained={...context(),summary:'UNRELATED_PAST',recent:[{id:'prior',user:'UNRELATED_PAST',answer:'long answer'}],turnCount:18,currentResult:{turnId:'prior'}};
+  const original=structuredClone(retained),prompts=[];let preparations=0,hosts=0;
+  const {value,operations}=input([],{
+   question:request,context:retained,enabledTools:['user.qa-colour'],readToolSources:async()=>files,
+   prepareContext:async()=>{preparations++;return retained;},
+   ensureCustomRuntime:async()=>{hosts++;},
+   engine:{plannerProtocol,manifest:{contextTokens:8192},
+    count:async messages=>{prompts.push(messages);return {prompt_tokens:400};},
+    generate:async(messages,_limit,format)=>{prompts.push([messages,format]);throw Error('Stopped');}}
+  });
+  await assert.rejects(coordinateAgentTurn(value),{message:'Stopped'});
+  assert.equal(preparations,0);assert.equal(hosts,0);
+  assert.deepEqual(retained,original);
+  assert.ok(prompts.length>=2);
+  assert.doesNotMatch(JSON.stringify(prompts),/UNRELATED_PAST/);
+  assert.match(JSON.stringify(prompts),/user\.qa-colour/);
+  assert.match(JSON.stringify(prompts),/supplied query/);
+  assert.equal(operations.filter(r=>r.tool==='tools.read-skill').length,1);
+  assert.equal(operations.filter(r=>r.tool==='user.qa-colour').length,0);
+ }
+});
+
+test('ambiguous or dependent lookups keep normal context preparation',async()=>{
+ const {createCustomToolPackageFiles}=await import('../src/custom-tool-package.ts');
+ const files=createCustomToolPackageFiles({id:'user.qa-colour',title:'Colour lookup',instructions:'Use the supplied query to look up a colour.',code:'({input})=>input',capabilities:[]});
+ const question='Call user.qa-colour with {"query":"colour"} and report the result.';
+ for(const change of [
+  {question:question.replace('colour"}','previous message"}')},
+  {question:question.replace('colour"}','previ\\u006fus message"}')},
+  {question:question.replace('colour"}','this f\\u0069le"}')},
+  {userGuidance:'Compare with my previous message when reporting a tool result.'},
+  {question:question.replace('colour"}','this file"}')},
+  {question:question.replace('{"query":"colour"}','{"wrong":3}')},
+  {question:question.replace('user.qa-colour','my colour lookup tool')},
+  {question:question.replace('user.qa-colour','user.inactive')},
+  {question:question+' Then summarize the conversation.'},
+  {context:context({noteId:'file',revision:1})},
+  {context:{...context(),selectedOriginal:{speaker:'user',text:'prior'}}},
+  {context:{...context(),outcomeOnly:true}},
+  {attachments:[{name:'Input',kind:'text',status:'Text available'}]},
+ ]){
+  const {value}=input([],{question,enabledTools:['user.qa-colour'],readToolSources:async()=>files,...change,
+   prepareContext:async()=>{throw Error('context required');}});
+  await assert.rejects(coordinateAgentTurn(value),/context required/,JSON.stringify(change));
+ }
 });
