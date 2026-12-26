@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
+import { restoreAdditions } from '../src/backup-conflicts.ts';
 import { createProductRuntimeSession } from '../src/product-runtime-session.ts';
 import { makePendingNoteReview, validatePendingNoteReview } from '../src/pending-note-review.ts';
 
@@ -66,14 +67,15 @@ test('useBackupRestoreWorkflow ignores cancelFileSelection and handleAction whil
       .replace('export function useBackupRestoreWorkflow', 'function useBackupRestoreWorkflow'),
   );
   const rt = createReactRuntime();
-  const useBackupRestoreWorkflow = new Function('useCallback', 'useRef', 'useState', `${source};return useBackupRestoreWorkflow;`)(
+  const useBackupRestoreWorkflow = new Function('useCallback', 'useRef', 'useState', 'restoreAdditions', `${source};return useBackupRestoreWorkflow;`)(
     rt.hooks.useCallback,
     rt.hooks.useRef,
     rt.hooks.useState,
+    restoreAdditions,
   );
 
   const restoreGate = deferred();
-  const sheetEvents = [];
+  const sheetEvents = [], messages = [];
   const review = {
     expected: 'v1',
     conflicts: [],
@@ -92,8 +94,8 @@ test('useBackupRestoreWorkflow ignores cancelFileSelection and handleAction whil
     hideKeyboard: () => {},
     setSheet: sheet => sheetEvents.push(sheet),
     clearSheetError: () => {},
-    reportSheetError: () => {},
-    toast: () => {},
+    reportSheetError: error => assert.fail(error),
+    toast: message => messages.push(message),
     dateStamp: () => '2026-12-08',
   };
 
@@ -123,6 +125,7 @@ test('useBackupRestoreWorkflow ignores cancelFileSelection and handleAction whil
   assert.equal(api.busy, false);
   assert.equal(api.review, null);
   assert.deepEqual(sheetEvents, ['restore-backup', null]);
+  assert.deepEqual(messages,['Restored · 1 record']);
 });
 
 test('useProductRuntimeAssets aborts superseded role acquire and cancels active acquires on unmount', async () => {

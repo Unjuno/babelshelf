@@ -7,6 +7,7 @@ import {bindMixedSourceLabelAnswer,explicitToolResultReply} from '../src/agent-e
 import {AgentToolExecutionError, runReadOnlyAgentLoop} from '../src/agent-loop.ts';
 import {readInputOriginal} from '../src/automatic-reading.ts';
 import {prepareOriginal} from '../src/original-assets.ts';
+import {makePdfText} from '../src/pdf-text.ts';
 import {recordProcessingOperation} from '../src/processing-history.ts';
 import {createWebCitation, createWebSnapshot} from '../src/web-evidence.ts';
 
@@ -94,8 +95,15 @@ test('readInputOriginal rejects malformed/null adapter outputs and non-Error rej
  const pdfEvents = [];
  const badPdf = await readInputOriginal(pdf, policy, {pdf: async () => ({text: ''})}, controller.signal, () => {}, record(pdfEvents, controller.signal));
  assert.equal(badPdf.reading, undefined);
- assert.match(badPdf.status, /OCR required/i);
+ assert.equal(badPdf.status, 'PDF extraction metadata invalid');
  assert.equal(pdfEvents.at(-1).status, 'failed');
+
+ const blankPdf = makePdfText(pdf, 1, [{page: 1, text: '', regions: []}]);
+ const blankEvents = [];
+ const blank = await readInputOriginal(pdf, policy, {pdf: async () => blankPdf}, controller.signal, () => {}, record(blankEvents, controller.signal));
+ assert.equal(blank.reading, undefined);
+ assert.equal(blank.status, 'No text layer · OCR required');
+ assert.equal(blankEvents.at(-1).status, 'failed');
 
  const nullReject = await readInputOriginal(asset, policy, {ocr: async () => { throw null; }}, controller.signal, () => {}, record([], controller.signal));
  assert.equal(nullReject.reading, undefined);

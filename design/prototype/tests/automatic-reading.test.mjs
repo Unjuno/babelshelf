@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {OriginalLinkIndex,prepareOriginal,originalRef,originalNote,originalKey} from '../src/original-assets.ts';
+import {ocrManifest,ocrModelPins} from '../src/ocr-assets.ts';
+import {diagnoseModelIssues} from '../src/model-diagnostics.ts';
 import {makeOcrText} from '../src/ocr-text.ts';
 import {makePdfText} from '../src/pdf-text.ts';
 import {makeTranscript} from '../src/speech-transcript.ts';
@@ -30,6 +32,28 @@ test('Send auto OCR retains raw identity, returns extracted not reviewed text, a
  assert.equal(called,1);assert.equal(value.reading.kind,'ocr');assert.match(value.status,/extracted/i);assert.doesNotMatch(value.status,/reviewed/i);assert.deepEqual(asset,before);assert.equal(events[0].status,'running');assert.equal(events[1].status,'succeeded');assert.equal(events[1].output.automatic,true);assert.equal(events[1].output.reviewRequired,false);
  const notes=[originalNote(asset),...buildInputReadings([value.reading],[{key:originalKey(asset.id),value:asset}])];assert.equal(notes[1].revisions[0].body,'The code is LIME-7781.');
 });
+test('only a verified empty PDF without OCR can direct the user to prepare Image text',async()=>{
+ const asset=await raw('scan.pdf','application/pdf'),signal=new AbortController().signal;
+ const page={page:1,text:'',regions:[]};
+ const blank=makePdfText(asset,1,[page]);
+ const recognized=makePdfText(asset,1,[{...page,ocr:{processor:ocrManifest.processor,language:'eng',modelFiles:ocrModelPins('eng'),width:100,height:100}}]);
+ for(const [payload,error,repair] of [
+  [null,/^Reading failed$/,false],
+  [{text:'   '},/^PDF extraction metadata invalid$/,false],
+  [{...blank,pages:[null]},/^PDF page range invalid$/,false],
+  [{...blank,original:{...blank.original,sha256:'0'.repeat(64)}},/^Original identity changed$/,false],
+  [blank,/^No text layer · OCR required$/,true],
+  [recognized,/^No text found$/,false]
+ ]){
+  const events=[];
+  const result=await readInputOriginal(asset,policy,{pdf:async()=>payload},signal,()=>{},record(events,signal));
+  assert.equal(result.reading,undefined);
+  assert.match(result.status,error);
+  assert.deepEqual(events.map(event=>event.status),['running','failed']);
+  assert.deepEqual(diagnoseModelIssues('Analysis not prepared',[result]).map(issue=>issue.role),repair?['ocr']:[]);
+ }
+});
+
 test('missing preparation and unsupported formats never invoke adapters or automatic downloads; empty PDF stays unread',async()=>{
  const asset=await raw(),controller=new AbortController(),events=[];let called=0;const adapters={ocr:async()=>{called++;throw Error('must not run');},pdf:async a=>makePdfText(a,1,[{page:1,text:'',regions:[]}])};
  const missing=await readInputOriginal(asset,{...policy,ocrReady:false},adapters,controller.signal,()=>{},record(events,controller.signal));assert.equal(missing.reading,undefined);assert.match(missing.status,/not prepared/i);assert.equal(called,0);assert.equal(events.at(-1).status,'failed');

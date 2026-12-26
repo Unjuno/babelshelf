@@ -1,18 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
-import type { BackupRestoreReview, RestoreMode } from './backup-contract.ts';
-
-type RestoreResult = {
-  conflicts: unknown[];
-  added: { notes: number; settings: number; runs: number };
-  restored: boolean;
-};
-
-type RestoreAction = 'review-note' | 'review-settings' | 'back' | 'cancel' | 'restore-note' | 'restore-settings' | 'restore' | 'restore-new';
+import type { BackupRestoreAction, BackupRestoreResult, BackupRestoreReview, RestoreMode } from './backup-contract.ts';
+import { restoreAdditions } from './backup-conflicts.ts';
 
 type Ports = {
   backup: () => Promise<unknown>;
   reviewBackup: (text: string) => Promise<BackupRestoreReview>;
-  restore: (text: string, expected: string, mode: RestoreMode) => Promise<RestoreResult>;
+  restore: (text: string, expected: string, mode: RestoreMode) => Promise<BackupRestoreResult>;
   restoreNote: (text: string, expected: string, noteId: string) => Promise<void>;
   restoreSettings: (text: string, expected: string) => Promise<number>;
   settleWrites: () => Promise<void>;
@@ -129,10 +122,10 @@ export function useBackupRestoreWorkflow(ports: Ports) {
       }
       committed = true;
       await ports.afterRestore();
-      const added = result.added.notes + result.added.settings + result.added.runs;
+      const added = restoreAdditions(result.added);
       ports.setSheet(null);
       clearReview();
-      ports.toast((added ? `Restored · ${added} records` : 'No new records') + (mode === 'new-only' ? ' · Existing kept' : ''));
+      ports.toast((added ? `Restored · ${added}` : 'No new records') + (mode === 'new-only' ? ' · Existing kept' : ''));
     } catch (error) {
       ports.reportSheetError(committed ? 'Restored · reopen app to refresh' : (error as Error).message);
     } finally {
@@ -185,7 +178,7 @@ export function useBackupRestoreWorkflow(ports: Ports) {
     }
   }
 
-  function handleAction(action: RestoreAction, noteId?: string) {
+  function handleAction(action: BackupRestoreAction, noteId?: string) {
     if (operationLock.current) return;
     if (action === 'review-note') {
       if (noteId) setReviewingNote(noteId);

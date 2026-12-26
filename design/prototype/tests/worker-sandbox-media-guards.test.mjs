@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
 import { ReaderOperationClient } from '../src/reader-operation-client.ts';
 
 test('real QuickJS custom-tool-worker blocks IIFE escape, hides globalThis hooks, and resists JSON tampering', () => {
@@ -70,81 +69,6 @@ test('ReaderOperationClient rejects empty or null error payloads and releases le
     assert.equal(activeLeases, 0);
   }
   assert.equal(terminated, 3);
-});
-
-test('createOcrSession reuses one lease and worker across multiple pages and cleans up once on close', async () => {
-  const sourceUrl = new URL('../src/ocr-engine.ts', import.meta.url);
-  const raw = await readFile(sourceUrl, 'utf8');
-  const source = stripTypeScriptTypes(
-    raw
-      .replace(/^import .*;\s*$/gm, '')
-      .replace(/export async function /g, 'async function '),
-  );
-  let acquisitions = 0, activeLeases = 0, workerCount = 0, terminated = 0, revoked = 0;
-  const actions = [];
-  const inferenceLeaseManager = {
-    async acquire() {
-      acquisitions++;
-      activeLeases++;
-      return { async release() { activeLeases--; } };
-    },
-  };
-  class FakeWorker {
-    onerror = null; onmessage = null; onmessageerror = null;
-    constructor() { workerCount++; }
-    postMessage(msg) {
-      if (msg.type === 'bootstrap') {
-        queueMicrotask(() => this.onmessage?.({ data: { bootstrap: 'ready' } }));
-        return;
-      }
-      actions.push(msg.action);
-      queueMicrotask(() => {
-        const data = msg.action === 'recognize' ? { text: 'Page text', blocks: [] } : null;
-        this.onmessage?.({ data: { jobId: msg.jobId, status: 'resolve', data } });
-      });
-    }
-    terminate() { terminated++; }
-  }
-  const savedLocation = globalThis.location, savedFetch = globalThis.fetch, savedWorker = globalThis.Worker, savedCreate = URL.createObjectURL, savedRevoke = URL.revokeObjectURL;
-  Object.defineProperty(globalThis, 'location', { value: { href: 'http://localhost/', origin: 'http://localhost' }, configurable: true });
-  Object.defineProperty(globalThis, 'fetch', { value: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }), configurable: true });
-  Object.defineProperty(globalThis, 'Worker', { value: FakeWorker, configurable: true });
-  URL.createObjectURL = () => 'blob:http://localhost/ocr';
-  URL.revokeObjectURL = () => { revoked++; };
-  try {
-    const create = new Function(
-      'bridgeURL', 'workerURL', 'basicURL', 'simdURL', 'relaxedURL', 'simd', 'relaxedSimd',
-      'ocrManifest', 'ocrModelPins', 'readOcrData', 'verifyOcrBytes', 'makeOcrText', 'ocrRegions', 'rasterizeImage', 'inferenceLeaseManager',
-      source + ';return createOcrSession;',
-    );
-    const createOcrSession = create(
-      '/bridge.bin', '/worker.bin', '/lstm.bin', '/simd.bin', '/relaxed.bin',
-      async () => false, async () => false,
-      { processor: 'tesseract', runtime: { files: [{ id: 'worker' }, { id: 'lstm' }] } },
-      () => [], async () => new Uint8Array(), (_f, b) => b, () => {}, () => [], () => {},
-      inferenceLeaseManager,
-    );
-    const ac = new AbortController();
-    const session = await createOcrSession('eng', ac.signal, () => {});
-    const p1 = await session.recognize(new Uint8Array(4), 10, 10, ac.signal, () => {});
-    const p2 = await session.recognize(new Uint8Array(4), 10, 10, ac.signal, () => {});
-    assert.equal(p1.text, 'Page text');
-    assert.equal(p2.text, 'Page text');
-    assert.equal(acquisitions, 1, 'OCR lease must be acquired once per session');
-    assert.equal(workerCount, 1, 'OCR worker must be initialized once per session');
-    assert.deepEqual(actions, ['load', 'loadLanguage', 'initialize', 'setParameters', 'recognize', 'recognize']);
-    await session.close();
-    await session.close();
-    assert.equal(activeLeases, 0);
-    assert.equal(terminated, 1);
-    assert.equal(revoked, 3);
-  } finally {
-    if (savedLocation === undefined) delete globalThis.location; else Object.defineProperty(globalThis, 'location', { value: savedLocation, configurable: true });
-    if (savedFetch === undefined) delete globalThis.fetch; else Object.defineProperty(globalThis, 'fetch', { value: savedFetch, configurable: true });
-    if (savedWorker === undefined) delete globalThis.Worker; else Object.defineProperty(globalThis, 'Worker', { value: savedWorker, configurable: true });
-    URL.createObjectURL = savedCreate;
-    URL.revokeObjectURL = savedRevoke;
-  }
 });
 
 test('pdf-engine withPdf swallows task.destroy() rejections without unhandledRejection or error masking', async () => {

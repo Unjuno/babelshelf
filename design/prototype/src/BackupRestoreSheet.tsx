@@ -1,8 +1,6 @@
-import type {BackupRestoreReview} from './backup-contract.ts';
-import {restoreConflictLabel} from './backup-conflicts.ts';
+import type {BackupRestoreAction,BackupRestoreReview} from './backup-contract.ts';
+import {restoreConflictLabel,restoreCount,restoreAdditions} from './backup-conflicts.ts';
 import {CaretRight} from '@phosphor-icons/react';
-
-export type BackupRestoreAction='review-note'|'review-settings'|'back'|'cancel'|'restore-note'|'restore-settings'|'restore'|'restore-new';
 
 type BackupRestoreSheetProps={
  review:BackupRestoreReview|null;
@@ -28,12 +26,12 @@ export function BackupRestoreSheet({review,reviewingNote,reviewingSettings,busy,
     <div className="source-revision">After · backup v{change.sourceVersion}</div>
     <pre className="file-body">{change.after}</pre>
    </section>):review&&<>
-    <p>{review.total.notes} records · {review.total.originals} originals</p>
+    <p>{restoreCount(review.total.notes,'record')} · {restoreCount(review.total.originals,'original')}</p>
     <div className="turn-status">{review.schema===1?'Notes only':'Model assets and unsaved input excluded'}</div>
     {review.conflicts.length>0&&<>
-     <p role="alert">{review.conflicts.length} conflicts · Existing kept</p>
+     <p role="alert">{restoreCount(review.conflicts.length,'conflict')} · Existing kept</p>
      <div className="version-list">{review.conflicts.map(conflict=><div className="file-heading" key={conflict.store+conflict.key}>{restoreConflictLabel(conflict)}</div>)}</div>
-     {review.newOnly&&<div className="turn-status">New · {review.added.notes} records · {review.added.settings+review.added.runs} linked entries</div>}
+     {review.newOnly&&<div className="turn-status">New · {restoreAdditions(review.added)}</div>}
      {review.newOnlyError&&<div role="alert">{review.newOnlyError}</div>}
     </>}
    </>}

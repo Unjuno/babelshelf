@@ -1,7 +1,7 @@
 import {capabilityState} from './local-capabilities.ts';
 import {buildInputReadings,readingStatus,type ReviewedText} from './input-readings.ts';
 import {isOcrImage,type OcrText} from './ocr-text.ts';
-import {isPdf,type PdfText} from './pdf-text.ts';
+import {isPdf,validatePdfText,type PdfText} from './pdf-text.ts';
 import type {Transcript} from './speech-transcript.ts';
 import type {VisionText} from './vision-text.ts';
 import {originalKey,originalRef,type OriginalAsset} from './original-assets.ts';
@@ -30,7 +30,14 @@ export async function readInputOriginal(asset:OriginalAsset,policy:ReadingPolicy
    const adapter=adapters[kind];if(!adapter)throw Error('Reader unsupported');progress(kind==='speech'?'Transcribing':'Reading');
    const value=await adapter(asset,signal,progress);check();
    if(!value||typeof value!=='object'||typeof value.text!=='string')throw Error('Reading failed');
-   if(!value.text.trim())throw Error(kind==='pdf'&&(!Array.isArray((value as PdfText).pages)||!(value as PdfText).pages.some(p=>!!p&&typeof p==='object'&&Boolean(p.ocr)))?'No text layer · OCR required':'No text found');
+   if(!value.text.trim()){
+    if(kind==='pdf'){
+     const pdf=value as PdfText;
+     validatePdfText(pdf,asset);
+     if(!pdf.pages.some(page=>page.ocr))throw Error('No text layer · OCR required');
+    }
+    throw Error('No text found');
+   }
    const result={kind,id:crypto.randomUUID(),value} as ReviewedText;buildInputReadings([result],[{key:originalKey(asset.id),value:asset}]);return result;
   }catch(e){workError=e;throw e;}},r=>({original:originalRef(asset),automatic:true,reviewRequired:false,kind:r.kind,characters:r.value.text.length,textStateHash:stateHash(r.value.text),...(r.kind==='vision'?{model:r.value.model,revision:r.value.revision,runtime:r.value.runtime,scope:r.value.scope,width:r.value.width,height:r.value.height}:r.kind==='ocr'?{processor:r.value.processor,modelFiles:r.value.modelFiles,language:r.value.language,image:r.value.image,regions:r.value.regions.length}:r.kind==='pdf'?{processor:r.value.processor,totalPages:r.value.totalPages,pagesRead:r.value.pages.length,ocrPages:r.value.pages.filter(p=>p.ocr).map(p=>({page:p.page,...p.ocr})),coverage:r.value.status}:{model:r.value.model,language:r.value.language,durationMs:r.value.durationMs,segments:r.value.segments.length,scope:asset.kind==='video'?'video-audio':'audio'})}));
   check();return {reading,status:readingStatus(reading,false)};

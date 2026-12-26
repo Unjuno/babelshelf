@@ -164,7 +164,7 @@ test('Restore backup imports a saved file into a separate empty profile',async({
  try{
   const restored=await isolated.newPage();await restored.goto(appUrl);await restored.getByRole('button',{name:'Input',exact:true}).click();await restored.getByRole('menuitem',{name:'Settings',exact:true}).click();await restored.getByRole('button',{name:'Local files',exact:true}).click();
   const chooserPromise=restored.waitForEvent('filechooser');await restored.getByRole('button',{name:'Restore backup',exact:true}).click();await (await chooserPromise).setFiles(filePath);
-  const review=restored.getByRole('dialog',{name:'Restore backup?'});await expect(review).toBeVisible();await expect(review).toContainText('New · 1 records');const restore=review.getByRole('button',{name:'Restore new',exact:true});await expect(restore).toBeEnabled();await restore.click();
+  const review=restored.getByRole('dialog',{name:'Restore backup?'});await expect(review).toBeVisible();await expect(review.getByText('New · 1 record',{exact:true})).toBeVisible();const restore=review.getByRole('button',{name:'Restore new',exact:true});await expect(restore).toBeEnabled();await restore.click();
   await expect(restored.getByRole('status')).toContainText('Restored ·');
   await restored.getByRole('button',{name:'Input',exact:true}).click();await restored.getByRole('menuitem',{name:'Memory',exact:true}).click();await restored.getByRole('button',{name:'Open Inbox'}).click();await restored.getByRole('button',{name:'Open R18 restore round trip.md',exact:true}).click();await expect(restored.locator('main')).toContainText(content);
  }finally{await isolated.close();}

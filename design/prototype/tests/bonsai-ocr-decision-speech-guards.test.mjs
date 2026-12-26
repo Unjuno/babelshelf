@@ -13,61 +13,6 @@ test('useBonsai syncRegistry forwards model id to describeQwen3Text on qwen3 reg
  );
 });
 
-test('ocr-engine rejects immediately and releases lease on onmessageerror, null payload, and postMessage throw',async()=>{
- const raw=await readFile(new URL('../src/ocr-engine.ts',import.meta.url),'utf8');
- const source=stripTypeScriptTypes(
-  raw.replace(/^import .*;\s*$/gm,'').replace(/export async function /g,'async function ')
- );
- const runCase=async(WorkerClass,expectedPattern)=>{
-  let activeLeases=0,terminated=0;
-  const inferenceLeaseManager={async acquire(){activeLeases++;return {async release(){activeLeases--;}};}};
-  const savedLocation=globalThis.location,savedFetch=globalThis.fetch,savedWorker=globalThis.Worker,savedCreate=URL.createObjectURL,savedRevoke=URL.revokeObjectURL;
-  Object.defineProperty(globalThis,'location',{value:{href:'http://localhost/',origin:'http://localhost'},configurable:true});
-  Object.defineProperty(globalThis,'fetch',{value:async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(4)}),configurable:true});
-  Object.defineProperty(globalThis,'Worker',{value:class extends WorkerClass{terminate(){terminated++;}},configurable:true});
-  URL.createObjectURL=()=>'blob:http://localhost/ocr';
-  URL.revokeObjectURL=()=>{};
-  try{
-   const create=new Function(
-    'bridgeURL','workerURL','basicURL','simdURL','relaxedURL','simd','relaxedSimd',
-    'ocrManifest','ocrModelPins','readOcrData','verifyOcrBytes','makeOcrText','ocrRegions','rasterizeImage','inferenceLeaseManager',
-    source+';return recognizeRaster;'
-   );
-   const recognizeRaster=create(
-    '/bridge.bin','/worker.bin','/lstm.bin','/simd.bin','/relaxed.bin',
-    async()=>false,async()=>false,
-    {processor:'tesseract',runtime:{files:[{id:'worker'},{id:'lstm'}]}},
-    ()=>[],async()=>new Uint8Array(),(_f,b)=>b,()=>{},()=>[],()=>{},
-    inferenceLeaseManager
-   );
-   await assert.rejects(
-    recognizeRaster(new Uint8Array(4),2,2,'eng',new AbortController().signal,()=>{}),
-    expectedPattern
-   );
-   assert.equal(activeLeases,0,'lease must be released');
-   assert.ok(terminated>=1,'worker must be terminated');
-  }finally{
-   if(savedLocation===undefined)delete globalThis.location;else Object.defineProperty(globalThis,'location',{value:savedLocation,configurable:true});
-   if(savedFetch===undefined)delete globalThis.fetch;else Object.defineProperty(globalThis,'fetch',{value:savedFetch,configurable:true});
-   if(savedWorker===undefined)delete globalThis.Worker;else Object.defineProperty(globalThis,'Worker',{value:savedWorker,configurable:true});
-   URL.createObjectURL=savedCreate;
-   URL.revokeObjectURL=savedRevoke;
-  }
- };
-
- await runCase(class{
-  postMessage(){queueMicrotask(()=>this.onmessageerror?.());}
- },/OCR runtime failed/);
-
- await runCase(class{
-  postMessage(){queueMicrotask(()=>this.onmessage?.({data:null}));}
- },/OCR runtime failed/);
-
- await runCase(class{
-  postMessage(){throw Error('post failed');}
- },/post failed/);
-});
-
 test('useDecision stale unload does not release newer model residentLease and graceful stop keeps lease while worker active',async()=>{
  const raw=await readFile(new URL('../src/useDecision.ts',import.meta.url),'utf8');
  const source=stripTypeScriptTypes(

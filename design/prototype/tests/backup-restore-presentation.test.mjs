@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {restoreAdditions,restoreCount} from '../src/backup-conflicts.ts';
+
+test('backup review and completion distinguish note records from linked entries',()=>{
+ assert.equal(restoreCount(1,'original'),'1 original');
+ assert.equal(restoreCount(0,'original'),'0 originals');
+ assert.equal(restoreCount(1,'conflict'),'1 conflict');
+ assert.equal(restoreAdditions({notes:0,settings:0,runs:0}),'');
+ assert.equal(restoreAdditions({notes:0,settings:1,runs:0}),'1 linked entry');
+ assert.equal(restoreAdditions({notes:1,settings:0,runs:1}),'1 record · 1 linked entry');
+ assert.equal(restoreAdditions({notes:2,settings:1,runs:2}),'2 records · 3 linked entries');
+});
 
 const root=new URL('../src/',import.meta.url);
 
@@ -16,7 +27,7 @@ test('backup restore review and operation sequencing have separate owners',async
  assert.match(sheet,/Restore as revision/);
  assert.match(sheet,/History retained · Downloads off · No model preparation/);
  assert.match(sheet,/restoreConflictLabel\(conflict\)/);
- assert.match(sheet,/import type \{BackupRestoreReview\} from '\.\/backup-contract\.ts'/);
+ assert.match(sheet,/import type \{BackupRestoreAction,BackupRestoreReview\} from '\.\/backup-contract\.ts'/);
  assert.doesNotMatch(sheet,/KnowledgeStore/);
  assert.match(prototype,/BackupRestoreSheet review=\{restoreReview\}/);
  assert.match(prototype,/useBackupRestoreWorkflow\(/);
