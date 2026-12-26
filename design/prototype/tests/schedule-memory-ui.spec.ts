@@ -331,3 +331,24 @@ test('invalid date and time identify the affected input and clear when corrected
  await time.fill('25:00');await expect(time).toHaveAttribute('aria-invalid','true');
  await time.fill('09:00');await expect(time).toHaveAttribute('aria-invalid','false');
 });
+
+test('schedule editor previews the source requirement for the entire prompt without running it',async({page})=>{
+ await page.goto('/');await navigate(page,'Schedule');
+ await page.getByRole('button',{name:'New schedule'}).click();
+ const field=page.getByRole('textbox',{name:'Schedule prompt'});
+ const note=page.getByRole('note');
+ for(const [prompt,hint] of [
+  ['What is the capital of Finland? Reply with only the city name.','Text model · No saved source required.'],
+  ['What is the capital of Finland according to my notes? Reply with only the city name.','Memory · A matching saved source is required.'],
+  ['Run A — say hello briefly','Text model · No saved source required.'],
+  ['Run B — 3+3','Calculator · No model or saved source required.'],
+  ['Note: keep this locally','Scheduled work is read-only.'],
+  ['What is the secret word?','Memory · A matching saved source is required.'],
+ ]){
+  await field.fill(prompt);
+  await expect(note).toContainText(hint);
+  await expect(field).toHaveAccessibleDescription(new RegExp(hint.replaceAll('.','\\.')));
+ }
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page.getByText('No schedules',{exact:true})).toBeVisible();
+});

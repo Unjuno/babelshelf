@@ -4,8 +4,7 @@ import {createNote,reviseNote,latest,validateRefs,validateGroundingRefs,checkNot
 import {nextScheduleOccurrence,localDate} from './schedule-time.ts';
 import type {NoticeData,ScheduleRule,Task} from './task-record-contract.ts';
 import {validateScheduledCalculation} from './scheduled-calculation.ts';
-import {isSourceFreeConversationRequest} from './dialogue-planner.ts';
-import {isSchedulePromptEcho,schedulePromptBody} from './scheduled-prompt.ts';
+import {isSchedulePromptEcho,scheduledPromptRoute} from './scheduled-prompt.ts';
 import type {RunAttemptReceipt,RunCompletion,RunData} from './task-run-contract.ts';
 import {hasExactKeys} from './record-shape.ts';
 
@@ -122,7 +121,7 @@ export function finishTaskRun(records:any[],runId:string,owner:string,result:Run
  if(result.status==='succeeded'&&result.recovery==='verbatim-source')result={...result,status:'failed',answer:undefined,sources:undefined,error:'Could not verify a schedule answer · edit the prompt and retry',diagnostic:{...result.diagnostic,stage:'answer-validation',reason:'verbatim-source-recovery',candidate:result.answer?.slice(0,4000),model:result.model,...(result.inference?{inference:result.inference}:{})}};
  if(result.status==='succeeded'&&result.calculation===undefined&&result.answer&&isSchedulePromptEcho(result.answer,data.prompt))result={...result,status:'failed',answer:undefined,sources:undefined,error:'Could not verify a schedule answer · edit the prompt and retry',diagnostic:{...result.diagnostic,stage:'answer-validation',reason:'prompt-echo',candidate:result.answer.slice(0,4000),model:result.model,...(result.inference?{inference:result.inference}:{})}};
  if(result.calculation!==undefined)validateRunCalculation({...data,...result});
- else if(result.status==='succeeded'&&(!result.answer?.trim()||!Array.isArray(result.sources)||!result.sources.length&&!isSourceFreeConversationRequest(data.prompt)||result.sources.length>0&&!validateGroundingRefs(records,result.sources).ok))throw Error('Source changed or missing result');
+ else if(result.status==='succeeded'&&(!result.answer?.trim()||!Array.isArray(result.sources)||!result.sources.length&&scheduledPromptRoute(data.prompt).kind!=='conversation'||result.sources.length>0&&!validateGroundingRefs(records,result.sources).ok))throw Error('Source changed or missing result');
  const task=records.find(n=>n.id===data.taskId);if(!task)throw Error('Task unavailable');
  if(result.calculation!==undefined){const revision=task.revisions.find((v:any)=>v.version===data.taskRevision);if(!revision||parseTask(revision.body).prompt!==data.prompt||taskDefinition(parseTask(revision.body))!==data.definition)throw Error('Invalid scheduled calculation target');}
  const {inference:_inference,...persistedResult}=result;

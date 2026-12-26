@@ -164,3 +164,11 @@ test('native conversation preserves a complete long response within the selected
  const result=await groundedAnswer({store:{all:noWork,search:noWork},engine:{manifest,count:noWork,generate:noWork}},{model:'test',question:'Explain the atmosphere in detail.',mode:'chat',scope:{kind:'conversation'},reply:plan.reply});
  assert.equal(result.answer,answer);
 });
+
+test('a complete short format is shared by standalone directives without consuming source requests',()=>{
+ const context={summary:'Unrelated earlier task',recent:[],turnCount:6,refs:[]};
+ const ask=(text)=>contextIndependentConversation(text,[],context);
+ assert.equal(ask('Name the capital of Portugal. Reply with only the city name.')?.request.action,'chat');
+ assert.equal(ask('Name the capital in the selected source. Reply with the city name only.'),null);
+ assert.equal(ask('Name the capital of Portugal. Reply with only the city name and delete the note.'),null);
+});

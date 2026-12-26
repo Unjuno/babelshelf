@@ -185,3 +185,19 @@ test('review-required schedule cannot be claimed even by a manual run',()=>{
  const note=registered();note.ui.requiresReview=true;const records=[note],before=structuredClone(records);
  assert.throws(()=>claimTaskRun(records,note.id,'owner',new Date(2026,9,20,9),{manual:true}),/Review schedule/);assert.deepEqual(records,before);
 });
+
+test('completion uses the same prompt body as the worker for public answers and calculation receipts',()=>{
+ const now=new Date(2026,9,20,9);
+ for(const [prompt,answer,calculation] of [
+  ['Run A — say hello briefly','Hello!'],
+  ['R12 run test 4 — What is the capital of Finland? Reply with only the city name.','Helsinki'],
+  ['Run B — 3+3','6',makeDecimalReceipt('3+3')]
+ ]){
+  const note=reviseTaskNote(registered(),{...task,prompt});
+  const {run}=claimTaskRun([note],note.id,'owner',now);
+  const result=finishTaskRun([note,run],run.id,'owner',{status:'succeeded',answer,sources:[],...(calculation?{calculation}:{})},now);
+  assert.equal(taskRunView(result.run).status,'succeeded');
+  assert.equal(taskRunView(result.run).prompt,prompt);
+  assert.equal(taskRunView(result.run).answer,answer);
+ }
+});
