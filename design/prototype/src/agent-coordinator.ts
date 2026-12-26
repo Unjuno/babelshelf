@@ -1,6 +1,6 @@
 import {buildActiveToolRegistry} from './active-tool-registry.ts';
 import type {CustomToolSourceRecord} from './custom-tool-types.ts';
-import {agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,agentToolInfoFromCalls,agentEvidenceFromCalls,beginCustomEvidence,projectAgentActivityInput,projectAgentActivityResult,projectAgentToolResult} from './agent-evidence.ts';
+import {agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,explicitToolResultReply,agentToolInfoFromCalls,agentEvidenceFromCalls,beginCustomEvidence,projectAgentActivityInput,projectAgentActivityResult,projectAgentToolResult} from './agent-evidence.ts';
 import {planDialogueAgent} from './dialogue-agent.ts';
 import type {DialogueContext} from './dialogue-contract.ts';
 import type {TextEngine} from './text-inference-contract.ts';
@@ -20,7 +20,7 @@ import {noteSourceMetadata} from './note-provenance.ts';
 import {stateHash} from './backup-hash.ts';
 import {turnExecutionReceipt,type TurnExecutionSnapshot} from './turn-execution-snapshot.ts';
 import {explicitlyNamedSearchResultIds,requestsCompoundSearchTask,requestsImplicitSearchReadAnswer,requestsLocalSearchReadAnswer,requestsMoreToolWorkAfterRead,requestsSynthesisWithoutMoreTools} from './saved-knowledge-reference.ts';
-import {DEFERRED_TOOL_READ_SKILL_CAPABILITY,DEFERRED_TOOL_READ_SKILL_ID,DEFERRED_TOOL_SEARCH_CAPABILITY,DEFERRED_TOOL_SEARCH_ID,explicitDeferredToolIds,readDeferredToolSkill,searchDeferredTools} from './deferred-tool-search.ts';
+import {DEFERRED_TOOL_READ_SKILL_CAPABILITY,DEFERRED_TOOL_READ_SKILL_ID,DEFERRED_TOOL_SEARCH_CAPABILITY,DEFERRED_TOOL_SEARCH_ID,directToolReport,explicitDeferredToolIds,readDeferredToolSkill,searchDeferredTools} from './deferred-tool-search.ts';
 
 type AgentAttachment={name:string;kind:string;status:string};
 type Trace=<T>(tool:ActivityTool,input:unknown,work:()=>Promise<T>,project?:(result:T)=>unknown,failureOf?:(result:T)=>unknown,failureProject?:(error:unknown)=>unknown)=>Promise<T>;
@@ -164,7 +164,9 @@ export async function coordinateAgentTurn(input:{
  let latestExplicitReadIds:string[]=[];
  let namedFileResultsCompleteForSynthesis=false;
  const readSkillIds=new Set<string>();
- const namedGuides=explicitDeferredToolIds(input.question,registeredTools).slice(0,maxToolCalls??registeredTools.length);
+ const report=canDeferCustom&&input.engine.plannerProtocol!=='native-tool-calls'&&!input.attachments.length&&!context.currentFile
+  ?directToolReport(input.question,registeredTools):undefined;
+ const namedGuides=(report?[report.tool]:explicitDeferredToolIds(input.question,registeredTools)).slice(0,maxToolCalls??registeredTools.length);
  const loop=await planDialogueAgent({
   onPreview:input.onPreview,engine:input.engine,question:input.question,context,attachments:input.attachments,
   allowedTools,maxToolCalls,maxResultChars:input.snapshot.harness.maxResultChars,userGuidance:input.snapshot.response.userGuidance,replyStyle:input.snapshot.response.style,check:input.check,
@@ -175,7 +177,12 @@ export async function coordinateAgentTurn(input:{
     if(plan.action==='tool'||plan.action==='tool_batch'){
     // Native assistant content is required for the current tool round trip,
     // not for durable action receipts or the next conversation's context.
-    const redact=(call:{tool:string;arguments:Record<string,unknown>})=>call.tool==='web.search'?{...call,arguments:{kind:'web_search',queryBytes:new TextEncoder().encode(typeof call.arguments.query==='string'?call.arguments.query:'').byteLength}}:call;
+    const redact=(call:{tool:string;arguments:Record<string,unknown>})=>{
+     // The execution receipt will record the payload size. Do not persist
+     // numbers or booleans from a proposed or corrected custom input here.
+     if(call.tool.startsWith('user.'))return {tool:call.tool,arguments:{kind:'custom_tool_call'}};
+     return call.tool==='web.search'?{...call,arguments:{kind:'web_search',queryBytes:new TextEncoder().encode(typeof call.arguments.query==='string'?call.arguments.query:'').byteLength}}:call;
+    };
     if(plan.action==='tool'){const {assistantContent:_transient,...operation}=plan;receipt={...redact(operation),action:'tool'};}
     else{const {assistantContent:_transient,...operation}=plan;receipt={...operation,calls:operation.calls.map(redact),action:'tool_batch'};}
    }else if(plan.reply){
@@ -190,7 +197,7 @@ export async function coordinateAgentTurn(input:{
    return hasWebEvidence||customEvidence.length>0||calls.some(call=>agentEvidenceFromCalls([call]).length>0||agentCalculationsFromCalls([call]).length>0||agentClockReadingsFromCalls([call]).length>0||agentCustomResultsFromCalls([call]).length>0||agentToolInfoFromCalls([call]).length>0);
   },
   selectNextPlan:history=>{
-   // A literal selected package ID is already resolved. Prepare its current
+   // An explicit ID or unique lookup can reveal its current
    // guide through the normal audited reader before asking the model to act.
    // This reveals metadata, not execution or knowledge contents. It avoids
    // relying on stale remembered descriptions or spending a model call on lookup.
@@ -201,6 +208,10 @@ export async function coordinateAgentTurn(input:{
    // Native function models own their continuation. Legacy intent shortcuts
    // must not replace a requested skill workflow after a model-selected search.
    if(input.engine.plannerProtocol==='native-tool-calls')return null;
+   if(report&&!customEvidence.length){
+    const reply=explicitToolResultReply(input.question,report,history);
+    if(reply)return {action:'answer',query:input.question,reply};
+   }
    const latest=history.at(-1);
    // A request to search and answer implies reading the sole matching source.
    // Do not ask a small planner to remember an unstated internal step, and do
@@ -225,7 +236,10 @@ export async function coordinateAgentTurn(input:{
    }
    return null;
   },
-  normalizeToolArguments:(tool,args)=>{
+  normalizeToolArguments:(tool,args,history,inBatch)=>{
+   // The planner chooses the operation, never replacements for literal
+   // user-supplied values. The registered schema is still checked at dispatch.
+   if(!inBatch&&report&&tool===report.tool&&history.length===1&&history[0].tool===DEFERRED_TOOL_READ_SKILL_ID&&!history[0].error&&history[0].arguments.id===tool)return report.arguments;
    // The user may name a complete filename while a model supplies its stem.
    // Restore only an unambiguous exact basename from the user's own request;
    // path-qualified names remain untouched and duplicate basenames still go

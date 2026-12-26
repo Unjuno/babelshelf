@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dialogueOutputLimits,firstSentenceOnly,groundedOutputTokens,hasMultipleSentences,replyStyleInstruction,requestsOneSentence} from '../src/reply-style.ts';
-import {dialogueAnswerMessages,groundedAnswer} from '../src/grounded-answer.ts';
+import {cleanReasoningMarkup,dialogueAnswerMessages,groundedAnswer} from '../src/grounded-answer.ts';
 
 test('reply style is a finite presentation preference and never overrides a direct request',()=>{
  assert.match(replyStyleInstruction('concise'),/brief/);
@@ -156,6 +156,35 @@ test('source-free dialogue removes exposed GGUF reasoning delimiters before reta
  const result=await groundedAnswer({store,engine},{model:'lfm3',question:'Explain offline use.',query:'',mode:'chat',context,scope:{kind:'conversation'}});
  assert.equal(result.answer,'The app runs locally.\n\nModel files stay on the device.');
  assert.doesNotMatch(result.answer,/<\/?think\b/i);
+});
+
+test('a template echo is removed from both chat preview and final text in one attempt',async()=>{
+ for(const city of ['Paris','Athens','東京']){
+  let calls=0;
+  const previews=[];
+  const text=city+'</think>\n'+city;
+  const engine={loaded:'lfm3',manifest:{contextTokens:8192,models:[],runtime:{}},count:async()=>({prompt_tokens:301}),
+   generate:async(_messages,_budget,_format,preview)=>{
+    calls++;
+    preview(city+'</thi');
+    preview(text);
+    return {text,finishReason:'stop'};
+   }};
+  const result=await groundedAnswer({store:{},engine},{model:'lfm3',question:'Reply with only the city name.',mode:'chat',context:{summary:'',recent:[],refs:[]},scope:{kind:'conversation'},onPreview:text=>previews.push(text)});
+  assert.equal(result.answer,city);
+  assert.deepEqual(previews,[city,city]);
+  assert.equal(calls,1);
+ }
+});
+
+test('prose cleanup keeps intentional repetition and excludes blocked spans from the chosen text',()=>{
+ assert.equal(cleanReasoningMarkup('Echo\n\nEcho'),'Echo\n\nEcho');
+ assert.equal(cleanReasoningMarkup('One<think>aside</think> One'),'One One');
+ assert.equal(cleanReasoningMarkup('One</think>Two'),'One\n\nTwo');
+ assert.equal(cleanReasoningMarkup('First</think>First part'),'First\n\nFirst part');
+ assert.equal(cleanReasoningMarkup('Paris</think><think>hidden</think>Paris'),'Paris');
+ assert.equal(cleanReasoningMarkup('Paris</think>Paris<think>unfinished'),'Paris');
+ assert.equal(cleanReasoningMarkup('Visible<think>outer<think>inner</think>hidden</think> end'),'Visible end');
 });
 
 test('an explicit one-sentence dialogue format clips excess sentences without another generation',async()=>{

@@ -37,6 +37,14 @@ test('scheduled prose discards duplicated reasoning around an orphan delimiter',
  const result=await executeScheduledAnswer({store,models:{text:async()=>engine}},{prompt,model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
  assert.equal(result.answer,final);assert.deepEqual(result.sources,[]);
 });
+test('a schedule keeps only cleaned prose when an orphan echo contains another template block',async()=>{
+ const engine={loaded:'selected',manifest:{contextTokens:8192,maxOutputTokens:512,models:[],runtime:{}},count:async()=>({prompt_tokens:64}),
+  generate:async()=>({text:'Paris.</think><think>hidden</think>Paris',finishReason:'stop',outputTokens:8})};
+ const result=await executeScheduledAnswer({store:{},models:{text:async()=>engine}},{prompt:'What is the capital of France?',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
+ assert.equal(result.answer,'Paris');
+ assert.deepEqual(result.sources,[]);
+});
+
 test('scheduled prose preserves distinct prose around an orphan reasoning delimiter',async()=>{
  const prompt='Describe the situation.',prefix='One relevant fact.',final='Here is the requested answer.';
  const engine={loaded:'selected',manifest:{contextTokens:8192,maxOutputTokens:512,models:[{id:'selected',revision:'fixture'}],runtime:{revision:'fixture'}},count:async()=>({prompt_tokens:64}),generate:async()=>({text:prefix+'</think>'+final,finishReason:'stop',outputTokens:16})};

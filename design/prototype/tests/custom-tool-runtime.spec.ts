@@ -191,3 +191,37 @@ test('enforces the QuickJS memory ceiling on allocation-heavy source',async({pag
  const error=await page.evaluate(async()=>{try{await (window as any).customToolFixture.run({code:'() => new Array(1000000).fill(1)',input:{},capabilities:[],timeoutMs:1000,memoryLimitBytes:1024*1024});return '';}catch(error){return String((error as Error).message);}});
  expect(error).toMatch(/memory limit/i);
 });
+
+test('a repaired report executes the registered QuickJS package once and keeps its value out of activity',async({page})=>{
+ const result=await page.evaluate(async()=>{
+  const {coordinateAgentTurn}=await import('/src/agent-coordinator.ts');
+  const {captureTurnExecutionSnapshot}=await import('/src/turn-execution-snapshot.ts');
+  const {createCustomToolPackageFiles}=await import('/src/custom-tool-package.ts');
+  const {recordOperation}=await import('/src/harness-activity.ts');
+  const id='user.qa-badge',model='test-planner';
+  const files=createCustomToolPackageFiles({id,title:'Look up a badge',instructions:'Look up the badge by its index.',capabilities:[],
+   inputSchema:{type:'object',required:['index'],additionalProperties:false,properties:{index:{type:'integer'}}},
+   code:'({input})=>({metal:input.index===4?"copper":"other"})'});
+  const snapshot=captureTurnExecutionSnapshot({turnId:'lookup',textModel:model,textManifest:{models:[{id:model,revision:'model-r1'}],runtime:{revision:'runtime-r1'}},
+   decisionModel:'',decisionIdentity:{model:'',revision:''},speechModel:'',ocrModel:'',visionModel:'',
+   profile:{id:'test-profile',label:'Test',enabledTools:[id],maxToolCalls:null,maxResultChars:8000},replyStyle:'balanced',userGuidance:'',attachments:[]});
+  let proposals=0,executions=0;
+  const receipts:unknown[]=[];
+  const turn=await coordinateAgentTurn({model,snapshot,question:'Use my badge lookup tool with {"index":4} and report the result.',
+   context:{summary:'',recent:[],refs:[],turnCount:0},attachments:[],builtinPackages:[],readToolSources:async()=>files,
+   engine:{manifest:{contextTokens:8192},count:async()=>({prompt_tokens:120}),generate:async()=>{
+    if(++proposals>2)throw Error('Unexpected extra model generation');
+    return {text:JSON.stringify({action:'tool',query:id,body:proposals===1?'NOT_JSON':'{"index":1}'})};
+   }},
+   search:async()=>[],views:async()=>[],ensureCustomRuntime:async()=>{executions++;},check:()=>{},signal:new AbortController().signal,
+   trace:(tool,details,work,project)=>recordOperation(tool,details,work,async receipt=>{receipts.push(receipt);},project)});
+  return {proposals,executions,tools:turn.calls.map(call=>call.tool),final:turn.final,receipts:JSON.stringify(receipts)};
+ });
+ expect(result.proposals).toBe(2);
+ expect(result.executions).toBe(1);
+ expect(result.tools).toEqual(['tools.read-skill','user.qa-badge']);
+ expect(result.final).toMatchObject({action:'answer',reply:{answer:'Tool result · metal = "copper"',sources:[]}});
+ expect(result.receipts).toContain('custom_tool_result');
+ expect(result.receipts).not.toContain('copper');
+ expect(result.receipts).not.toContain('"index":');
+});

@@ -56,24 +56,30 @@ function summaryRepeatsRequest(question:string,answer:string,sources:readonly So
  const comparable=(value:string)=>value.normalize('NFKC').replace(/\s+/gu,'').replace(/[。.!！?？]+$/gu,'').toLocaleLowerCase();
  return comparable(answer)===comparable(question)&&!sources.some(source=>comparable(source.quote).includes(comparable(question)));
 }
+function templateEchoKey(text:string){
+ return text.replace(/<\|(?:analysis|final)\|>/giu,'').replace(/\s+/gu,' ').trim().replace(/[.!?。！？]+$/gu,'').toLowerCase();
+}
+
 export function cleanReasoningMarkup(text:string){
- // A GGUF chat template can still surface reasoning delimiters even when
- // thinking is disabled in runtime options. Never persist those delimiters
- // in the user-facing answer. An orphan closing marker is a boundary between
- // surrounding prose; callers with a stricter output contract may apply a
- // specialized policy. Unterminated opening blocks are discarded.
- let output='',cursor=0,inThinking=false;
- const marker=/<think\b[^>]*>|<\/think\s*>/giu;
- for(const match of text.matchAll(marker)){
+ // Some GGUF templates emit the same prose on both sides of an unmatched
+ // closing marker. Compare only visible prose, never a raw model suffix.
+ let output='',cursor=0,depth=0,boundary=-1;
+ for(const match of text.matchAll(/<think\b[^>]*>|<\/think\s*>/giu)){
   const value=match[0],index=match.index!;
-  if(value.toLowerCase().startsWith('<think')){
-   if(!inThinking)output+=text.slice(cursor,index);
-   inThinking=true;
-  }else if(inThinking)inThinking=false;
-  else output+=text.slice(cursor,index)+'\n\n';
+  if(depth===0)output+=text.slice(cursor,index);
+  if(value[1]!=='/')depth++;
+  else if(depth>0)depth--;
+  else{
+   if(boundary<0)boundary=output.length;
+   output+='\n\n';
+  }
   cursor=index+value.length;
  }
- if(!inThinking)output+=text.slice(cursor);
+ if(depth===0)output+=text.slice(cursor);
+ if(boundary>=0){
+  const prefix=templateEchoKey(output.slice(0,boundary)),suffix=output.slice(boundary+2);
+  if(prefix&&prefix===templateEchoKey(suffix))output=suffix;
+ }
  return output.replace(/[ \t]{2,}/gu,' ').replace(/[ \t]+\n/gu,'\n').replace(/\n{2,}[ \t]+/gu,'\n\n').replace(/\n{3,}/gu,'\n\n').trim();
 }
 async function continueDialogue(engine:TextRuntime,messages:{role:string;content:string}[],initial:GenerationResult,segmentBudget:number,totalBudget:number,check:()=>void,onPreview?:(text:string)=>void){

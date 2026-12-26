@@ -12,29 +12,45 @@ import type {ReplyStyle} from './reply-style-contract.ts';
 // this only when the user affirmatively asks for an answer and has not also
 // asked to save or create something; ambiguous requests keep normal planning.
 function requestsAnswerWithoutNote(question:string){
- const save=/\b(?:save|store|remember|record|create|make|write|draft|capture|add)\b|\b(?:note|jot)\s+(?:down\b|(?:the|this|that|it|its|your)\b)|\b(?:keep|take)\s+(?:(?:a|the|this|that)\s+)?(?:note|notes|memo)\b|\bas\s+(?:(?:a|the|new)\s+)*(?:note|memo|file)\b|(?:保存(?!済み)|記録(?!済み)|覚え|(?:メモ|ノート)(?:に|を|として)?(?:して|残して|取って)|作成(?!済み)|書き留め|書いて|残して|追加)/iu;
+ const save=/\b(?:save|store|remember|record|create|make|write|draft|capture|add)\b|\b(?:note|jot)\s+(?:down\b|(?:the|this|that|it|its|your)\b)|\b(?:keep|take)\s+(?:(?:a|the|this|that)\s+)?(?:note|notes|memo)\b|\bas\s+(?:(?:a|the|new)\s+)*(?:note|memo|file)\b|\bcopy\b[^.?!\n]{0,120}\b(?:to|into)\s+(?:(?:a|the|new|my)\s+)*(?:files?|notes?|memos?)\b|(?:コピー|転記|保存(?!済み)|記録(?!済み)|覚え|(?:メモ|ノート)(?:に|を|として)?(?:して|残して|取って)|作成(?!済み)|書き留め|書いて|残して|追加)/iu;
  const answer=/\b(?:answer|respond|reply|report|tell|show|explain|describe|say|what|which|when|where|who|how)\b|[?？]|(?:答え|回答|返答|教えて|知らせて|表示|説明|示して|何|どこ|いつ|だれ|誰|どう)/iu;
  // Remove only explicitly negated actions; another affirmative save request
  // in the same sentence still prevents conversion.
- const affirmative=question.replace(/\b(?:do\s+not|don't|never)\s+(?:save|store|record|create|write|capture|add)\s+(?:(?:it|this|that|the\s+result)\s+)?as\s+(?:(?:a|the|new)\s+)*(?:note|memo|file)\b/giu,'').replace(/\b(?:do\s+not|don't|never)\s+(?:save|store|record|create|write|capture|add)\b/giu,'').replace(/(?:保存|記録|作成)(?:しないで|しない|しなくて|不要|禁止)/gu,'');
+ const affirmative=question.replace(/\b(?:do\s+not|don't|never)\s+(?:save|store|record|create|write|capture|add)\s+(?:(?:it|this|that|the\s+result)\s+)?as\s+(?:(?:a|the|new)\s+)*(?:note|memo|file)\b/giu,'').replace(/\b(?:do\s+not|don't|never)\s+(?:save|store|record|create|write|capture|add|copy)\b/giu,'').replace(/(?:保存|記録|作成|コピー|転記)(?:しないで|しない|しなくて|不要|禁止)/gu,'');
  return answer.test(question)&&!save.test(affirmative);
 }
-export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;engine:TextEngine;question:string;context:DialogueContext;attachments:{name:string;kind:string;status:string}[];allowedTools:readonly AgentToolCapability[];maxToolCalls?:number|null;maxResultChars?:number;userGuidance?:string;replyStyle?:ReplyStyle;readObservedSources?:()=>AgentPlannerContext['observedSources'];readObservedWebSources?:()=>AgentPlannerContext['observedWebSources'];hasUsefulEvidence?:(history:readonly AgentToolAttempt[])=>boolean;selectNextPlan?:(history:readonly AgentToolAttempt[])=>DialoguePlan|null;normalizeToolArguments?:(tool:string,args:Record<string,unknown>,history:readonly AgentToolAttempt[])=>Record<string,unknown>;execute:(call:AgentToolCall,attemptIndex:number)=>Promise<unknown>;check:()=>void;tracePlan?:(step:number,work:()=>Promise<DialoguePlan>,metrics:()=>PlannerInferenceMetrics|undefined)=>Promise<DialoguePlan>;traceTool?:(call:AgentToolCall,work:()=>Promise<unknown>,attemptIndex:number)=>Promise<unknown>}){
+export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;engine:TextEngine;question:string;context:DialogueContext;attachments:{name:string;kind:string;status:string}[];allowedTools:readonly AgentToolCapability[];maxToolCalls?:number|null;maxResultChars?:number;userGuidance?:string;replyStyle?:ReplyStyle;readObservedSources?:()=>AgentPlannerContext['observedSources'];readObservedWebSources?:()=>AgentPlannerContext['observedWebSources'];hasUsefulEvidence?:(history:readonly AgentToolAttempt[])=>boolean;selectNextPlan?:(history:readonly AgentToolAttempt[])=>DialoguePlan|null;normalizeToolArguments?:(tool:string,args:Record<string,unknown>,history:readonly AgentToolAttempt[],inBatch:boolean)=>Record<string,unknown>;execute:(call:AgentToolCall,attemptIndex:number)=>Promise<unknown>;check:()=>void;tracePlan?:(step:number,work:()=>Promise<DialoguePlan>,metrics:()=>PlannerInferenceMetrics|undefined)=>Promise<DialoguePlan>;traceTool?:(call:AgentToolCall,work:()=>Promise<unknown>,attemptIndex:number)=>Promise<unknown>}){
  let historyRepairUsed=false,deferredToolRepairUsed=false,protocolRepairUsed=false;
  const loop=await runReadOnlyAgentLoop({allowedTools:input.allowedTools,maxToolCalls:input.maxToolCalls,maxResultChars:input.maxResultChars,check:input.check,
   plan:async (history,dispatchedToolCalls)=>{
    let inference:PlannerInferenceMetrics|undefined;
+   // Trace the effective plan. A proposed capture may select a history turn
+   // instead of carrying a body, but neither is authority to open a note.
+   const recordPlan=(propose:()=>Promise<DialoguePlan>)=>{
+    const work=async():Promise<DialoguePlan>=>{
+     const plan=await propose();
+     const normalize=input.normalizeToolArguments;
+     if(normalize&&plan?.action==='tool')return {...plan,arguments:normalize(plan.tool,plan.arguments,history,false)};
+     if(normalize&&plan?.action==='tool_batch'){
+      return {...plan,calls:plan.calls.map(call=>({...call,arguments:normalize(call.tool,call.arguments,history,true)}))};
+     }
+     if(plan?.action==='capture'&&history.some(item=>!item.error)&&requestsAnswerWithoutNote(input.question)){
+      return {action:'answer',query:input.question,...(plan.reply?{reply:plan.reply}:{})};
+     }
+     return plan;
+    };
+    return input.tracePlan?input.tracePlan(history.length,work,()=>inference):work();
+   };
    const attempt=(historySelectorRejected=false,deferredToolRejected=false,nativeCallRejected:boolean|'mixed-final'|'source-label-leak'|'implementation-leak'=false,queryRejected=false,targetRejected=false)=>{
     inference=undefined;
     input.onPreview?.('');
     const work=()=>planDialogue(input.engine,input.question,input.context,input.attachments,{allowedTools:input.allowedTools,history,dispatchedToolCalls,observedSources:input.readObservedSources?.(),observedWebSources:input.readObservedWebSources?.(),maxToolCalls:input.maxToolCalls,userGuidance:input.userGuidance,replyStyle:input.replyStyle,historySelectorRejected,deferredToolRejected,nativeCallRejected,queryRejected,targetRejected,onPreview:input.onPreview,onInference:value=>{inference=value;}});
-    return input.tracePlan?input.tracePlan(history.length,work,()=>inference):work();
+    return recordPlan(work);
    };
    let raw:DialoguePlan;
    const selected=input.selectNextPlan?.(history);
    if(selected){
-    const work=async()=>selected;
-    raw=input.tracePlan?await input.tracePlan(history.length,work,()=>undefined):selected;
+    raw=await recordPlan(async()=>selected);
    }else{
     try{raw=await attempt();}catch(error){
      input.check();
@@ -64,22 +80,16 @@ export async function planDialogueAgent(input:{onPreview?:(text:string)=>void;en
     }
    }
    input.check();
-   if(raw?.action==='capture'&&raw.target===undefined&&raw.historyIndex==null&&history.some(item=>!item.error)&&requestsAnswerWithoutNote(input.question)){
-    // Discard the model's proposed note body; the answer stage consumes the
-    // already validated tool evidence and checks citations as usual.
-    raw={action:'answer',query:input.question,...(raw.reply?{reply:raw.reply}:{})};
-   }
    // The planner's legacy `search` action normally ends in a results preview.
    // When the user also asks for an answer, keep it inside the agent loop as
    // the registered Memory search tool so the coordinator can read and ground
    // the unique hit before answering.
    if(raw?.action==='search'&&requestsImplicitSearchReadAnswer(input.question)&&input.allowedTools.some(tool=>tool.id==='memory.search'))raw={action:'tool',tool:'memory.search',arguments:{query:raw.query}};
    if(raw?.action==='tool'){
-    const args=input.normalizeToolArguments?input.normalizeToolArguments(raw.tool,raw.arguments,history):raw.arguments;input.check();
-    return {kind:'tool' as const,tool:raw.tool,arguments:args,...(raw.assistantContent?{assistantContent:raw.assistantContent}:{})};
+    return {kind:'tool' as const,tool:raw.tool,arguments:raw.arguments,...(raw.assistantContent?{assistantContent:raw.assistantContent}:{})};
    }
    if(raw?.action==='tool_batch'){
-    const calls=raw.calls.map(call=>({kind:'tool' as const,tool:call.tool,arguments:input.normalizeToolArguments?input.normalizeToolArguments(call.tool,call.arguments,history):call.arguments}));input.check();
+    const calls=raw.calls.map(call=>({kind:'tool' as const,tool:call.tool,arguments:call.arguments}));
     return {kind:'tools' as const,calls,...(raw.assistantContent?{assistantContent:raw.assistantContent}:{})};
    }
    return {kind:'final' as const,value:raw};

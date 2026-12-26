@@ -1,4 +1,4 @@
-import {AgentSourceCapacityError,type AgentToolResult} from './agent-loop.ts';
+import {AgentSourceCapacityError,sameCall,type AgentToolAttempt,type AgentToolResult} from './agent-loop.ts';
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 import {bindWebCitationLabels,type WebCitation,type WebSnapshot} from './web-evidence.ts';
@@ -6,7 +6,7 @@ import type {FileResult} from './file-result-contract.ts';
 import type {ToolHost} from './tools/tool-host.ts';
 import {calculate} from './tools/math.calculate/tool.ts';
 import {validateDecimalReceipt,type DecimalReceipt} from './tools/math.calculate/decimal-receipt.ts';
-import {DEFERRED_TOOL_READ_SKILL_ID,DEFERRED_TOOL_SEARCH_ID} from './deferred-tool-search.ts';
+import {DEFERRED_TOOL_READ_SKILL_ID,DEFERRED_TOOL_SEARCH_ID,type directToolReport} from './deferred-tool-search.ts';
 import {validateMemoryListResult} from './tools/builtin-tool-results.ts';
 import {boundedPrefix} from './utf8-text.ts';
 import {validateClockReading,type ClockReading} from './tools/time.now/tool.ts';
@@ -206,6 +206,32 @@ export function agentCalculationsFromCalls(calls:readonly AgentToolResult[]):Age
 export function agentCustomResultsFromCalls(calls:readonly {tool:string;arguments:Record<string,unknown>;result?:unknown;error?:unknown;resultOmitted?:string}[]):AgentToolResult[]{
  const selected=calls.filter(call=>/^user\.[a-z][a-z0-9-]{0,47}$/.test(call.tool)&&!call.error&&!call.resultOmitted&&call.result!==undefined);
  return selected.map(call=>({tool:call.tool,arguments:JSON.parse(serializeCustomToolResult(call.arguments)),result:JSON.parse(serializeCustomToolResult(call.result))}));
+}
+
+/** An explicit request for one result needs no second inference once the
+ * audited call matches the user's JSON. This cannot dispatch a tool. Keep
+ * complex output, additional operations and source work on the planner path. */
+export function explicitToolResultReply(question:string,request:ReturnType<typeof directToolReport>,history:readonly AgentToolAttempt[]):SourceLabelAnswer|undefined{
+ if(!request||history.length!==2)return;
+ const [guide,call]=history;
+ if(guide.tool!==DEFERRED_TOOL_READ_SKILL_ID||guide.error||guide.batchId||guide.arguments.id!==call.tool||call.error||call.batchId)return;
+ if(!sameCall({kind:'tool',...request},{kind:'tool',tool:call.tool,arguments:call.arguments}))return;
+ const [observed]=agentCustomResultsFromCalls([call]);
+ if(!observed)return;
+ let value=observed.result,field='';
+ if(value&&typeof value==='object'&&!Array.isArray(value)){
+  const entries=Object.entries(value);
+  if(entries.length!==1||!/^[\p{L}_][\p{L}\p{N}_-]{0,63}$/u.test(entries[0][0]))return;
+  field=entries[0][0]+' = ';
+  value=entries[0][1];
+ }
+ // Quote short data as data. Never interpret tool text as a plan or a source.
+ if(typeof value==='string'){
+  if(!value.trim()||value.length>256||/[\p{C}\p{Zl}\p{Zp}<>]/u.test(value))return;
+ }else if(typeof value!=='boolean'&&!Number.isFinite(value))return;
+ const answer='Tool result · '+field+JSON.stringify(value);
+ if(/\bS\d+\b/u.test(answer)||hasInternalImplementationLeak(answer,question))return;
+ return {answer,sources:[]};
 }
 
 /** Descriptions/listings can answer questions about available tools or files.
