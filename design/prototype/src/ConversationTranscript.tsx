@@ -32,6 +32,7 @@ export type ConversationMessage={
 export type ConversationWelcome={
  kind:'choose-model'|'prepare-model'|'model-loaded'|'runtime-ready'|'runtime-missing'|'runtime-check';
  selectedModelAssetBytes?:number;
+ remainingDownload?:string;
 };
 
 export type ConversationTranscriptAction=
@@ -83,7 +84,7 @@ export function ConversationTranscript({view,actions,elementRef}:{view:Conversat
    <h1>Welcome to BabelShelf</h1>
    <p>A private assistant for local chat and saved Memory. Your saved files stay in this browser; the selected Text model runs on this device.</p>
    {welcome.kind==='choose-model'||welcome.kind==='prepare-model'?<>
-    <p>Chat needs a Text model. First setup downloads the selected model{welcome.selectedModelAssetBytes?` · about ${storageBytes(welcome.selectedModelAssetBytes)}`:''} and may download a separate runtime. Setup shows the full download estimate before it starts. It can take several minutes; speed depends on your device. After setup, you can use Offline mode.</p>
+    {welcome.remainingDownload?<p>{welcome.remainingDownload} Review setup to resume. A separate runtime may also be needed.</p>:<p>Chat needs a Text model. First setup downloads the selected model{welcome.selectedModelAssetBytes?` · about ${storageBytes(welcome.selectedModelAssetBytes)}`:''} and may download a separate runtime. Setup shows the full download estimate before it starts. It can take several minutes; speed depends on your device. After setup, you can use Offline mode.</p>}
     <button type="button" className="solid-button" onClick={()=>emit({type:welcome.kind==='choose-model'?'choose-model':'prepare-model'})}>{welcome.kind==='choose-model'?'Choose a text model':'Review model setup'}</button>
    </>:<>
     <p>{welcome.kind==='model-loaded'?'Text model loaded on this device.':welcome.kind==='runtime-ready'?'Text model files and runtime are ready. The model will load when needed.':welcome.kind==='runtime-missing'?'Text model files are saved. Open model setup to prepare the runtime.':'Text model files are saved. Open model setup to check the runtime.'} Replies may take longer on CPU-only devices. Select Offline in the header to turn off network features.</p>

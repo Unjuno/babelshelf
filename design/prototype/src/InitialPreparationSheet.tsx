@@ -33,8 +33,11 @@ function AssetRows({step}:{step:InitialPreparation['steps'][number]}){
  return <div>
   <div className="capability-row">
    <span>{step.label} · model</span>
-   <span className="capability-status">{step.modelReady?step.readyLabel:step.modelBytes?megabytes(step.modelBytes):'Local files'}</span>
+   <span className="capability-status">{step.modelReady?step.readyLabel:step.modelBytes?megabytes(step.modelBytes-(step.retainedBytes??0)):'Local files'}</span>
   </div>
+  {step.retainedBytes!==undefined&&<div className="speech-runtime-status">
+   {megabytes(step.retainedBytes)} saved on this device. The estimate covers the remaining download. The full file will be verified before use.
+  </div>}
   <div className="capability-row">
    <span>{step.runtimeLabel}</span>
    <span className="capability-status">{step.runtimeReady?'Prepared':step.runtimeBytes?megabytes(step.runtimeBytes):'Download size unavailable'}</span>

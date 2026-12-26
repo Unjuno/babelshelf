@@ -1,5 +1,6 @@
 import {getQwen3TextManifest} from './qwen3-text-manifest.ts';
 import {getLfm3TextManifest,lfm3RuntimeBytes} from './lfm3-text-manifest.ts';
+import {pinnedResumeOffset} from './pinned-text-assets.ts';
 import {decisionManifest} from './decision-assets.ts';
 import {capabilityState} from './local-capabilities.ts';
 import {isOnnxText} from './text-model-manifest.ts';
@@ -23,14 +24,25 @@ export function preparationRoles(value:ModelPreferences,onlyRole?:PreparationRol
  const selections=[['text','textModel'],['speech','transcriptionModel'],['ocr','ocrModel'],['decision','decisionModel'],['vision','visionModel'],['search','searchModel']] as const;
  return selections.filter(([role,key])=>(!onlyRole||role===onlyRole)&&!!value[key]).map(([role])=>role);
 }
-export function textPreparationStatus(assets:Record<string,{filesPresent?:boolean;statusError?:boolean}|null>,model:string){
+type TextFileStatus={filesPresent?:boolean;statusError?:boolean;incompleteAssets?:number;expectedBytes?:number;partialBytes?:number};
+type TextResume={model:string;retainedBytes:number;remainingBytes:number};
+/** Only the built-in LFM3 downloader uses a direct range writer here.
+ * Other models can have multiple files, different writers or local-only weights. */
+export function textResumeEstimate(model:string,status?:TextFileStatus|null):TextResume|undefined{
+ if(!status||status.filesPresent!==false||status.statusError||status.incompleteAssets!==1)return;
+ const pin=getLfm3TextManifest(model);
+ if(!pin||status.expectedBytes!==pin.file.bytes)return;
+ const retainedBytes=pinnedResumeOffset(status.partialBytes??0,pin.file.bytes,true);
+ if(retainedBytes)return {model,retainedBytes,remainingBytes:pin.file.bytes-retainedBytes};
+}
+export function textPreparationStatus(assets:Record<string,TextFileStatus|null>,model:string){
  // The owning worker returns an explicit null for a known model with no local
  // metadata yet. An absent key means its status was never checked.
  if(!Object.hasOwn(assets,model)||assets[model]===undefined)throw Error('Text file status unavailable · retry check in Models');
- const status=assets[model];
- return {text:status?.filesPresent===true&&status?.statusError!==true,textStatusError:status?.statusError===true};
+ const status=assets[model],resume=textResumeEstimate(model,status);
+ return {...(resume?{textResume:resume}:{}),text:status?.filesPresent===true&&status?.statusError!==true,textStatusError:status?.statusError===true};
 }
-export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text'|'speech'|'ocr',boolean>&{decision?:boolean;decisionFilesPresent?:boolean;decisionRuntime?:{ready:boolean;bytes:number};vision?:boolean;search?:boolean;runtime?:boolean;textStatusError?:boolean},onlyRole?:PreparationRole){
+export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text'|'speech'|'ocr',boolean>&{decision?:boolean;decisionFilesPresent?:boolean;decisionRuntime?:{ready:boolean;bytes:number};vision?:boolean;search?:boolean;runtime?:boolean;textStatusError?:boolean;textResume?:TextResume},onlyRole?:PreparationRole){
  const models=structuredClone(value),roles=preparationRoles(value,onlyRole),text=roles.includes('text')?combinedTextManifest(withLocalModels(textManifest,value.customModels),'',value.customModels).models.find((m:{id:string})=>m.id===value.textModel):undefined;
  if(roles.includes('text')&&!text)throw Error('Text runtime not connected');
  const selectedSpeech=value.customSpeechModels.find(model=>model.id===value.transcriptionModel);
@@ -46,15 +58,18 @@ export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text
  // A reviewed model set may deliberately select text alone. Preparation must
  // never add readers or spend storage on roles that were left unselected.
  // Custom packages are imported locally and contribute no network bytes.
- const steps:{role:Role;label:string;readyLabel:string;ready:boolean;bytes:number;modelReady?:boolean;runtimeReady?:boolean;modelBytes?:number;runtimeBytes?:number;runtimeLabel?:string}[]=[];
- function withRuntime(role:Role,label:string,readyLabel:string,modelReady:boolean,modelBytes:number,runtimeLabel:string,runtimeReady:boolean,runtimeBytes:number){
-  steps.push({role,label,readyLabel,ready:modelReady&&runtimeReady,bytes:(modelReady?0:modelBytes)+(runtimeReady?0:runtimeBytes),modelReady,modelBytes,runtimeReady,runtimeBytes,runtimeLabel});
+ const steps:{role:Role;label:string;readyLabel:string;ready:boolean;bytes:number;modelReady?:boolean;runtimeReady?:boolean;modelBytes?:number;runtimeBytes?:number;runtimeLabel?:string;retainedBytes?:number}[]=[];
+ function withRuntime(role:Role,label:string,readyLabel:string,modelReady:boolean,modelBytes:number,runtimeLabel:string,runtimeReady:boolean,runtimeBytes:number,retainedBytes=0){
+  steps.push({role,label,readyLabel,ready:modelReady&&runtimeReady,bytes:(modelReady?0:modelBytes-retainedBytes)+(runtimeReady?0:runtimeBytes),modelReady,modelBytes,runtimeReady,runtimeBytes,runtimeLabel,...(retainedBytes?{retainedBytes}:{})});
  }
  if(text){
   const lfm3=!!getLfm3TextManifest(text.id,value.customModels);
   if(lfm3){
    const modelBytes=text.localModel?0:text.file.bytes,runtimeBytes=lfm3RuntimeBytes,runtimeReady=ready.runtime??ready.text,modelReady=ready.text;
-   withRuntime('text',text.name,'Files present',modelReady,modelBytes,'LFM3 runtime',runtimeReady,runtimeBytes);
+   const resume=ready.textResume;
+   const retained=!modelReady&&modelBytes>0&&!ready.textStatusError&&resume&&resume.model===text.id
+    ?pinnedResumeOffset(resume.retainedBytes,modelBytes,true):0;
+   withRuntime('text',text.name,'Files present',modelReady,modelBytes,'LFM3 runtime',runtimeReady,runtimeBytes,retained);
   }else steps.push({role:'text',label:text.name,readyLabel:'Files present',ready:ready.text,modelReady:ready.text,bytes:text.file.bytes+(isOnnxText(text.id)||isLfmText(text.id,value.customModels)||getQwen3TextManifest(text.id,value.customModels)?0:textManifest.runtime.file.bytes)});
  }
  if(roles.includes('speech'))steps.push({role:'speech',label:selectedSpeech?.label??speechModelLabel(models.transcriptionModel),readyLabel:'Files verified',ready:ready.speech,bytes:selectedSpeech?0:builtinSpeech?.files.reduce((n,f)=>n+f.bytes,0)??0});

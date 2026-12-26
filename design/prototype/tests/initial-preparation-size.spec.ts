@@ -1,4 +1,4 @@
-import {expect,test} from '@playwright/test';
+import {expect,test,type Page} from '@playwright/test';
 
 test('initial preparation does not present a partial asset estimate as a maximum',async({page})=>{
  await page.goto('/');
@@ -144,4 +144,109 @@ test('Decision setup reviews its own runtime while offline, before any deferred 
  expect(probes.length).toBeGreaterThan(0);
  expect(probes).not.toContain(true);
  expect(workers.some(url=>url.includes('decision-worker'))).toBe(false);
+});
+
+async function holdDecisionCheck(page:Page){
+ // Allow the local role check but hold its status reply. This exercises
+ // controls only, independently of the machine's model files or GPU.
+ await page.addInitScript(()=>{
+  const controller={postMessage:(message:any,ports:MessagePort[])=>{
+   if(message.type!=='prepare-product-assets')return;
+   ports[0].postMessage(message.role==='decision'
+    ?{status:'prepared',role:message.role,assets:1,bytes:1,downloadedBytes:0}
+    :{status:'failed',error:'Not installed',code:'runtime-not-prepared'});
+  }};
+  Object.defineProperty(navigator.serviceWorker,'controller',{configurable:true,get:()=>controller});
+  window.Worker=new Proxy(window.Worker,{construct(Target,args){
+   if(!String(args[0]).includes('decision-worker'))return Reflect.construct(Target,args);
+   return {onmessage:null as null|((event:MessageEvent)=>void),terminate(){},postMessage(message:any){
+    if(message.type!=='status')throw Error('Unexpected Decision operation');
+    const send=(value:object)=>this.onmessage?.(new MessageEvent('message',{data:{id:message.id,...value}}));
+    (window as any).finishD1Status=()=>send({value:{loaded:false,prepared:false,bytes:0}});
+    queueMicrotask(()=>send({progress:'Checking local D1 files'}));
+   }};
+  }});
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ await page.getByRole('button',{name:'Browse decision models',exact:true}).click();
+ await page.getByRole('button',{name:/Add Open d1.*600M/}).click();
+ const decision=page.locator('[data-model-role="decision"]');
+ await expect(decision.getByRole('status')).toHaveText('Checking local D1 files');
+ return decision;
+}
+
+test('model pickers wait for the same Decision check as their import handlers',async({page})=>{
+ const decision=await holdDecisionCheck(page);
+ const text=page.locator('[data-model-role="text"]');
+ await text.getByText('More text options',{exact:true}).click();
+ const add=text.getByRole('button',{name:'Add new text model from GGUF'});
+ for(const name of ['More speech options','More image options','More decision options']){
+  await page.getByText(name,{exact:true}).click();
+ }
+ const pickers=[
+  add,
+  text.getByRole('button',{name:/Install local files for selected text model/}),
+  page.getByRole('button',{name:'Add new speech model (Whisper ONNX)'}),
+  page.getByRole('button',{name:'Add local LFM2-VL ONNX model'}),
+  decision.getByRole('button',{name:'Add new D1 decision model from ONNX'}),
+ ];
+ for(const picker of pickers)await expect(picker).toBeDisabled({timeout:2000});
+ await page.evaluate(()=>(window as any).finishD1Status());
+ for(const picker of pickers)await expect(picker).toBeEnabled();
+ const [chooser]=await Promise.all([page.waitForEvent('filechooser'),add.click()]);
+ expect(await chooser.element().getAttribute('aria-label')).toBe('Custom model files');
+ await chooser.setFiles([]);
+});
+
+test('a newly activated worker does not start a passive model check that blocks the confirmed update',async({page})=>{
+ const decision=await holdDecisionCheck(page);
+ await page.evaluate(()=>(window as any).finishD1Status());
+ await expect(decision.getByRole('status')).toHaveText('Not prepared · text decisions');
+ await page.getByRole('button',{name:'Offline · Tap to switch Online'}).click();
+ await page.evaluate(()=>{
+  const container=navigator.serviceWorker;
+  const prior=container.controller!;
+  let checks=0;
+  const next=Object.assign(new EventTarget(),{
+   state:'installed',
+   postMessage(message:any,ports:MessagePort[]){
+    if(message.type!=='activate-update'){
+     if(message.type==='prepare-product-assets'&&message.role==='decision')checks++;
+     prior.postMessage(message,ports);
+     return;
+    }
+    this.state='activating';
+    Object.defineProperty(container,'controller',{configurable:true,get:()=>next});
+    container.dispatchEvent(new Event('controllerchange'));
+    (window as any).activate=()=>{
+     this.state='activated';
+     this.dispatchEvent(new Event('statechange'));
+    };
+   },
+  });
+  (window as any).checks=()=>checks;
+  Object.defineProperty(container,'getRegistration',{configurable:true,value:async()=>({
+   active:prior,waiting:next,installing:null,update:async()=>{},
+  })});
+ });
+ const update=page.getByRole('button',{name:'Update app'});
+ await expect(update).not.toHaveAttribute('data-blocked','true');
+ await update.click();
+ await page.getByRole('dialog',{name:'App update'}).getByRole('button',{name:'Update app'}).click();
+ await page.waitForFunction(()=>typeof (window as any).activate==='function');
+ await expect(decision.getByRole('status')).toHaveText(/Checking/);
+ await page.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+ expect(await page.evaluate(()=>(window as any).checks())).toBe(0);
+ await Promise.all([
+  page.waitForEvent('domcontentloaded',{timeout:10000}),
+  page.evaluate(()=>(window as any).activate()),
+ ]);
+ // The newly loaded page should now check its own files. Let that
+ // foreground status finish before looking for the queued notice.
+ await expect(decision.getByRole('status')).toHaveText('Checking local D1 files');
+ await page.evaluate(()=>(window as any).finishD1Status());
+ await expect(page.getByText('App updated',{exact:true})).toBeVisible();
 });

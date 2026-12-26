@@ -14,7 +14,7 @@ type Props={
   model:{id:string;label:string;custom:boolean;lfm3:boolean;contextTokens:number;loaded:boolean;filesPresent:boolean;statusError:boolean;incompleteAssets:number;partialBytes:number};
   controls:ReturnType<typeof textModelControls>;
   runtime:{role:string|null;state:TextRuntimeState;downloads:boolean;checking:boolean;preparing:boolean};
-  busy:{storage:boolean;recovery:boolean;asset:boolean;engine:boolean;processor:boolean;sending:boolean;customModel:boolean;discard:boolean;deviceCheck:boolean};
+  busy:{storage:boolean;recovery:boolean;asset:boolean;engine:boolean;processor:boolean;sending:boolean;addModel:boolean;discard:boolean;deviceCheck:boolean};
   progress:string;
   device:{error:string;result:TextDeviceCheck|null;testStatus:string};
   fileGuidance:string;
@@ -69,7 +69,7 @@ export function TextModelSettingsSection({view,actions}:Props){
   <details className="settings-more"><summary>More text options<CaretRight size={18}/></summary>
    <p className="source-revision">Reloading unloads the model from memory. Files stay on this device; the next load checks them once. Further messages reuse the loaded model.</p>
    {model.lfm3&&<LfmContextSettings value={model.contextTokens} disabled={contextDisabled} onChange={actions.changeContext}/>}
-   <h3 className="model-action-label">Add custom model</h3><button className="settings-action" disabled={busy.customModel||busy.asset||busy.engine} onClick={actions.addModel}>Add new text model from GGUF<Plus size={18}/></button>
+   <h3 className="model-action-label">Add custom model</h3><button className="settings-action" disabled={busy.addModel} onClick={actions.addModel}>Add new text model from GGUF<Plus size={18}/></button>
    <div className="source-revision">New model · compatible Qwen3, Qwen3.5, LFM2 or LFM3 GGUF</div>
    <h3 className="model-action-label">Install or repair selected model</h3>
    {model.id&&<button className="settings-action" aria-label={'Install local files for selected text model: '+model.label} disabled={!controls.importFiles} onClick={actions.installFiles}>Install files for {model.label}<FileText size={18}/></button>}
