@@ -219,7 +219,7 @@ for(const name of ['prepareInputSubmission','planInputSubmission']){
 }
 const submitStart=storeSource.indexOf('async submitInput('),submitEnd=storeSource.indexOf('\n async ',submitStart+1),submitBody=storeSource.slice(submitStart,submitEnd<0?undefined:submitEnd);
 if(!submitBody.includes('prepareInputSubmission(')||!submitBody.includes('planInputSubmission(')||!submitBody.includes('this.transaction')||!submitBody.includes('objectStore('))throw Error('KnowledgeStore.submitInput must delegate input planning and keep the IndexedDB write transaction');
-for(const policy of ['validateDialogue(','buildInputReadings(','validateOriginalLinks(','validateVoiceInputs(','validateInputReadings(','checkNotes('])if(submitBody.includes(policy))throw Error(`KnowledgeStore.submitInput must not own ${policy.slice(0,-1)} policy`);
+for(const policy of ['validateDialogue(','buildInputReadings(','validateOriginalLinks(','validateVoiceInputs(','validateInputReadings(','validateInputLinks(','checkNotes('])if(submitBody.includes(policy))throw Error(`KnowledgeStore.submitInput must not own ${policy.slice(0,-1)} policy`);
 const memoryPurge=path.join(sourceRoot,'memory-purge.ts'),purgeStart=storeSource.indexOf('async purgeMemory('),purgeEnd=storeSource.indexOf('\n async ',purgeStart+1),purgeBody=storeSource.slice(purgeStart,purgeEnd<0?undefined:purgeEnd);
 const purgeOwners=[];
 for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+function\s+planMemoryPurge\s*\(/g))purgeOwners.push(file);

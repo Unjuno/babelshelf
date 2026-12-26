@@ -15,8 +15,7 @@ import {validateSettingsRestoreReceipt} from './settings-restore.ts';
 import {validateProcessing} from './processing-history.ts';
 import {validateTurnActivityBackup} from './turn-activity-pages.ts';
 import {validatePdfLinks} from './pdf-text.ts';
-import {validateInputReadings} from './input-readings.ts';
-import {validateVoiceInputs} from './voice-input.ts';
+import {validateInputLinks} from './input-readings.ts';
 import {validateTranscriptLinks} from './speech-transcript.ts';
 import type {Entry,StateSnapshot,StatePayload,RestoreConflict,StateRestorePlan,RestoreMode} from './backup-contract.ts';
 // Portable local data, never runtime readiness, executable tools or write authority.
@@ -56,16 +55,13 @@ function entries(list:Entry[]){
 export function validateState(state:StateSnapshot){
  jsonOnly(state);checkNotes(state.notes);entries(state.settings);entries(state.runs);
  const dialogues=conversationDialogueEntries(state.settings);
- const originals=validateOriginalLinks(state.notes,state.settings,state.runs);
+ const originals=validateOriginalLinks(state.notes,state.runs);
  validateTranscriptLinks(originals);
  validatePdfLinks(originals);
  validateOcrLinks(originals);
  validateVisionLinks(originals);
- for(const {dialogue} of dialogues){
-  validateVoiceInputs(dialogue,originals);
-  validateInputReadings(dialogue,originals);
- }
- validateTurnActivityBackup(state.settings,state.runs);
+ for(const {dialogue} of dialogues)validateInputLinks(dialogue,originals);
+ validateTurnActivityBackup(dialogues,state.runs);
  const {notesById}=originals;
  const checkSourceRefs=createHistoricalSourceRefsValidator(state.notes);
  for(const n of state.notes){validateDialogueCopyRecord(n);const path=notePath(n),group=preferenceGroup(path);

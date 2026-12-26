@@ -6,7 +6,8 @@ import {videoVisionCoverage} from './video-observations.ts';
 import {originalKey,type OriginalAsset,type OriginalLinkIndex} from './original-assets.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 import type {CurrentInputRef,InputReadingRef} from './input-reading-contract.ts';
-import type {DialogueTurn} from './dialogue-contract.ts';
+import type {Dialogue,DialogueTurn} from './dialogue-contract.ts';
+import {validateVoiceInputs} from './voice-input.ts';
 import {hasExactKeys,isPlainRecord,isRecordArray} from './record-shape.ts';
 import {requestsCrossSource} from './saved-knowledge-reference.ts';
 // @ts-expect-error Shared canonical core is JavaScript.
@@ -27,6 +28,16 @@ export function buildInputReadings(readings:ReviewedText[],runs:{key:string;valu
   if(r.kind==='ocr')return ocrTextNote(r.id,asset,r.value);if(r.kind==='pdf')return pdfTextNote(r.id,asset,r.value);if(r.kind==='speech')return transcriptNote(r.id,asset,r.value);if(r.kind==='vision')return visionTextNote(r.id,asset,r.value);throw Error('Input reading unsupported');
  });
 }
+/** The same attachment identities bind a submitted turn and a restored conversation. */
+export function validateInputLinks(dialogue:Dialogue,links:OriginalLinkIndex){
+ for(const turn of dialogue.turns)for(const a of turn.attachments??[])if(a.asset){
+  const original=links.resolve(a.asset);
+  if(a.id!==original.id||a.name!==original.name||a.kind!==original.kind)throw Error('Attachment identity invalid');
+ }
+ validateVoiceInputs(dialogue,links);
+ validateInputReadings(dialogue,links);
+}
+
 export function validateInputReadings(dialogue:{turns?:Pick<DialogueTurn,'attachments'>[]}|undefined,links:OriginalLinkIndex){
  if(dialogue?.turns===undefined)return;
  if(!isRecordArray(dialogue.turns))throw Error('Input reading link invalid');

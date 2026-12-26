@@ -1,7 +1,7 @@
 import type {StateSnapshot} from './backup-contract.ts';
 import type {Dialogue} from './dialogue-contract.ts';
 import {validateProcessing} from './processing-history.ts';
-import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,validateTurnActivityBackup,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
+import {TURN_ACTIVITY_PAGE_SIZE,turnActivityMetaKey,turnActivityPageKey,turnActivityIndexKey,validateTurnActivityMeta,validateTurnActivityPage,validateTurnActivityIndex,type TurnActivityMeta,type TurnActivityPage,type TurnActivityIndex} from './turn-activity-pages.ts';
 
 const proseFields=new Set(['answer','body','content','error','excerpt','history','label','message','name','path','prompt','quote','summary','text','title','user']);
 
@@ -18,16 +18,16 @@ export function collectMemoryReferences(value:unknown,targets:Set<string>):Set<s
 }
 
 /** Remove activity records linked to permanently deleted memory, rebuilding paged indexes atomically. */
-export function removeLinkedActivityEntries(rows:StateSnapshot['runs'],targets:Set<string>,settings:StateSnapshot['settings']){
- validateTurnActivityBackup(settings,rows);let removed=0;const deletedKeys=new Set<string>(),replacements=new Map<string,unknown>();
+export function removeLinkedActivityEntries(rows:StateSnapshot['runs'],targets:Set<string>,pages:ReadonlyMap<string,readonly TurnActivityPage[]>){
+ let removed=0;const deletedKeys=new Set<string>(),replacements=new Map<string,unknown>();
  for(const row of rows)if(row.key.startsWith('ui-v1-processing-')){validateProcessing(row.key,row.value);if(collectMemoryReferences(row.value.activity,targets).size){deletedKeys.add(row.key);removed++;}}
- const pages=new Map<string,{key:string;value:TurnActivityPage}[]>();
- for(const row of rows)if(row.value&&typeof row.value==='object'&&!Array.isArray(row.value)&&(row.value as {type?:unknown}).type==='turn-activity-page'){
-  validateTurnActivityPage(row.key,row.value);const list=pages.get(row.value.turnId)??[];list.push({key:row.key,value:row.value});pages.set(row.value.turnId,list);
- }
  for(const [turnId,items] of pages){
-  items.sort((a,b)=>a.value.page-b.value.page);const all=items.flatMap(item=>item.value.items),kept=all.filter(item=>!collectMemoryReferences(item,targets).size);if(kept.length===all.length)continue;removed+=all.length-kept.length;
-  for(const row of rows)if(row.value&&typeof row.value==='object'&&!Array.isArray(row.value)&&(row.value as {turnId?:unknown}).turnId===turnId&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(String((row.value as {type?:unknown}).type)))deletedKeys.add(row.key);
+  const all=items.flatMap(page=>page.items),kept=all.filter(item=>!collectMemoryReferences(item,targets).size);
+  if(kept.length===all.length)continue;
+  removed+=all.length-kept.length;
+  deletedKeys.add(turnActivityMetaKey(turnId));
+  for(const page of items)deletedKeys.add(turnActivityPageKey(turnId,page.page));
+  for(const activity of all)deletedKeys.add(turnActivityIndexKey(turnId,activity.id));
   if(!kept.length)continue;
   const metaKey=turnActivityMetaKey(turnId),meta:TurnActivityMeta={schema:1,type:'turn-activity-meta',turnId,count:kept.length};validateTurnActivityMeta(metaKey,meta);replacements.set(metaKey,meta);
   for(let offset=0,page=0;offset<kept.length;offset+=TURN_ACTIVITY_PAGE_SIZE,page++){

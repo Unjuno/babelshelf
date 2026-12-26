@@ -108,7 +108,7 @@ test('original validation retains encoded metadata only, even for text payloads'
   {key: originalKey(textAsset.id), value: textAsset},
   {key: originalKey(binAsset.id), value: binAsset}
  ];
- const links = validateOriginalLinks(notes, [], runs);
+ const links = validateOriginalLinks(notes, runs);
  for (const asset of [textAsset, binAsset]) {
   const snapshot = links.get(asset.id);
   assert.notEqual(snapshot, asset);

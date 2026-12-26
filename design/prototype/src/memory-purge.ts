@@ -1,8 +1,8 @@
 import {validateState} from './backup-state.ts';
 import {assertMutableFolder} from './memory-paths.ts';
 import {isSynthesizedRecoveryBatch} from './memory-trash.ts';
-import {isConversationDialogueKey} from './conversation-sessions.ts';
-import {validateDialogue} from './conversation.ts';
+import {conversationDialogueEntries,isConversationDialogueKey} from './conversation-sessions.ts';
+import {validateTurnActivityBackup} from './turn-activity-pages.ts';
 import {withoutWorkingFile} from './working-file.ts';
 import {noticeView,taskRunView} from './task-records.ts';
 import {collectMemoryReferences,removeConversationMemoryReferences,removeLinkedActivityEntries} from './memory-reference-cleanup.ts';
@@ -41,6 +41,8 @@ export function planMemoryPurge(current:StateSnapshot,batches:RecoveryBatch[],ex
    if(saved&&!equal(snapshot,expected)||snapshot.body!==expected.body||snapshot.path!==expected.path||!equal(snapshot.history,expected.history)||snapshot.paths&&!equal(snapshot.paths,expected.paths)||last.body!==snapshot.body||last.path!==snapshot.path)throw new TrashPurgeError('changed','Recovery snapshot changed · reopen Trash');
   }
  }
+ const dialogues=conversationDialogueEntries(current.settings);
+ const activityPages=options.removeActivityLinks?validateTurnActivityBackup(dialogues,current.runs):undefined;
  const selectedBatchIds=new Set(batches.map(batch=>batch.id)),allIds=new Set(noteBatch.keys()),retainedBatchIds=new Set<string>();
  const retainedRecovered=()=>batches.filter(batch=>retainedBatchIds.has(batch.id)&&!trash.some(saved=>saved.id===batch.id));
  let deletedIds=new Set<string>(),deletedBatchIds=new Set<string>(),nextTrash:RecoveryBatch[]=[],originalKeys=new Set<string>(),dialogue:Dialogue|undefined,dialogueUpdates=new Map<string,Dialogue>(),dialogueLinksRemoved=0,activityEntriesRemoved=0,activityRunPlan:ReturnType<typeof removeLinkedActivityEntries>|undefined,candidate:StateSnapshot;
@@ -62,13 +64,13 @@ export function planMemoryPurge(current:StateSnapshot,batches:RecoveryBatch[],ex
   nextTrash=[...trash.filter(batch=>!deletedBatchIds.has(batch.id)).map(batch=>({...batch,notes:batch.notes.filter(note=>!deletedIds.has(note.id))})).filter(batch=>batch.notes.length||batch.folders.length),...recovered];
   originalKeys=new Set(current.notes.filter(note=>deletedIds.has(note.id)&&note.originalAsset).map(note=>originalKey(note.id)));
   dialogue=undefined;dialogueUpdates=new Map();dialogueLinksRemoved=0;
-  for(const entry of current.settings)if(entry.key==='ui-v1-dialogue'||isConversationDialogueKey(entry.key)){
-   const before=validateDialogue(entry.value);let next=before;
+  for(const {key,dialogue:before} of dialogues){
+   let next=before;
    if(options.removeConversationLinks){const clean=removeConversationMemoryReferences(next,deletedIds);next=clean.dialogue;dialogueLinksRemoved+=clean.removed;}
    if(before.currentFile&&deletedIds.has(before.currentFile.noteId))next=withoutWorkingFile(next,before.currentFile);
-   if(next.revision!==before.revision){dialogueUpdates.set(entry.key,next);if(entry.key==='ui-v1-dialogue')dialogue=next;}
+   if(next.revision!==before.revision){dialogueUpdates.set(key,next);if(key==='ui-v1-dialogue')dialogue=next;}
   }
-  const remainingRuns=current.runs.filter(run=>!originalKeys.has(run.key));activityRunPlan=options.removeActivityLinks?removeLinkedActivityEntries(remainingRuns,deletedIds,current.settings):undefined;activityEntriesRemoved=(activityRunPlan?.removed??0)+[...linkedActivityNoteIds].filter(id=>!selectedBatchIds.has(noteBatch.get(id)??'')).length;
+  const remainingRuns=current.runs.filter(run=>!originalKeys.has(run.key));activityRunPlan=activityPages?removeLinkedActivityEntries(remainingRuns,deletedIds,activityPages):undefined;activityEntriesRemoved=(activityRunPlan?.removed??0)+[...linkedActivityNoteIds].filter(id=>!selectedBatchIds.has(noteBatch.get(id)??'')).length;
   candidate={notes:current.notes.filter(note=>!deletedIds.has(note.id)),settings:current.settings.filter(setting=>setting.key!=='ui-v1-trash').map(setting=>dialogueUpdates.has(setting.key)?{...setting,value:dialogueUpdates.get(setting.key)}:setting).concat([{key:'ui-v1-trash',value:nextTrash}]),runs:activityRunPlan?.rows??remainingRuns};
   const referencedIds=collectMemoryReferences(candidate,deletedIds);
   for(const note of candidate.notes)recordRetentionOwners(note,notePath(note),note.id);

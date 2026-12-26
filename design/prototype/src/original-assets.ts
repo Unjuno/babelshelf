@@ -108,15 +108,9 @@ export class OriginalLinkIndex{
  }
 }
 
-export function validateOriginalLinks(notes:any[],settings:{key:string;value:any}[],runs:RunRow[]){
+export function validateOriginalLinks(notes:any[],runs:RunRow[]){
  const index=new OriginalLinkIndex(notes,runs);
  index.checkOriginalNotes();
  for(const n of notes)if(n.originalAsset&&n.id!==index.resolve(n.originalAsset).id)throw Error('Original note identity invalid');
- for(const {key,value} of settings)if(key==='ui-v1-dialogue'||key.startsWith('ui-v1-conversation:')){
-  for(const turn of value.turns??[])for(const a of turn.attachments??[])if(a.asset){
-   const original=index.resolve(a.asset);
-   if(a.id!==original.id||a.name!==original.name||a.kind!==original.kind)throw Error('Attachment identity invalid');
-  }
- }
  return index;
 }
