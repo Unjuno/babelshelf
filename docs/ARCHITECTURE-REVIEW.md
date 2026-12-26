@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A435 | Keep report requests out of note review | Resolve unsolicited history and current-turn captures at the plan boundary. Keep explicit copy and save requests in review. | See ADR-A435 and the A435 [test results](TEST-RESULTS.txt). |
 | A434 | Keep one copy of a repeated answer around a template boundary | Chat previews, finalized dialogue and scheduled prose clean visible text once. Structured evidence and tool paths keep their own validation. | See ADR-A434 and the A434 [test results](TEST-RESULTS.txt). |
 | A433 | Bound app preparation and updates from the first registration lookup | Settings, startup recovery and the standalone repair page use one deadline policy. The worker build includes the emitted recovery page and its script policy. | See ADR-A433 and the A433 [test results](TEST-RESULTS.txt). The browser may finish its own installation after the UI times out. |
 | A432 | Make runtime state consistent across Settings and Load | One session coordinates local probes, approved preparation, Stop and controller replacement for all roles. | See ADR-A432 and the dated A432 evidence in [test results](TEST-RESULTS.txt). Public-origin and device acceptance remain open. |
@@ -211,6 +212,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A435 · Keep report requests out of note review
+
+A read-only result can prompt a small planner to copy a prior turn into a new file. Filtering the sheet would leave a pending draft and a contradictory activity record. Use the existing answer-only guard before tracing a plan, including repairs and selected plans. Drop any proposed note selector and body when the user asks only for an answer. Keep explicit saving, copying to a file and ambiguous requests on the reviewed path. This change grants no new tool permissions. Accuracy of the returned tool value remains a separate check.
 
 ## ADR-A434 · Keep one copy of a repeated answer around a template boundary
 

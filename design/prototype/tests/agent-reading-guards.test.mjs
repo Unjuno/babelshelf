@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {planDialogueAgent} from '../src/dialogue-agent.ts';
 import {bindMixedSourceLabelAnswer} from '../src/agent-evidence.ts';
 import {AgentToolExecutionError, runReadOnlyAgentLoop} from '../src/agent-loop.ts';
 import {readInputOriginal} from '../src/automatic-reading.ts';
@@ -103,4 +104,34 @@ test('readInputOriginal rejects malformed/null adapter outputs and non-Error rej
 test('automatic-reading gates video vision pre-check on video.frames rather than image.describe', () => {
  const src = fs.readFileSync(new URL('../src/automatic-reading.ts', import.meta.url), 'utf8');
  assert.match(src, /capabilityState\(asset\.kind==='video'\?'video\.frames':'image\.describe'/);
+});
+
+test('reporting a tool result cannot turn into a copy of a prior user or assistant turn',async()=>{
+ const context={summary:'',recent:[{id:'old',user:'A different request',answer:'Earlier answer'}],refs:[],turnCount:1,currentResult:{turnId:'old'}};
+ const tool={id:'user.qa-colour',effect:'read',network:'none'};
+ const run=async(question,selector)=>{
+  const plans=[
+   {action:'tool',query:'tools.read-skill',body:JSON.stringify({id:tool.id})},
+   {action:'tool',query:tool.id,body:JSON.stringify({query:'colour'})},
+   {action:'capture',query:'',...selector},
+  ];
+  const engine={manifest:{contextTokens:8192},count:async()=>({prompt_tokens:120}),generate:async()=>({text:JSON.stringify(plans.shift())})};
+  const traced=[];
+  const result=await planDialogueAgent({engine,question,context,attachments:[],allowedTools:[tool,{id:'tools.read-skill',effect:'read',network:'none'}],
+   execute:async call=>call.tool==='tools.read-skill'?{id:tool.id}:{value:'cobalt'},check:()=>{},
+   tracePlan:async(_step,work)=>{const plan=await work();traced.push(plan);return plan;}});
+  assert.deepEqual(result.calls.map(item=>item.tool),['tools.read-skill',tool.id]);
+  assert.deepEqual(traced.at(-1),result.final);
+  return result.final;
+ };
+ for(const selector of [{target:'history',historyIndex:0,historyPart:'user'},{historyIndex:0,historyPart:'assistant'},{target:'current'}]){
+  for(const question of ['Call user.qa-colour with {"query":"colour"} and report the result.','Report the result. Do not copy it into a note.','ツールを実行して結果を教えてください。','前の回答をコピーしないで、結果を教えて。']){
+   assert.deepEqual(await run(question,selector),{action:'answer',query:question});
+  }
+  for(const question of ['Report the colour and save my earlier question.','Copy the previous answer to a file and report the colour.','Show the result and copy the previous message to my notes.','結果を教えて、前の回答をメモにコピーして。']){
+   const final=await run(question,selector);
+   assert.equal(final.action,'capture');
+   for(const [key,value] of Object.entries(selector))assert.equal(final[key],value);
+  }
+ }
 });
