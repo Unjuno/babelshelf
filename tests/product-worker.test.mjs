@@ -519,14 +519,19 @@ test('the GGUF downloader range size matches the service-worker exact-request gr
 test('controlled feedback forwards only the configured JSON POST while Online',async()=>{
  const endpoint='https://feedback.example/v1/feedback',connection=connectionDatabase(true);
  const h=await harness('accepted',{feedbackEndpoint:endpoint,connection});
- async function post(url){
-  const request=new Request(url,{method:'POST',credentials:'omit',redirect:'error',headers:{'content-type':'application/json'},body:'{}'});
+ async function post(url,overrides={}){
+  const request=new Request(url,{method:'POST',credentials:'omit',redirect:'error',headers:{'content-type':'application/json'},body:'{}',...overrides});
   let response;
   h.handlers.fetch({request,respondWith:value=>{response=value;}});
   return await response;
  }
  assert.equal(await(await post(endpoint)).text(),'accepted');
- assert.equal((await post(endpoint+'/other')).status,405);
+ for(const [url,change] of [[endpoint+'/other',{}],[endpoint,{credentials:'include'}],[endpoint,{redirect:'follow'}],[endpoint,{headers:{'content-type':'text/plain'}}]]){
+  const blocked=await post(url,change);
+  assert.equal(blocked.status,405);
+  assert.equal(blocked.headers.get('X-BabelShelf-Failure'),'method');
+  assert.equal(blocked.headers.get('Cache-Control'),'no-store');
+ }
  connection.set(false);
  assert.equal((await post(endpoint)).status,503);
  assert.deepEqual(h.network,[endpoint]);

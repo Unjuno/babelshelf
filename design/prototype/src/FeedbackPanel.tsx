@@ -1,32 +1,43 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {feedbackEndpoint,sendFeedback,type FeedbackCategory} from './feedback-client.ts';
 import {KeyboardTextarea} from './mobile';
 
-type FeedbackCategory='bug'|'idea'|'usability'|'other';
-
-const endpoint=String(import.meta.env.VITE_FEEDBACK_API_URL??'https://babelshelf-feedback-api.unjuno-org.workers.dev/v1/feedback').trim();
+const endpoint=feedbackEndpoint(import.meta.env.VITE_FEEDBACK_API_URL);
 
 export function FeedbackPanel({onlineMode}:{onlineMode:boolean}){
  const [category,setCategory]=useState<FeedbackCategory>('usability');
  const [message,setMessage]=useState('');
  const [busy,setBusy]=useState(false);
+ const request=useRef<AbortController|null>(null);
  const [status,setStatus]=useState('');
  const [networkOnline,setNetworkOnline]=useState(()=>navigator.onLine);
- useEffect(()=>{const update=()=>setNetworkOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
+ useEffect(()=>{
+  const update=()=>setNetworkOnline(navigator.onLine);
+  window.addEventListener('online',update);
+  window.addEventListener('offline',update);
+  return ()=>{
+   window.removeEventListener('online',update);
+   window.removeEventListener('offline',update);
+   request.current?.abort();request.current=null;
+  };
+ },[]);
+ useEffect(()=>{if(!onlineMode||!networkOnline)request.current?.abort();},[onlineMode,networkOnline]);
  const canSend=!!endpoint&&onlineMode&&networkOnline&&message.trim().length>0&&!busy;
 
  async function submit(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(!canSend)return;
+  if(!canSend||request.current)return;
+  const controller=new AbortController();
+  request.current=controller;
   setBusy(true);setStatus('Sending…');
   try{
-   const response=await fetch(endpoint,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({category,message:message.trim(),build:String(import.meta.env.VITE_APP_BUILD??'').slice(0,64)})});
-   if(!response.ok){
-    const code=await response.clone().json().then((value:unknown)=>value&&typeof value==='object'&&'error'in value&&typeof value.error==='string'?value.error:'').catch(()=>'' as string);
-    throw new Error(`Feedback service returned ${response.status}${code?` · ${code}`:''}`);
-   }
-   setMessage('');setStatus('Sent · saved for product development');
-  }catch(error){const detail=error instanceof Error&&error.message.startsWith('Feedback service returned ')?` · ${error.message}`:'';setStatus(`Could not send${detail} · check the connection and retry`);}
-  finally{setBusy(false);}
+   const result=await sendFeedback({endpoint,online:onlineMode&&navigator.onLine,category,message,build:String(import.meta.env.VITE_APP_BUILD??''),signal:controller.signal});
+   if(request.current!==controller)return;
+   if(result.sent)setMessage('');
+   setStatus(result.status);
+  }finally{
+   if(request.current===controller){request.current=null;setBusy(false);}
+  }
  }
 
  return <section className="creation-form" aria-label="Feedback">
@@ -40,7 +51,7 @@ export function FeedbackPanel({onlineMode}:{onlineMode:boolean}){
     </select>
    </label>
    <label>Message
-    <KeyboardTextarea aria-label="Feedback message" rows={5} maxLength={2000} value={message} disabled={busy||!endpoint} onChange={event=>setMessage(event.target.value)} placeholder="What happened or what would help?"/>
+    <KeyboardTextarea aria-label="Feedback message" rows={5} maxLength={2000} value={message} disabled={busy||!endpoint} onChange={event=>{setMessage(event.target.value);setStatus('');}} placeholder="What happened or what would help?"/>
    </label>
    <p className="source-revision">Your message and app build are sent to BabelShelf and stored for development. Do not include private notes or personal information. Nothing is sent until you tap Send feedback.</p>
    {status&&<p role="status">{status}</p>}

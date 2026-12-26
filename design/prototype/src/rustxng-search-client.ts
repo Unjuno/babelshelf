@@ -1,3 +1,4 @@
+import {InvalidJsonResponse,readBoundedJson} from './bounded-json-response.ts';
 import {RustXngSearchError,validateRustXngEndpoint} from './rustxng-search-contract.ts';
 
 export type RustXngRawContentStatus='ok'|'not_requested'|'too_large'|'fetch_failed'|'robots_blocked'|'extract_failed'|'render_failed'|'unknown';
@@ -40,21 +41,6 @@ function boundedPageText(value:unknown):{text:string;truncated:boolean}|undefine
  return text?{text,truncated}:undefined;
 }
 
-async function readBoundedBody(response:Response,signal:AbortSignal){
- const advertised=Number(response.headers.get('content-length'));
- if(Number.isFinite(advertised)&&advertised>MAX_RESPONSE_BYTES){void response.body?.cancel().catch(()=>{});throw new RustXngSearchError('invalid_response');}
- if(!response.body)throw new RustXngSearchError('invalid_response');
- const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
- const onAbort=()=>{void reader.cancel().catch(()=>{});};
- signal.addEventListener('abort',onAbort,{once:true});
- try{
-  if(signal.aborted){onAbort();throw new RustXngSearchError('unavailable');}
-  for(;;){const {done,value}=await reader.read();if(signal.aborted){await reader.cancel().catch(()=>{});throw new RustXngSearchError('unavailable');}if(done)break;total+=value.byteLength;if(total>MAX_RESPONSE_BYTES){await reader.cancel().catch(()=>{});throw new RustXngSearchError('invalid_response');}chunks.push(value);}
- }finally{signal.removeEventListener('abort',onAbort);reader.releaseLock();}
- const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
- try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as unknown;}catch{throw new RustXngSearchError('invalid_response');}
-}
-
 /** Search through a user-configured RustXNG HTTP endpoint. Offline mode never sends a request. */
 export async function searchRustXng(input:{endpoint:string;query:string;onlineMode:boolean;onlineSignal:boolean;signal?:AbortSignal;fetcher?:typeof fetch;now?:()=>Date;maxResults?:number}):Promise<RustXngSearchResponse>{
  if(!input.onlineMode||!input.onlineSignal)throw new RustXngSearchError('offline');
@@ -71,7 +57,7 @@ export async function searchRustXng(input:{endpoint:string;query:string;onlineMo
   // A caller may cancel even when the transport resolves despite its signal.
   if(controller.signal.aborted){void response.body?.cancel().catch(()=>{});throw new RustXngSearchError('unavailable');}
   if(!response.ok){void response.body?.cancel().catch(()=>{});throw new RustXngSearchError('unavailable');}
-  const payload=await readBoundedBody(response,controller.signal);
+  const payload=await readBoundedJson(response,MAX_RESPONSE_BYTES,controller.signal);
   // Streams may also complete after cancellation; never publish stale results.
   if(controller.signal.aborted)throw new RustXngSearchError('unavailable');
   if(!payload||typeof payload!=='object'||Array.isArray(payload)||!Array.isArray((payload as Record<string,unknown>).results))throw new RustXngSearchError('invalid_response');
@@ -88,6 +74,7 @@ export async function searchRustXng(input:{endpoint:string;query:string;onlineMo
   return {provider:'RustXNG',query:input.query.trim(),retrievedAt:(input.now?.()??new Date()).toISOString(),results:result};
  }catch(error){
   if(controller.signal.aborted)throw input.signal?.aborted?input.signal.reason??new DOMException('Aborted','AbortError'):new RustXngSearchError('unavailable');
+  if(error instanceof InvalidJsonResponse)throw new RustXngSearchError('invalid_response');
   if(error instanceof RustXngSearchError)throw error;
   throw new RustXngSearchError('unavailable');
  }finally{clearTimeout(timeout);input.signal?.removeEventListener('abort',abort);}
