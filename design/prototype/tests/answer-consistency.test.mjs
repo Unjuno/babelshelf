@@ -296,3 +296,39 @@ test('qualified-field coverage is retained when the same qualifier is abbreviate
  const refs=[{noteId:'a',quote:'The secret word for this test is QUOKKA.'},{noteId:'b',quote:'The secret word for this test is BLUEBERRY.'}];
  assert.throws(()=>checkAnswerConsistency('For the test, what is the secret word?','QUOKKA',refs,refs),/conflicting source values/i);
 });
+
+test('an explicit denial of conflicting values cannot satisfy the disagreement check',()=>{
+ const selected=[{noteId:'one',quote:'The access phrase is RAVEN.'},{noteId:'two',quote:'The access phrase is SWAN.'}];
+ for(const denial of ['The sources do not conflict','There is no disagreement','The two reports are not different','The records don’t contradict one another','矛盾はありません']){
+  assert.throws(()=>checkAnswerConsistency('What is the access phrase?',denial+' — RAVEN or SWAN.',selected),/conflicting source values/i,denial);
+ }
+ assert.doesNotThrow(()=>checkAnswerConsistency('What is the access phrase?','The sources disagree on RAVEN or SWAN. No choice is justified.',selected));
+});
+
+test('a literal value cannot substitute for an acknowledgement of disagreement',()=>{
+ const selected=[{noteId:'one',quote:'The status code is CONFLICT.'},{noteId:'two',quote:'The status code is OPEN.'}];
+ assert.throws(()=>checkAnswerConsistency('What is the status code?','CONFLICT or OPEN.',selected),/conflicting source values/i);
+ assert.doesNotThrow(()=>checkAnswerConsistency('What is the status code?','The notes disagree on CONFLICT versus OPEN.',selected));
+});
+
+test('conflict review retains the selected positions of the first unresolved field',()=>{
+ const refs=[
+  {noteId:'a',quote:'The conflict code is ALPHA.'},
+  {noteId:'c',quote:'The code was ALPHA.'},
+  {noteId:'a',quote:'The conflict code is BRAVO.'},
+  {noteId:'d',quote:'The conflict code is DELTA.'},
+  {noteId:'d',quote:'The conflict code was LIMA.'}
+ ];
+ const question='What is the conflict code?';
+ assert.doesNotThrow(()=>checkAnswerConsistency(question,'ALPHA',refs.slice(0,3)));
+ assert.throws(()=>checkAnswerConsistency(question,'The conflict code is ALPHA, BRAVO or DELTA.',refs),
+  {name:'ConflictingSourceValuesError',sourceIndices:[0,2,3]});
+ assert.doesNotThrow(()=>checkAnswerConsistency(question,'The notes conflict on the conflict code. ALPHA, BRAVO or DELTA.',refs));
+});
+
+test('a resolved field cannot hide a second unresolved field',()=>{
+ const refs=['The gate name is DESERT.','The gate name is LAKE.','The call sign is GREEN.','The call sign is RED.']
+  .map((quote,index)=>({noteId:'note-'+index,quote}));
+ assert.throws(()=>checkAnswerConsistency('What are the gate name and call sign?','The notes disagree between DESERT and LAKE.',refs),
+  {name:'ConflictingSourceValuesError',sourceIndices:[2,3]});
+});

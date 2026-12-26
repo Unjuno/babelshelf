@@ -1,3 +1,5 @@
+import {unresolvedSourceConflict} from './source-value-conflicts.ts';
+
 export class ConflictingSourceValuesError extends Error {
  readonly sourceIndices:number[];
  constructor(sourceIndices:number[]){super('Conflicting source values · describe the disagreement');this.name='ConflictingSourceValuesError';this.sourceIndices=sourceIndices;}
@@ -44,47 +46,8 @@ export function checkAnswerConsistency(question:string,answer:string,sourceEvide
    if(!a.includes(expected)||identifiers(a).some(identifier=>!sourceIdentifiers.has(identifier)&&!q.includes(identifier)))throw Error('Answer does not preserve the exact source identifier · try again');
   }
  }
- // Narrowly detect conflicting one-token values for the exact same named
- // field in different cited records. This does not establish general semantic
- // consistency; ambiguous prose and differing field names are left alone.
- const assignments=new Map<string,Map<string,Set<string>>>();
- const assignment=(quote:string)=>quote.normalize('NFKC').trim().match(/^(?:the\s+)?([\p{L}\p{N}][\p{L}\p{N} '-]{2,90}?)\s+(is|was)\s+([\p{L}\p{N}_-]{2,64})[.!]?$/iu);
- for(const [index,row] of selectedEvidence.entries()){
-  if(typeof row.quote!=='string')continue;
-  const match=assignment(row.quote);
-  if(!match)continue;
-  const subject=match[1].toLocaleLowerCase().replace(/\s+/gu,' '),value=match[3].toLocaleLowerCase(),fieldKey=subject+'\u0000'+match[2].toLocaleLowerCase();
-  const meaningful=subject.split(' ').filter(word=>word.length>2&&!['the','for','this','that','and'].includes(word));
-  const question=q.toLocaleLowerCase();
-  // When the user asks only for a field (for example, “secret word?”),
-  // retain conflicting records that agree on the full qualified field. Do
-  // not match a question specifying another qualifier to this shorter head.
-  const head=subject.split(/\s+for\s+/u)[0],headWords=head.split(' ').filter(word=>word.length>2);
-  const genericHead=head!==subject&&headWords.length>=2&&new RegExp(`(?<![\\p{L}\\p{N}_-])${head.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/gu,'\\s+')}(?=\\s*[?？.!]|\\s*$)`,'u').test(question);
-  const qualifier=head!==subject?subject.slice(head.length+5):'';
-  const headPattern=head.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\s+/gu,'\\s+');
-  const otherQualifier=!!qualifier&&new RegExp(`(?<![\\p{L}\\p{N}_-])${headPattern}\\s+for\\s+`,'u').test(question)&&!question.includes(qualifier);
-  const fullMatch=meaningful.every(word=>question.includes(word))&&!otherQualifier;
-  if(meaningful.length===0||!fullMatch&&!genericHead)continue;
-  const values=assignments.get(fieldKey)??new Map<string,Set<string>>(),owners=values.get(value)??new Set<string>();
-  owners.add(row.noteId??`source-${index}`);values.set(value,owners);assignments.set(fieldKey,values);
- }
- for(const [fieldKey,values] of assignments){
-  if(values.size<2||new Set([...values.values()].flatMap(owners=>[...owners])).size<2)continue;
-  const normalized=a.toLocaleLowerCase();
-  const mentionsAll=[...values.keys()].every(value=>new RegExp(`(?<![\\p{L}\\p{N}_-])${value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?![\\p{L}\\p{N}_-])`,'u').test(normalized));
-  const citesAll=[...values.entries()].every(([value,owners])=>selectedEvidence.some(selected=>{
-   if(typeof selected.quote!=='string')return false;
-   const quote=selected.quote.normalize('NFKC').trim(),match=assignment(quote);
-   if(!match||(match[1].toLocaleLowerCase().replace(/\s+/gu,' ')+'\u0000'+match[2].toLocaleLowerCase())!==fieldKey||match[3].toLocaleLowerCase()!==value||selected.noteId&&!owners.has(selected.noteId))return false;
-   return sourceRows.some(cited=>cited.noteId===selected.noteId&&cited.quote!.trim()===quote);
-  }));
-  const acknowledges=/(?:\b(?:conflict|contradict|disagree|different|inconsistent|differ)\w*\b|矛盾|食い違|異な)/iu.test(a);
-  if(!mentionsAll||!citesAll||!acknowledges){
-   const sourceIndices=selectedEvidence.flatMap((row,index)=>{const match=typeof row.quote==='string'?assignment(row.quote):null;return match&&(match[1].toLocaleLowerCase().replace(/\s+/gu,' ')+'\u0000'+match[2].toLocaleLowerCase())===fieldKey&&values.has(match[3].toLocaleLowerCase())?[index]:[];});
-   throw new ConflictingSourceValuesError(sourceIndices);
-  }
- }
+ const conflict=unresolvedSourceConflict(q,selectedEvidence,{answer:a,citations:sourceRows});
+ if(conflict)throw new ConflictingSourceValuesError(conflict);
  // Exact citation spans prove where text came from, not that a numeric answer
  // copied the cited value correctly. Guard the narrow, explicit liquid-volume
  // case where both question and answer identify the quantity and unit.

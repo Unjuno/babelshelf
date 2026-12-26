@@ -2646,3 +2646,16 @@ test('label-leak conflict fallback cannot invent a conflict from unrelated field
  const result=await groundedAnswer({store:{all:async()=>notes,search:async()=>refs},engine:runtime},{model:'test',question:'What is the launch code?',query:'launch',mode:'answer',scope:{kind:'knowledge'}});
  assert.equal(result.conflictSources,undefined);
 });
+
+test('an explicit denial of a source conflict cannot become a verified answer after a retry',async()=>{
+ const notes=['RAVEN','SWAN'].map((value,index)=>createNote({path:`Notes/phrase-${index}.md`,body:`The access phrase is ${value}.`}));
+ const refs=notes.map(note=>({noteId:note.id,revision:1,start:0,end:note.revisions[0].body.length,quote:note.revisions[0].body}));
+ let calls=0;
+ const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},generate:async()=>{calls++;return {text:JSON.stringify({status:'answered',answer:'The sources do not conflict. RAVEN or SWAN.',sources:['S1','S2']})};}};
+ const result=await groundedAnswer({store:{all:async()=>notes,search:async()=>refs},engine:runtime},{model:'test',question:'What is the access phrase?',query:'access phrase',mode:'answer',scope:{kind:'knowledge'}});
+ assert.equal(calls,2);
+ assert.equal(result.status,'insufficient_evidence');
+ assert.deepEqual(result.sources,[]);
+ assert.deepEqual(result.conflictSources,refs);
+ assert.deepEqual(result.checkedSources,refs);
+});
