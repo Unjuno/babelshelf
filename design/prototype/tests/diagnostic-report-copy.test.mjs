@@ -122,3 +122,28 @@ test('handoff preserves the selected diagnostic type and Full cycle stage metada
  assert.deepEqual(Object.fromEntries(['assetState','expectedModelBytes','downloadedBytes','preparationDurationMs','runtimePreparationDurationMs','runtimeBytesRead','runtimeDownloadedBytes','modelStartToFirstTextMs','warmDurationMs','warmOutputTokens','warmTokensPerSecond'].map(key=>[key,json.modelGeneration[key]])),{assetState:'prepared',expectedModelBytes:1800000000,downloadedBytes:1800000000,preparationDurationMs:42000,runtimePreparationDurationMs:9000,runtimeBytesRead:24000000,runtimeDownloadedBytes:12000000,modelStartToFirstTextMs:12000,warmDurationMs:5500,warmOutputTokens:64,warmTokensPerSecond:11.64});
  assert.equal(json.modelGeneration.warmRuntimeMetrics.runtimeDecodeTokensPerSecond,12.5);assert.equal(json.modelGeneration.warmRuntimeMetrics.memoryAfter.liveBytes,120000000);assert.doesNotMatch(text,/PRIVATE_(?:RUNTIME|ANSWER)/);
 });
+
+test('handoff keeps the actual backend and the bounded fallback code of each generation',()=>{
+ const value={schema:1,createdAt:new Date().toISOString(),checks:[],modelGeneration:{
+  status:'pass',model:'m',modelRevision:'r',runtimeRevision:'rt',testMode:'full-cycle',
+  runtimeMetrics:{executionBackend:'webgpu',runtimeObservedGpuLayers:25,runtimeObservedGpuTotalLayers:25},
+  warmRuntimeMetrics:{executionBackend:'cpu-wasm',gpuFallbackReason:'webgpu-no-layers-offloaded',runtimeObservedGpuLayers:0}
+ }};
+ const text=formatDiagnosticHandoff(JSON.stringify(value));
+ assert.match(text,/"executionBackend": "webgpu"/);
+ assert.match(text,/"executionBackend": "cpu-wasm"/);
+ assert.match(text,/"gpuFallbackReason": "webgpu-no-layers-offloaded"/);
+ assert.match(text,/"runtimeObservedGpuLayers": 0/);
+});
+
+test('handoff rejects malformed counters and does not copy arbitrary memory names',()=>{
+ const metrics={runtimeCachedTokens:'PRIVATE-SOURCE',runtimeThreads:200,runtimePromptTokens:1.5,
+  runtimeDecodeMs:true,executionBackend:'PRIVATE-PATH',gpuFallbackReason:'PRIVATE-REASON',
+  memoryBefore:{heapBytes:'PRIVATE-HEAP',peakBytes:0,PRIVATE_KEY:8},memoryAfter:{gpuBytes:false,liveBytes:12}};
+ const value={schema:1,createdAt:new Date().toISOString(),checks:[],modelGeneration:{
+  status:'pass',model:'m',modelRevision:'r',runtimeRevision:'rt',testMode:'full-cycle',runtimeMetrics:metrics,warmRuntimeMetrics:metrics
+ }};
+ const text=formatDiagnosticHandoff(JSON.stringify(value));
+ assert.doesNotMatch(text,/PRIVATE|runtimeThreads|runtimePromptTokens|runtimeDecodeMs|gpuBytes|heapBytes/);
+ assert.match(text,/"peakBytes": 0/);assert.match(text,/"liveBytes": 12/);
+});

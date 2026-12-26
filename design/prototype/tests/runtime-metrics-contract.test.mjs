@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,safeRuntimeLoadMetrics,safeRuntimeMetrics} from '../src/runtime-metrics-contract.ts';
+import {isRuntimeGenerationMetrics,isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,safeRuntimeLoadMetrics,safeRuntimeMetrics} from '../src/runtime-metrics-contract.ts';
 
 test('load metrics retain only supported nonnegative counters and enum values',()=>{
  assert.deepEqual(safeRuntimeLoadMetrics({verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded',secret:'private'}),{verificationMs:12,importMs:0,totalLoadMs:42,runtimeModuleReused:true,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded'});
@@ -39,4 +39,16 @@ test('runtime route guards accept only canonical backend and fallback enum value
  assert.equal(isRuntimeGpuFallbackReason('webgpu-no-layers-offloaded'),true);
  assert.equal(isRuntimeGpuFallbackReason('mixed'),false);
  assert.equal(isRuntimeGpuFallbackReason('raw error'),false);
+});
+
+test('storage rejects partial projections but preserves empty legacy metric maps',()=>{
+ const full={runtimeThreads:1,runtimeCachedTokens:0,runtimePrefillMs:0.02,memoryBefore:{heapBytes:0},memoryAfter:{peakBytes:455}};
+ for(const sample of [full,{},{memoryBefore:{},memoryAfter:{}},{runtimeThreads:undefined},safeRuntimeMetrics(full)]){
+  assert.equal(isRuntimeGenerationMetrics(sample),true);
+ }
+ for(const sample of [{unknown:undefined},{runtimeCachedTokens:-1},{runtimeDecodeMs:'1'},{runtimeThreads:1.5},
+   {memoryAfter:null},{memoryAfter:[]},{memoryBefore:{'bad key':0}},{memoryBefore:{heapBytes:'private'}},
+   {memoryBefore:Object.fromEntries(Array.from({length:17},(_,i)=>['m'+i,0]))}]){
+  assert.equal(isRuntimeGenerationMetrics({...full,...sample}),false);
+ }
 });
