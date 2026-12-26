@@ -36,7 +36,7 @@ import type {Task} from './task-record-contract.ts';
 import type {RunCompletion} from './task-run-contract.ts';
 import {applyCorrection,undoCorrection,correctionProposalHash,type CorrectionProposal,type CorrectionReceipt} from './note-corrections.ts';
 import {stateHash} from './backup-hash.ts';
-import type {StateSnapshot,RestoreMode,BackupRestoreReview} from './backup-contract.ts';
+import type {StateSnapshot,RestoreMode,BackupRestoreReview,BackupRestoreResult,BackupSettingsRecovery} from './backup-contract.ts';
 import {originalNote,originalKey,ORIGINAL_KEY_PREFIX,readOriginal,type OriginalAsset} from './original-assets.ts';
 import type {OriginalRef} from './original-ref-contract.ts';
 import {transcriptNote,type Transcript} from './speech-transcript.ts';
@@ -541,7 +541,7 @@ export class KnowledgeStore {
  async checkBackup(text:string){const {parseStateBackup}=await import('./backup-state.ts');return parseStateBackup(text);}
  async reviewBackup(text:string):Promise<BackupRestoreReview>{const {planStateRestore}=await import('./backup-state.ts'),payload=await this.checkBackup(text),current=await this.snapshot(),plan=planStateRestore(current,payload);let newOnly=false,newOnlyError='';
   if(payload.schema===2&&plan.conflicts.length&&Object.values(plan.added).some(n=>n>0)){try{newOnly=!!planStateRestore(current,payload,'new-only').writes;}catch{newOnlyError='New records conflict with current data';}}
-  let settingsRecovery:{group:string;noteId:string;before:string;after:string;beforeVersion:number;sourceVersion:number}[]=[];
+  let settingsRecovery:BackupSettingsRecovery[]=[];
   try{settingsRecovery=planSettingsRestore(current,payload).changes.map(({source,...change})=>({...change,sourceVersion:latest(source).version}));}catch{/* Unsupported settings never enable the separate recovery action. */}
   return {schema:payload.schema,expected:stateHash(current),conflicts:plan.conflicts,added:plan.added,newOnly,newOnlyError,settingsRecovery,noteRecovery:noteRestoreCandidates(current,payload).map(({noteId,path,before,after,beforeVersion,sourceVersion})=>({noteId,path,before,after,beforeVersion,sourceVersion})),total:{notes:payload.notes.length,settings:payload.settings?.length??0,runs:payload.runs?.length??0,originals:payload.runs?.filter(r=>r.value?.type==='original-asset').length??0}};}
  async noteRecoveryHistory(noteId:string){
@@ -581,8 +581,8 @@ export class KnowledgeStore {
   const {parseStateBackup,planStateRestore,guardRestoredNote,validateState}=await import('./backup-state.ts'),incoming=await parseStateBackup(text);
   if(mode==='new-only'&&incoming.schema!==2)throw Error('New-only restore requires schema2');
   if(incoming.schema===1){for(const n of incoming.notes){if(n.ui?.recordType==='schedule')parseTask(latest(n).body);else if(n.ui?.recordType==='execution')taskRunView(n);else if(n.ui?.recordType==='notification')noticeView(n);}}
-  const tx=await this.startTransaction(['notes','settings','runs'],'readwrite');return new Promise<{conflicts:any[];added:{notes:number;settings:number;runs:number};restored:boolean}>((resolve,reject)=>{
-   let result:{conflicts:any[];added:{notes:number;settings:number;runs:number};restored:boolean},error:unknown;
+  const tx=await this.startTransaction(['notes','settings','runs'],'readwrite');return new Promise<BackupRestoreResult>((resolve,reject)=>{
+   let result:BackupRestoreResult,error:unknown;
    readSnapshot(tx,current=>{try{
     if(expected&&expected!==stateHash(current))throw Error('Local data changed · review backup again');
     if(incoming.schema===1){const merged=mergeNotes(current.notes,incoming.notes);if(merged.conflicts.length){result={conflicts:merged.conflicts,added:{notes:0,settings:0,runs:0},restored:false};return;}const existingIds=new Set(current.notes.map(old=>old.id)),fresh=merged.notes.filter((n:any)=>!existingIds.has(n.id)).map(guardRestoredNote),mergedNotes=[...current.notes,...fresh];for(const n of fresh)validateDialogueCopyRecord(n);assertFolderNamespace(mergedNotes,current.settings.find(s=>s.key==='ui-v1-folders')?.value??[]);validateState({notes:mergedNotes,settings:current.settings,runs:current.runs});for(const n of fresh)tx.objectStore('notes').add(n);result={conflicts:merged.conflicts,added:{notes:fresh.length,settings:0,runs:0},restored:true};return;}
