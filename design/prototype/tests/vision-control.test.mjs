@@ -73,7 +73,8 @@ test('resident release refuses active inference before unloading either model',a
 
 test('resident release waits for idle loaded models and respects cancellation between owners',async()=>{
  const {releaseIdleInference}=await import('../src/inference-ownership.ts');const released=[];let cancelled=false;
- const ports=[{loaded:'text',busy:false,unload:async()=>{released.push('text');cancelled=true;}},{loaded:true,busy:false,unload:async()=>{released.push('decision');}}];
+ const ports=[{loaded:'text',busy:false,unload:async()=>{released.push('text');cancelled=true;}},{loaded:true,busy:false,async unload(){released.push('decision');this.loaded=false;}}];
  await assert.rejects(releaseIdleInference(ports,()=>{if(cancelled)throw Error('Stopped');}),/Stopped/);assert.deepEqual(released,['text']);
- cancelled=false;released.length=0;ports[0].unload=async()=>{released.push('text');};await releaseIdleInference([...ports,{loaded:false,busy:false,unload:async()=>{throw Error('Idle empty model must not be loaded');}}],()=>{});assert.deepEqual(released,['text','decision']);
+ cancelled=false;released.length=0;ports[0].unload=async()=>{released.push('text');ports[0].loaded='';};await releaseIdleInference([...ports,{loaded:false,busy:false,unload:async()=>{throw Error('Idle empty model must not be loaded');}}],()=>{});assert.deepEqual(released,['text','decision']);
+ assert.deepEqual(ports.map(port=>!!port.loaded),[false,false]);
 });

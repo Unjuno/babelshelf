@@ -20,6 +20,11 @@ export default function TurnWorkSummary({activities}:{activities:readonly Activi
   <p className="source-revision">Recorded phases only · not total turn time</p>
   <div className="capability-row"><span>Text model attempts</span><span>{summary.measuredModelCalls}</span></div>
   <p className="source-revision">Includes failed and stopped attempts. A count does not mean an answer completed.</p>
+  {(['textLoads','decisionLoads'] as const).map(key=>{
+   const loads=summary[key];
+   return loads&&<div key={key} className="capability-row"><span>{key==='textLoads'?'Text':'Decision'} model loads</span><span>{loads.succeeded}/{loads.attempts} succeeded · {duration(loads.elapsedMs)}</span></div>;
+  })}
+  {summary.priorUnloads&&<div className="capability-row"><span>Prior model unloads</span><span>{summary.priorUnloads.count} · {duration(summary.priorUnloads.elapsedMs)}</span></div>}
   {summary.decisionChecks>0&&<div className="capability-row"><span>Decision checks · receipt time</span><span>{summary.decisionChecks}{summary.decisionElapsedMs!==undefined?` · ${duration(summary.decisionElapsedMs)}`:''}</span></div>}
   {summary.promptTokens!==undefined&&<div className="capability-row"><span>Prompt tokens · observed</span><span>{summary.promptTokens.toLocaleString()}</span></div>}
   {summary.lastCountedPromptTokens!==undefined&&<div className="capability-row"><span>Last input count · exact</span><span>{summary.lastCountedPromptTokens.toLocaleString()}</span></div>}

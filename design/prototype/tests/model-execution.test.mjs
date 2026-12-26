@@ -69,3 +69,36 @@ test('live Decision client retirement reaches Text acquisition without a redunda
  await manager.decision(()=>{});assert.equal(f.text.loaded,'');assert.equal(decision.loaded,true);
  assert.deepEqual(commands,['load','classify','terminate','load']);client.dispose();
 });
+
+test('a successful switch reports only a confirmed release, even when loading the next model fails',async()=>{
+ const f=setup(),switches=[];
+ const record=async(work,prior)=>{switches.push(prior);return work();};
+ await f.manager.text('t',()=>{},record);
+ await f.manager.text('t',()=>{},record);
+ await f.manager.decision(()=>{},record);
+ f.text.load=async()=>{throw Error('Text load failed');};
+ await assert.rejects(f.manager.text('t',()=>{},record),/Text load failed/);
+ assert.equal(switches.length,3,'warm Text does not create a load or a switch');
+ for(const previous of switches){
+  assert.deepEqual(Object.keys(previous),['priorModelUnloadMs']);
+  assert.ok(Number.isFinite(previous.priorModelUnloadMs)&&previous.priorModelUnloadMs>=0);
+ }
+ assert.equal(f.decision.loaded,false);
+ f.text.load=async()=>{throw Error('Still unavailable');};
+ await assert.rejects(f.manager.text('t',()=>{},record),/Still unavailable/);
+ assert.equal(switches[3],undefined,'do not invent a release before a cold attempt');
+});
+
+test('a resolved unload with a still-loaded owner cannot start a second model or a reader',async()=>{
+ const f=setup(),check=()=>{};
+ f.decision.unload=async()=>({loaded:true});
+ await assert.rejects(f.manager.text('t',check),/unload not confirmed/i);
+ assert.equal(f.text.loaded,'');
+ await assert.rejects(f.manager.releaseForReader(check),/unload not confirmed/i);
+ assert.ok(!f.events.includes('load:t'));
+ f.decision.loaded=false;
+ await f.text.load('t');
+ f.text.unload=async()=>{};
+ await assert.rejects(f.manager.decision(check),/unload not confirmed/i);
+ assert.ok(!f.events.includes('load:decision'));
+});

@@ -131,7 +131,7 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
     // starts loading model weights. Keep that long stage distinct in the chat
     // so runtime setup is not mistaken for a stalled GGUF/model load.
     if(bonsai.loaded!==model)run.progress('Checking local runtime…',resumeStage);
-    inference=inferenceBudget.wrap(await models.text(model,checkSend,work=>trace('model.load',{model},work))) as TextRuntime;
+    inference=inferenceBudget.wrap(await models.text(model,checkSend,(work,previous)=>trace('model.load',{model,...previous},work))) as TextRuntime;
     run.progress('',resumeStage);
    };
   const prepareContext=(fitsPlanner?:(candidate:DialogueContext,engine?:TextEngine)=>Promise<boolean>)=>prepareTurnContext({prior,engine:inference,model,question:text,currentInputs:items.length>0,check:checkSend,setProgress:setChatProgress,currentDialogue:()=>currentDialogue(),saveDialogue,trace,fitsPlanner});
@@ -213,7 +213,11 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
     }:undefined,
     select:decisionCanRoute?async()=>{
      try{
-      await models.decision(checkSend,work=>{setChatProgress('Loading decision model…');return trace('decision.load',decisionAssetInput(false,modelPreferences.customDecisionModels.find(m=>m.id===decisionModel)),work);});
+      await models.decision(checkSend,(work,previous)=>{
+       setChatProgress('Loading decision model…');
+       const input=decisionAssetInput(false,modelPreferences.customDecisionModels.find(m=>m.id===decisionModel));
+       return trace('decision.load',{...input,...previous},work);
+      });
      }catch(error){
       checkSend();
       if((error as Error).message==='Decision selection changed')throw error;

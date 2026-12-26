@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A463 | Confirm and measure model handoffs | Stop acquisition when a previous owner remains busy or resident. Keep actual release time separate from load receipts and generation attempts. | See ADR-A463 and the A463 [test results](TEST-RESULTS.txt). |
 | A462 | Honor the selected planner before Text loads | Expose the registered planner protocol to submission and Settings. Leave D1 idle at startup for native planning and keep explicit model checks available. | See ADR-A462 and the A462 [test results](TEST-RESULTS.txt). |
 | A461 | Resolve the feedback destination once and require a delivery receipt | Share one explicit destination with the app worker. Preserve the draft on refusal, ambiguous delivery or timeout. Bound JSON bodies for both network clients. | See ADR-A461 and the A461 [test results](TEST-RESULTS.txt). |
 | A460 | Identify the file and phase in Search progress | Use pin-specific events and one manifest size formatter for the picker and complete preset. | See ADR-A460 and the A460 [test results](TEST-RESULTS.txt). |
@@ -239,6 +240,12 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A463 · Confirm and measure model handoffs
+
+The shared release boundary now checks the live owner again after unload and cancellation. A malformed Decision unload acknowledgement retires that worker and rejects the request. This protects manual loads, chat and reader entry. Reader tests now model a real state transition on successful release. They still check cancellation before the next owner and preserve the no-load rule for an empty slot.
+
+Record the measured prior unload on the existing load input, which survives a later failed load. An extra event would consume the turn's activity budget. Inferring an unload by counting changes of model would also miscount a classifier that has already retired its worker. The turn summary uses a single duration check for finished load, decision and tool receipts. It separates load successes, timed attempts, observed prior unloads and actual generation calls. Old records require no migration.
 
 ## ADR-A462 · Honor the selected planner before Text loads
 

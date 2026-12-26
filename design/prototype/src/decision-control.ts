@@ -19,6 +19,9 @@ export class DecisionClient {
     const hasError=Object.hasOwn(data,'error'),hasValue=Object.hasOwn(data,'value');
     if(hasError){const keys=Object.hasOwn(data,'code')?['id','error','code']:['id','error'];if(!hasExactKeys(data,keys)||typeof data.error!=='string'||Object.hasOwn(data,'code')&&data.code!=='decision_context_limit'){this.discard('Decision runtime failed');return;}}
     else if(!hasValue||!hasExactKeys(data,['id','value'])){this.discard('Decision runtime failed');return;}
+    else if(this.pending.type==='unload'&&(!isPlainRecord(data.value)||data.value.loaded!==false)){
+     this.discard('Decision model unload not confirmed');return;
+    }
     clearTimeout(this.timer);this.timer=undefined;const p=this.pending;this.pending=null;const error=p.cancelled?'Stopped':hasError?data.error as string:undefined;if(!error&&['load','status','unload'].includes(p.type))this.resident=isPlainRecord(data.value)&&data.value.loaded===true;if(p.type==='classify'){this.worker=null;this.resident=false;w.terminate();this.onReset();}this.update(false,error);if(error)p.reject(Object.assign(Error(error),!p.cancelled&&data.code==='decision_context_limit'?{code:data.code}:{}));else p.resolve(data.value);
    };
    const onFault=()=>{if(this.worker===w)this.discard('Decision runtime failed');};
