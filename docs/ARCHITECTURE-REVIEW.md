@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A450 | Validate a blank PDF before suggesting Image text | Only a valid PDF extraction with no text and no OCR evidence can direct the user to OCR setup. | See ADR-A450 and the A450 [test results](TEST-RESULTS.txt). |
 | A449 | Give each OCR session one active page and one terminal error | The OCR worker now settles the active page on close, rejects overlap before changing the deadline, and surfaces Stop or expiry even between a worker message and its continuation. | See ADR-A449 and the A449 [test results](TEST-RESULTS.txt). |
 | A448 | Reuse checked conversations and page order during reviewed deletion | Session validation owns the turn set. Activity backup validation returns ordered pages, and Trash derives the exact keys to rewrite from those pages once per affected turn. | See ADR-A448 and the A448 [test results](TEST-RESULTS.txt). |
 | A447 | Verify original bytes once per input or backup snapshot | `OriginalLinkIndex` owns the frozen original lookup. The five media validators check each identity against the same snapshot. Raw or replaced assets still undergo full verification. | See ADR-A447 and the A447 [test results](TEST-RESULTS.txt). |
@@ -226,6 +227,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A450 · Validate a blank PDF before suggesting Image text
+
+Revisiting PR #424 exposed an early return for blank PDF payloads. It bypassed the page and original-reference checks and triggered a repair suggestion even for a malformed response. Reuse the existing PDF validator for this early path. Validating every result twice would repeat the byte check already performed when constructing a non-empty reading. Malformed results remain failed operations with no derivative, and an OCR run that found no text does not prompt another model download.
 
 ## ADR-A449 · Give each OCR session one active page and one terminal error
 
