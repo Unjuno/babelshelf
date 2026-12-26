@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A443 | Retain measured work when action selection stops | Answer and planner use the same rules for accumulating one attempt, reconciling budget counters and preserving prefill progress before decode. | See ADR-A443 and the A443 [test results](TEST-RESULTS.txt). |
 | A442 | Request native LFM3 timing snapshots while generation is running | The pinned stream supplies cumulative timings before Stop and budget expiry. Existing Activity measurements consume only validated counters. | See ADR-A442 and the A442 [test results](TEST-RESULTS.txt). |
 | A441 | Measure missing runtime files before setup | Text and Decision review consume one bounded estimate. A verified app worker in the build cache remains usable under shared-cache quota pressure. | See ADR-A441 and the A441 [test results](TEST-RESULTS.txt). |
 | A440 | Use the downloader’s committed offset in setup and update estimates | The pinned store owns range alignment. The controller refreshes local file state after interrupted preparation. Review budgets honor retained ranges without treating partial weights as a verified model. | See ADR-A440 and the A440 [test results](TEST-RESULTS.txt). |
@@ -219,6 +220,12 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A443 · Retain measured work when action selection stops
+
+The planner kept only wall time after interruption, even when the runtime emitted measured work. Summing stream frames would double count cumulative tokens. Replacing the last frame would also discard fields that arrived earlier. Merge validated per-attempt snapshots, overlay any final budget evidence and record one receipt. Keep exact planned prompt length separate from the runtime's currently processed length.
+
+An early WebGPU stop exposed a second failure. The native runtime reported 128 processed tokens and zero output tokens. That timing frame had displaced the prefill denominator. Retain the last processed fraction separately when no output has been reported. The existing terminal metrics projection stays bounded, observer exceptions cannot change the model outcome, and each repair starts with fresh counters. No new log, content channel or persistence schema is needed.
 
 ## ADR-A442 · Request native LFM3 timing snapshots while generation is running
 

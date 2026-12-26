@@ -80,3 +80,20 @@ test('a completed result rejected by the turn budget keeps only sanitized runtim
  assert.equal('text' in snapshots.at(-1),false);
  assert.equal('privateField' in snapshots.at(-1),false);
 });
+
+test('a native timing frame before the first token keeps the processed fraction and does not invent output',async()=>{
+ for(const budget of [false,true]){
+  const usage={measuredModelCalls:0};
+  const observed=observeInference({async count(){return {prompt_tokens:4870};},async generate(_messages,_max,_format,_preview,progress){
+   progress({promptProcessedTokens:128,promptTotalTokens:4870});
+   progress({runtimeMetrics:{runtimePromptTokens:128,runtimeCachedTokens:0,runtimePrefillMs:34.67,outputTokens:0}});
+   if(budget)throw new TurnInferenceBudgetError('time',{executionBackend:'webgpu'});
+   throw Error('Stopped');
+  }},usage);
+  await assert.rejects(observed.generate([],1024),budget?/time budget/:/Stopped/);
+  assert.deepEqual(usage.lastGenerationProgress,{promptProcessedTokens:128,promptTotalTokens:4870});
+  assert.equal(usage.promptTokens,128);assert.equal(usage.outputTokens,0);
+  assert.equal(usage.runtimePrefillMs,34.67);assert.equal(usage.runtimeCachedTokens,0);
+  assert.equal(usage.executionBackend,budget?'webgpu':undefined);
+ }
+});

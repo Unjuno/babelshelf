@@ -6,7 +6,8 @@ import {HARNESS_ACTIONS,plannerRoutingInstruction,validHarnessAction,validHarnes
 import {harnessGuidanceMessage} from './harness-guidance.ts';
 import {ModelRuntimeError,PlannerOutputError} from './planner-error.ts';
 import {TurnInferenceBudgetError} from './turn-inference-budget.ts';
-import {safeRuntimeMetrics,type RuntimeGenerationMetrics} from './runtime-metrics-contract.ts';
+import {interruptedGenerationMeasurements} from './inference-measurements.ts';
+import {mergeGenerationProgress,safeRuntimeGenerationProgress,safeRuntimeMetrics,type RuntimeGenerationMetrics,type RuntimeGenerationProgress} from './runtime-metrics-contract.ts';
 import {DEFERRED_TOOL_READ_SKILL_ID,DEFERRED_TOOL_SEARCH_CAPABILITY,DEFERRED_TOOL_SEARCH_ID,deferredToolReferences} from './deferred-tool-search.ts';
 import {nativeFinalPlanTools} from './native-output-format.ts';
 import {agentEvidenceFromCalls,agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,agentToolInfoFromCalls,bindMixedSourceLabelAnswer,InternalImplementationLeakError,InternalSourceLabelLeakError,sourceComparisonInstruction,type SourceLabelAnswer,type LabelledSource,type LabelledWebSource} from './agent-evidence.ts';
@@ -44,8 +45,13 @@ export function plannerScope(context:DialogueContext,inputs=false,question=''):P
  return {inputs,file:!!planning.currentFile,current:!!planning.currentResult,historyCount,assistantIndices:[...assistantIndices]};
 }
 export type AgentPlannerHistoryEntry={tool:string;arguments:Record<string,unknown>;result?:unknown;resultOmitted?:string;batchId?:string;assistantContent?:string;error?:{code:'invalid_tool_input'|'tool_execution'|'search_snapshot_changed'|'result_too_large'|'no_progress_loop'|'batch_not_executed'|'tool_limit'}};
-const plannerMetricNames=['visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers','executionBackend','gpuFallbackReason'] as const;
-export type PlannerInferenceMetrics={measuredModelCalls:number;promptTokens:number;maxOutputTokens:number;countMs:number;generationWallMs:number;outputTokens?:number}&Pick<RuntimeGenerationMetrics,typeof plannerMetricNames[number]>;
+const plannerMetricNames=['outputTokens','visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers','executionBackend','gpuFallbackReason'] as const;
+export type PlannerInferenceMetrics={measuredModelCalls:number;promptTokens:number;maxOutputTokens:number;countMs:number;generationWallMs:number;lastGenerationProgress?:RuntimeGenerationProgress}&Pick<RuntimeGenerationMetrics,typeof plannerMetricNames[number]>;
+function plannerGenerationMetrics(value:unknown){
+ const metrics=safeRuntimeMetrics(value);
+ if(!metrics)return {};
+ return Object.fromEntries(plannerMetricNames.filter(key=>metrics[key]!==undefined).map(key=>[key,metrics[key]]));
+}
 export type AgentPlannerContext={allowedTools:readonly AgentToolCapability[];history:readonly AgentPlannerHistoryEntry[];dispatchedToolCalls?:number;observedSources?:ReadonlyMap<number,readonly SourceRef[]>;observedWebSources?:ReadonlyMap<number,readonly WebSnapshot[]>;maxToolCalls?:number|null;userGuidance?:string;replyStyle?:ReplyStyle;queryRejected?:boolean;targetRejected?:boolean;historySelectorRejected?:boolean;deferredToolRejected?:boolean;nativeCallRejected?:boolean|'mixed-final'|'source-label-leak'|'implementation-leak';onPreview?:(text:string)=>void;onInference?:(metrics:PlannerInferenceMetrics)=>void};
 function plannerVisibleTools(agent:AgentPlannerContext|undefined){
  if(!agent)return [];
@@ -450,7 +456,10 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
  engine=engine.pin?.()??engine;
  const input=plannerInput(question,context,attachments,agent,engine.plannerProtocol==='native-tool-calls'),{scope}=input;let {messages,format,replySources,replyWebSources,operationalEvidence}=input;
  let promptTokens=0,countMs=0;
- const countPrompt=async(current:typeof messages)=>{const start=performance.now();try{const result=await engine.count(current,format);promptTokens=result.prompt_tokens;return result;}catch(error){if(error instanceof Error&&error.message==='Stopped')throw error;agent?.onInference?.({measuredModelCalls:0,promptTokens,maxOutputTokens:0,countMs:countMs+(performance.now()-start),generationWallMs:0});throw new ModelRuntimeError(error);}finally{countMs+=performance.now()-start;}};
+ const report=(metrics:PlannerInferenceMetrics)=>{
+  try{agent?.onInference?.(metrics);}catch{/* Observers cannot replace a result or its failure. */}
+ };
+ const countPrompt=async(current:typeof messages)=>{const start=performance.now();try{const result=await engine.count(current,format);promptTokens=result.prompt_tokens;return result;}catch(error){if(error instanceof Error&&error.message==='Stopped')throw error;report({measuredModelCalls:0,promptTokens,maxOutputTokens:0,countMs:countMs+(performance.now()-start),generationWallMs:0});throw new ModelRuntimeError(error);}finally{countMs+=performance.now()-start;}};
  // Native generation includes hidden reasoning, tool syntax and the visible
  // reply. A concise answer preference must not truncate that whole operation.
  // The selected model/context remain the hard capacity bounds.
@@ -478,17 +487,24 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
  }
  const generationStart=performance.now();
  const inference:PlannerInferenceMetrics={measuredModelCalls:1,promptTokens,maxOutputTokens,countMs,generationWallMs:0};
- let generated;try{generated=await engine.generate(messages,maxOutputTokens,format,agent?.onPreview);}catch(error){inference.generationWallMs=performance.now()-generationStart;agent?.onInference?.({...inference});if(error instanceof PlannerOutputError||error instanceof TurnInferenceBudgetError||error instanceof Error&&error.message==='Stopped')throw error;throw new ModelRuntimeError(error);}
- inference.generationWallMs=performance.now()-generationStart;
- if(typeof generated.outputTokens==='number'&&Number.isSafeInteger(generated.outputTokens)&&generated.outputTokens>=0)inference.outputTokens=generated.outputTokens;
- const metrics=safeRuntimeMetrics(generated.metrics);
- for(const key of plannerMetricNames){
-  const value=metrics?.[key];if(value===undefined)continue;
-  if(key==='executionBackend'){if(value==='webgpu'||value==='cpu-wasm')inference.executionBackend=value;continue;}
-  if(key==='gpuFallbackReason'){if(value==='webgpu-unavailable'||value==='webgpu-model-load-failed'||value==='webgpu-no-layers-offloaded')inference.gpuFallbackReason=value;continue;}
-  if(typeof value==='number')inference[key]=value;
+ let generated,progress:RuntimeGenerationProgress|undefined;
+ try{
+  generated=await engine.generate(messages,maxOutputTokens,format,agent?.onPreview,value=>{
+   const next=safeRuntimeGenerationProgress(value);
+   if(next)progress=mergeGenerationProgress(progress,next);
+  });
+  Object.assign(inference,plannerGenerationMetrics(generated.metrics));
+  if(typeof generated.outputTokens==='number'&&Number.isSafeInteger(generated.outputTokens)&&generated.outputTokens>=0)inference.outputTokens=generated.outputTokens;
+ }catch(error){
+  const {metrics,prefill}=interruptedGenerationMeasurements(progress,error);
+  Object.assign(inference,plannerGenerationMetrics(metrics));
+  if(prefill)inference.lastGenerationProgress=prefill;
+  if(error instanceof PlannerOutputError||error instanceof TurnInferenceBudgetError||error instanceof Error&&error.message==='Stopped')throw error;
+  throw new ModelRuntimeError(error);
+ }finally{
+  inference.generationWallMs=performance.now()-generationStart;
+  report({...inference});
  }
- agent?.onInference?.({...inference});
  if(generated.stopped)throw Error('Stopped');
  const invalid=(reason:string,message='Invalid model action'):never=>{throw new PlannerOutputError(message,generated.text,reason);};
  let value;try{value=parseJSON(generated.text);}catch{invalid('json','Invalid model JSON');}
