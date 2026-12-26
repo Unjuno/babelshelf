@@ -2,7 +2,8 @@ import {expect,test} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
 import {createNote,makeBackup} from '../../../dist/core.js';
 import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';
-import {appendTurn} from '../src/conversation.ts';
+import {appendTurn,emptyDialogue} from '../src/conversation.ts';
+import {stateHash} from '../src/backup-hash.ts';
 
 test('Restore backup can be selected directly without opening the scripted chooser',async({page})=>{
  await page.goto('/');
@@ -84,6 +85,30 @@ test('Restore backup keeps invalid-file errors visible in Local files and leaves
  await expect(review).toContainText('1 records');
  await review.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(review).toHaveCount(0);
+});
+
+test('a checksummed backup with malformed attachments stops before review and keeps local data',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Local files',exact:true}).click();
+ const snapshot=async()=>{
+  const pending=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Export backup',exact:true}).click();
+  const {notes,settings,runs}=await parseStateBackup(await readFile(await (await pending).path(),'utf8'));
+  return {notes,settings,runs};
+ };
+ const before=await snapshot();
+ const dialogue=appendTurn(emptyDialogue(),{id:'local-turn',user:'Private text must not appear in errors'});
+ const pack=await makeStateBackup({notes:[],runs:[],settings:[{key:'ui-v1-dialogue',value:dialogue}]});
+ pack.payload.settings[0].value.turns[0].attachments=[null];
+ pack.sha256=stateHash(pack.payload);
+ const picker=page.getByLabel('Choose backup file',{exact:true});
+ await picker.setInputFiles({name:'invalid-turn.brainpack',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(pack))});
+ await expect(page.getByRole('alert')).toHaveText('Invalid dialogue attachments · nothing changed');
+ await expect(page.getByRole('dialog',{name:'Restore backup?'})).toHaveCount(0);
+ await expect(picker).toBeEnabled();
+ expect(await snapshot()).toEqual(before);
 });
 
 test('a conflicting backup is reviewed without overwriting a later file edit',async({page},testInfo)=>{

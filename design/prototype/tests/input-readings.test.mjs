@@ -5,8 +5,10 @@ import {makeOcrText} from '../src/ocr-text.ts';
 import {makePdfText} from '../src/pdf-text.ts';
 import {createNote,reviseNote,withdrawNote} from '../../../dist/core.js';
 import {buildInputReadings,validateInputReadings,readingEvidence,readingRef,routeInputRequest} from '../src/input-readings.ts';
-import {emptyDialogue,appendTurn} from '../src/conversation.ts';
-import {makeStateBackup,parseStateBackup} from '../src/backup-state.ts';import {stateHash} from '../src/backup-hash.ts';
+import {emptyDialogue,appendTurn,validateDialogue} from '../src/conversation.ts';
+import {makeStateBackup,parseStateBackup,validateState} from '../src/backup-state.ts';
+import {CONVERSATION_SESSIONS_KEY,conversationDialogueKey} from '../src/conversation-sessions.ts';
+import {stateHash} from '../src/backup-hash.ts';
 // Metadata fixtures exercise provenance/selection, not real OCR or PDF extraction.
 async function fixture(){const raw=await prepareOriginal(new File(['png'],'page.png',{type:'image/png'}),'image-input');const value=makeOcrText(raw,'eng',{width:100,height:100,processedWidth:100,processedHeight:100,frame:0,orientation:'browser-decoded'},'The violet code is CEDAR-5821.',[]);const review={kind:'ocr',id:'reading-input',value};const runs=[{key:originalKey(raw.id),value:raw}],notes=[originalNote(raw),...buildInputReadings([review],runs)];return {raw,review,runs,notes};}
 
@@ -109,4 +111,34 @@ test('atomic submission and backup use the same unique derived reading kind',asy
  const {review,notes}=await fixture();assert.equal(inputReadingKind(notes[1]),'ocr');assert.equal(inputReadingKind(notes[0]),undefined);
  assert.equal(inputReadingKind({visionText:{text:'observations'}}),'vision');assert.equal(inputReadingKind({pdfText:{}}),'pdf');assert.equal(inputReadingKind({transcription:{}}),'speech');
  assert.equal(inputReadingKind({...notes[1],visionText:{text:'conflicting'}}),undefined);
+});
+
+test('malformed reading containers and revisions fail with a bounded link error',()=>{
+ const badLink={name:'Error',message:'Input reading link invalid'};
+ for(const turns of ['not a list',3,null,[null],[[]],[{attachments:'oops'}],[{attachments:null}],[{attachments:[null]}],[{attachments:[[]]}],[{attachments:[{reading:null}]}]]){
+  assert.throws(()=>validateInputReadings({turns},[],[]),badLink,JSON.stringify(turns));
+ }
+ const reading={kind:'ocr',noteId:'n1',revision:1},asset={id:'a',revision:1,sha256:'0'.repeat(64)};
+ for(const revisions of [[null],{},'bad']){
+  assert.throws(()=>validateInputReadings({turns:[{attachments:[{reading,asset}]}]},[{id:'n1',revisions}],[]),badLink);
+ }
+ for(const dialogue of [undefined,{}, {turns:[{}, {attachments:[]}]}])assert.doesNotThrow(()=>validateInputReadings(dialogue,[],[]));
+});
+
+test('stored conversations and backups reject malformed attachments before reading original or voice links',()=>{
+ const time='2026-11-14T00:00:00.000Z';
+ const index={schema:1,activeId:'current',sessions:['current','archive'].map(id=>({id,name:id,createdAt:time,updatedAt:time}))};
+ const linkError={name:'Error',message:'Invalid dialogue attachments'};
+ assert.throws(()=>validateDialogue({...emptyDialogue(),turns:[null]}),{name:'Error',message:'Conversation data invalid'});
+ for(const attachments of [null,4,{},'text',[null],[[]],[{id:'input',name:'page.pdf',kind:'file'}]]){
+  const bad={...emptyDialogue(),turns:[{id:'turn',user:'read',attachments}]};
+  const legacy=[{key:'ui-v1-dialogue',value:bad}];
+  const archived=[{key:CONVERSATION_SESSIONS_KEY,value:index},{key:'ui-v1-dialogue',value:emptyDialogue()},{key:conversationDialogueKey('archive'),value:bad}];
+  assert.throws(()=>validateDialogue(bad),linkError);
+  for(const settings of [legacy,archived]){
+   const before=structuredClone(settings);
+   assert.throws(()=>validateState({notes:[],settings,runs:[]}),linkError);
+   assert.deepEqual(settings,before);
+  }
+ }
 });

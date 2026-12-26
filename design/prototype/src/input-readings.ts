@@ -6,7 +6,8 @@ import {videoVisionCoverage} from './video-observations.ts';
 import {originalKey,type OriginalAsset} from './original-assets.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 import type {CurrentInputRef,InputReadingRef} from './input-reading-contract.ts';
-import type {OriginalRef} from './original-ref-contract.ts';
+import type {DialogueTurn} from './dialogue-contract.ts';
+import {hasExactKeys,isPlainRecord,isRecordArray} from './record-shape.ts';
 import {requestsCrossSource} from './saved-knowledge-reference.ts';
 // @ts-expect-error Shared canonical core is JavaScript.
 import {searchableNoteIds,searchNotes,chunks,latest} from '../../../dist/core.js';
@@ -26,19 +27,31 @@ export function buildInputReadings(readings:ReviewedText[],runs:{key:string;valu
   if(r.kind==='ocr')return ocrTextNote(r.id,asset,r.value);if(r.kind==='pdf')return pdfTextNote(r.id,asset,r.value);if(r.kind==='speech')return transcriptNote(r.id,asset,r.value);if(r.kind==='vision')return visionTextNote(r.id,asset,r.value);throw Error('Input reading unsupported');
  });
 }
-export function validateInputReadings(dialogue:{turns?:{attachments?:{reading?:InputReadingRef;asset?:OriginalRef;voice?:unknown}[]}[]}|undefined,notes:any[],runs:{key:string;value:any}[]){
+export function validateInputReadings(dialogue:{turns?:Pick<DialogueTurn,'attachments'>[]}|undefined,notes:any[],runs:{key:string;value:any}[]){
+ if(dialogue?.turns===undefined)return;
+ if(!isRecordArray(dialogue.turns))throw Error('Input reading link invalid');
  const notesById=new Map<string,any>();for(const n of notes)if(n&&typeof n.id==='string'&&!notesById.has(n.id))notesById.set(n.id,n);
  const runsByKey=new Map<string,any>();for(const v of runs)if(v&&typeof v.key==='string'&&!runsByKey.has(v.key))runsByKey.set(v.key,v.value);
  const validated=new Set<string>();
- for(const turn of dialogue?.turns??[])for(const a of turn.attachments??[])if(a.reading!==undefined){
-  const r=a.reading;
-  if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).sort().join(',')!=='kind,noteId,revision'||!['ocr','pdf','speech','vision'].includes(r.kind)||r.revision!==1||!a.asset||typeof a.asset.id!=='string'||!a.asset.id||a.voice)throw Error('Input reading link invalid');
-  const n=notesById.get(r.noteId),v=n?.revisions?.find((rev:any)=>rev.version===r.revision),asset=runsByKey.get(originalKey(a.asset.id)) as OriginalAsset|undefined;
-  if(!n||!v||!asset||n.originalAsset||n.mediaSource?.id!==a.asset.id||n.mediaSource?.revision!==a.asset.revision||n.mediaSource?.sha256!==a.asset.sha256)throw Error('Input reading link invalid');
-  const value=r.kind==='ocr'?n.ocrText:r.kind==='pdf'?n.pdfText:r.kind==='vision'?n.visionText:n.transcription;if(!value||inputReadingKind(n)!==r.kind||v.body!==value.text)throw Error('Input reading text unavailable');
-  const cacheKey=`${r.kind}:${r.noteId}:${a.asset.id}`;
-  if(!validated.has(cacheKey)){
-   if(r.kind==='ocr')validateOcrText(value,asset);else if(r.kind==='pdf')validatePdfText(value,asset);else if(r.kind==='vision')validateVisionText(value,asset);else validateTranscript(value,asset);
+ for(const turn of dialogue.turns){
+  if(turn.attachments===undefined)continue;
+  if(!isRecordArray(turn.attachments))throw Error('Input reading link invalid');
+  for(const a of turn.attachments){
+   const r=a.reading;
+   if(r===undefined)continue;
+   if(!isPlainRecord(r)||!hasExactKeys(r,['kind','noteId','revision'])||!['ocr','pdf','speech','vision'].includes(r.kind)
+     ||r.revision!==1||!isPlainRecord(a.asset)||typeof a.asset.id!=='string'||!a.asset.id||a.voice)throw Error('Input reading link invalid');
+   const n=notesById.get(r.noteId),asset=runsByKey.get(originalKey(a.asset.id)) as OriginalAsset|undefined;
+   const v=Array.isArray(n?.revisions)?n.revisions.find((rev:any)=>rev?.version===r.revision):undefined;
+   if(!n||!v||!asset||n.originalAsset||n.mediaSource?.id!==a.asset.id||n.mediaSource?.revision!==a.asset.revision||n.mediaSource?.sha256!==a.asset.sha256)throw Error('Input reading link invalid');
+   const value=r.kind==='ocr'?n.ocrText:r.kind==='pdf'?n.pdfText:r.kind==='vision'?n.visionText:n.transcription;
+   if(!value||inputReadingKind(n)!==r.kind||v.body!==value.text)throw Error('Input reading text unavailable');
+   const cacheKey=`${r.kind}:${r.noteId}:${a.asset.id}`;
+   if(validated.has(cacheKey))continue;
+   if(r.kind==='ocr')validateOcrText(value,asset);
+   else if(r.kind==='pdf')validatePdfText(value,asset);
+   else if(r.kind==='vision')validateVisionText(value,asset);
+   else validateTranscript(value,asset);
    validated.add(cacheKey);
   }
  }
