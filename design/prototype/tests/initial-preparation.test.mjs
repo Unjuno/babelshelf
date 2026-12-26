@@ -253,3 +253,27 @@ test('empty and unknown selected roles do not invent a default text selection',(
  const prefs=initial();prefs.textModel='';assert.throws(()=>initialPreparationPlan(prefs,{text:false,speech:false,ocr:false}),/Choose a model/);assert.throws(()=>initialPreparationPlan(prefs,{text:false,speech:false,ocr:false},'text'),/Choose a text model/);
  prefs.transcriptionModel='whisper-unknown';assert.throws(()=>initialPreparationPlan(prefs,{text:false,speech:false,ocr:false},'speech'),/Speech runtime not connected/);
 });
+
+test('Decision model readiness cannot hide a missing runtime or count an already verified model twice',()=>{
+ const prefs=initial();prefs.decisionModel='d1-omni-600M';prefs.decisionLibrary=[prefs.decisionModel];
+ const ready={text:false,speech:false,ocr:false,decision:true,decisionRuntime:{ready:false,bytes:12345}};
+ const plan=initialPreparationPlan(prefs,ready,'decision');
+ assert.equal(plan.steps.length,1);
+ const step=plan.steps[0];
+ assert.equal(step.modelReady,true);
+ assert.equal(step.runtimeReady,false);
+ assert.equal(step.runtimeBytes,12345);
+ assert.equal(step.runtimeLabel,'Decision runtime');
+ assert.equal(step.ready,false);
+ assert.equal(plan.bytes,12345);
+ const prepared=initialPreparationPlan(prefs,{...ready,decisionRuntime:{ready:true,bytes:0}},'decision');
+ assert.equal(prepared.steps[0].ready,true);
+ assert.equal(prepared.bytes,0);
+ const present=initialPreparationPlan(prefs,{...ready,decision:false,decisionFilesPresent:true},'decision');
+ assert.equal(present.bytes,12345);
+ assert.equal(present.steps[0].readyLabel,'Files present');
+ assert.equal(present.steps[0].ready,false);
+ const both=initialPreparationPlan(prefs,{...ready,decision:false},'decision');
+ assert.ok(both.steps[0].modelBytes>0);
+ assert.equal(both.bytes,both.steps[0].modelBytes+12345);
+});

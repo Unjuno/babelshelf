@@ -6,7 +6,7 @@ import {SHA256} from '../../../dist/sha256.js';
 import {MAX_LOCAL_DECISION_BYTES,hashLocalModel,localDecisionModelId,validateLocalModel} from '../../../dist/local-models.js';
 import type {CustomDecisionModel} from './model-registry-contract.ts';
 export const decisionManifest=manifest;
-export function createDecisionAssetStore(io:Pick<IO,'directory'|'fetch'>,source:typeof manifest=manifest){
+export function createDecisionAssetStore(io:Pick<IO,'directory'|'fetch'>=ioDefault,source:typeof manifest=manifest){
  return createPinnedAssetStore({id:'decision-'+source.id.toLowerCase(),revision:source.conversion.revision,runtime:{revision:source.runtime.revision},files:source.files},io);
 }
 type Pin=typeof manifest.files[number];

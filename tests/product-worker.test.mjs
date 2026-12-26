@@ -241,6 +241,43 @@ test('an aborted feature-runtime fetch is reported as stopped, not as a runtime 
  assert.equal(reply.status,'failed');assert.equal(reply.code,'stopped');assert.equal(reply.downloadedBytes,0);
 });
 
+test('cold offline runtime inspection survives network revocation during a local cache read',async()=>{
+ for(const present of [true,false]){
+  const file={...pinned('./assets/decision-ABCDEFGH.wasm','RUNTIME'),roles:['decision']};
+  const connection=connectionDatabase(false),caches=storage(),open=caches.open;
+  const pool=await open('babelshelf-product-assets-v1');
+  if(present)await pool.put(origin+'/.babelshelf-app-assets/'+file.sha256,new Response('RUNTIME'));
+  const reading=Promise.withResolvers(),resume=Promise.withResolvers();
+  caches.open=async name=>{
+   const cache=await open(name);
+   return {...cache,async match(key){reading.resolve();await resume.promise;return cache.match(key);}};
+  };
+  const h=await harness('unused',{files:[file],connection,caches});
+  const pending=prepareRole(h,'decision','restored-tab',false);
+  await reading.promise;
+  let offline,reply;
+  h.handlers.message({source:{type:'window',id:'tab-a',url:origin+'/'},data:{type:'network-offline'},ports:[{postMessage:value=>{reply=value;}}],waitUntil:value=>{offline=value;}});
+  await offline;
+  resume.resolve();
+  const result=await pending;
+  assert.equal(reply.offline,true);
+  assert.equal(present?result.status:result.code,present?'prepared':'runtime-not-prepared');
+  assert.equal(result.downloadedBytes,0);
+  assert.deepEqual(h.network,[]);
+ }
+});
+
+test('a local runtime check reports a rejected cache open without waiting for a transport timeout',async()=>{
+ const file={...pinned('./assets/decision-ABCDEFGH.wasm','RUNTIME'),roles:['decision']};
+ const caches=storage();
+ caches.open=async()=>{throw new DOMException('Storage is full','QuotaExceededError');};
+ const h=await harness('unused',{files:[file],caches});
+ const result=await prepareRole(h,'decision','restored-tab',false);
+ assert.equal(result.code,'runtime-storage-error');
+ assert.equal(result.downloadedBytes,0);
+ assert.deepEqual(h.network,[]);
+});
+
 test('a network-mode switch during feature-runtime fetch is reported as Downloads off',async()=>{
  const file={...pinned('./assets/speech-ABCDEFGH.wasm','RUNTIME'),roles:['speech']},connection=connectionDatabase(true);let started;
  const fetchStarted=new Promise(resolve=>{started=resolve;});
@@ -493,4 +530,16 @@ test('controlled feedback forwards only the configured JSON POST while Online',a
  connection.set(false);
  assert.equal((await post(endpoint)).status,503);
  assert.deepEqual(h.network,[endpoint]);
+});
+
+test('a local-only miss reports the pinned size for just the selected runtime, without acquiring any asset',async()=>{
+ const file=(name,body,role)=>({...pinned('./assets/'+name,body),roles:[role]});
+ const h=await harness('unused',{files:[
+  file('decision.js','worker','decision'),file('ort.wasm','1234567','decision'),file('speech.wasm','unrelated','speech')
+ ]});
+ const miss=await prepareRole(h,'decision','tab-a',false);
+ assert.equal(miss.code,'runtime-not-prepared');
+ assert.equal(miss.totalBytes,13);
+ assert.equal(miss.downloadedBytes,0);
+ assert.equal(h.network.length,0);
 });

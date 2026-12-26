@@ -25,6 +25,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A437 | Separate Decision file ownership from runtime readiness | Use the app runtime session to check the selected D1 worker before opening it. Budget the runtime and the model independently in the existing setup flow. Removing network permission cannot cancel a local inspection. | See ADR-A437 and the A437 [test results](TEST-RESULTS.txt). |
 | A436 | Bind simple lookup reports to the observed tool result | The existing catalog resolves a guide, the Text planner proposes an invocation and the evidence boundary may deliver one checked scalar. Reuse the loop’s argument equality and the answer validator. | See ADR-A436 and the A436 [test results](TEST-RESULTS.txt). |
 | A435 | Keep report requests out of note review | Resolve unsolicited history and current-turn captures at the plan boundary. Keep explicit copy and save requests in review. | See ADR-A435 and the A435 [test results](TEST-RESULTS.txt). |
 | A434 | Keep one copy of a repeated answer around a template boundary | Chat previews, finalized dialogue and scheduled prose clean visible text once. Structured evidence and tool paths keep their own validation. | See ADR-A434 and the A434 [test results](TEST-RESULTS.txt). |
@@ -213,6 +214,14 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A437 · Separate Decision file ownership from runtime readiness
+
+A local D1 import can be complete while its optional app worker is missing. Starting that worker merely to discover a missing script conflated these states. Bundling D1 into every initial install would make users of the default native planner pay its cost. Keep the role optional. The controlling worker supplies the pinned size on a confirmed cache miss. A transport or storage failure stays an error. A passive check cannot acquire assets.
+
+`initial-preparation.ts` computes the reviewed plan. `InitialPreparationSheet.tsx` renders every role and its controls once, including a runtime-only option for a user bringing the built-in D1 files. Local lengths can prevent budgeting a second download but do not prove model identity. The Decision client verifies contents. The hook binds the proof to the selected model and revision, coalesces an overlapping status check with preparation, and keeps the resident lease independent of passive runtime checks.
+
+Restoring Offline at startup can revoke network access during a cache read. The product worker checks changes in network permission for acquisition only. Explicit Stop still applies to both operations. A cache-open failure now replies through the same error channel as a failed read. Keeping the rule here prevents every feature from implementing its own retry or network exception.
 
 ## ADR-A436 · Bind simple lookup reports to the observed tool result
 

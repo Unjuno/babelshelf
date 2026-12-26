@@ -105,3 +105,43 @@ test('the Q8 image and audio set persists without an implicit download',async({p
  await expect.poll(()=>page.evaluate(async()=>{const {KnowledgeStore}=await import('/src/knowledge-store.ts');const {parsePreference}=await import('/src/preference-records.ts');const store=new KnowledgeStore();try{const note=(await store.all()).find((item:any)=>item.id==='settings-models');if(!note)return null;const value=parsePreference('models',note.revisions.at(-1).body);return {selected:[value.textModel,value.transcriptionModel,value.ocrModel,value.visionModel],original:parsePreference('models',note.revisions[0].body).textModel,revisionCount:note.revisions.length};}finally{store.close();}})).toEqual({selected:['lfm3-1.7b-q8-0','whisper-tiny','tesseract-7','lfm25-vl-450m-q4f16'],original:'lfm3-1.7b-qad-q4-0',revisionCount:2});
  expect(remote).toEqual([]);
 });
+
+test('Decision setup reviews its own runtime while offline, before any deferred worker or download',async({page})=>{
+ const workers:string[]=[];
+ page.on('worker',worker=>workers.push(worker.url()));
+ await page.addInitScript(()=>{
+  const probes:boolean[]=[];
+  (window as any).decisionProbes=probes;
+  const controller={postMessage:(message:any,ports:MessagePort[])=>{
+   if(message.type!=='prepare-product-assets')return;
+   if(message.role==='decision')probes.push(message.acquire);
+   ports[0].postMessage({status:'failed',error:'No local runtime',code:'runtime-not-prepared',totalBytes:29388000});
+  }};
+  Object.defineProperty(navigator.serviceWorker,'controller',{configurable:true,get:()=>controller});
+ });
+ await page.goto('/');
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ await page.getByRole('button',{name:'Browse decision models',exact:true}).click();
+ await page.getByRole('button',{name:/Add Open d1.*600M/}).click();
+ const section=page.locator('[data-model-role="decision"]');
+ await expect(section.getByRole('status')).toHaveText('Decision runtime required · model files not checked');
+ await section.getByText('More decision options',{exact:true}).click();
+ await expect(section.getByRole('button',{name:'Load decision model'})).toBeDisabled();
+ await expect(section.getByRole('button',{name:/Supply files for selected Open d1/})).toBeDisabled();
+ await section.getByRole('button',{name:'Set up decision runtime'}).click();
+ const sheet=page.getByRole('dialog',{name:'Initial preparation'});
+ await expect(sheet.getByText('Decision runtime',{exact:true})).toBeVisible();
+ await expect(sheet.getByText('29.4 MB',{exact:true})).toBeVisible();
+ await expect(sheet.getByText('LFM3 runtime')).toHaveCount(0);
+ await expect(sheet.getByRole('switch',{name:'Allow model downloads'})).not.toBeChecked();
+ await expect(sheet.getByRole('button',{name:'Prepare',exact:true})).toBeDisabled();
+ await expect(sheet.getByRole('button',{name:'Prepare runtime only'})).toBeDisabled();
+ await sheet.getByRole('button',{name:'Cancel'}).click();
+ await expect(sheet).toBeHidden();
+ const probes=await page.evaluate(()=>(window as any).decisionProbes as boolean[]);
+ expect(probes.length).toBeGreaterThan(0);
+ expect(probes).not.toContain(true);
+ expect(workers.some(url=>url.includes('decision-worker'))).toBe(false);
+});

@@ -13,13 +13,23 @@ export function productRuntimeProgressLabel(progress:ProductRuntimeProgress){
 }
 export const PRODUCT_RUNTIME_FAILURE_CODES=['invalid-request','runtime-unavailable','runtime-messaging-unavailable','runtime-invalid-response','runtime-timeout','runtime-assets-unavailable','runtime-not-prepared','downloads-off','runtime-http-error','runtime-network-error','runtime-integrity-error','runtime-storage-error','runtime-setup-error','stopped'] as const;
 export type ProductRuntimeFailureCode=typeof PRODUCT_RUNTIME_FAILURE_CODES[number];
-type RuntimeReply=ProductRuntimeProgress|ProductRuntimeResult|{status:'failed';error:string;code?:ProductRuntimeFailureCode;downloadedBytes?:number};
+type RuntimeReply=ProductRuntimeProgress|ProductRuntimeResult|{status:'failed';error:string;code?:ProductRuntimeFailureCode;downloadedBytes?:number;totalBytes?:number};
 type RuntimeWorker={postMessage:(message:unknown,transfer?:Transferable[])=>void};
 type RuntimeOptions=NonNullable<Parameters<typeof prepareProductRuntimeAssets>[1]>;
 
 export function isRuntimeMissing(error:unknown){
  return !!error&&typeof error==='object'&&'code' in error&&error.code==='runtime-not-prepared';
 }
+/** Local checks reveal an upper bound from the controlling build. Older
+ * workers may omit the size. Do not reinterpret transport errors as a miss. */
+export async function runtimeSetupEstimate(role:ProductRuntimeRole,verify:(role:ProductRuntimeRole)=>Promise<unknown>){
+ try{await verify(role);return {ready:true,bytes:0};}
+ catch(error){
+  if(!isRuntimeMissing(error))throw error;
+  return {ready:false,bytes:(error as {totalBytes?:number}).totalBytes??0};
+ }
+}
+
 /** Only a confirmed cache miss justifies the Full-cycle transition from local verification to acquisition. */
 export function shouldAcquireRuntimeAfterVerification(error:unknown,downloads:boolean,online:boolean){
  return downloads&&online&&isRuntimeMissing(error);
@@ -121,7 +131,15 @@ async function requestProductRuntime(role:ProductRuntimeRole,acquire:boolean,opt
     if(reply.role!==role||!Number.isSafeInteger(reply.completed)||!Number.isSafeInteger(reply.total)||reply.completed<0||reply.total<1||reply.total<reply.completed||!Number.isSafeInteger(reply.bytes)||reply.bytes<0||(reply.totalBytes!==undefined&&(!Number.isSafeInteger(reply.totalBytes)||reply.totalBytes<1||reply.bytes>reply.totalBytes)))return invalid();
     arm();try{options.onProgress?.(reply);}catch{/* UI observers cannot strand the worker job. */}return;
    }
-   if(reply.status==='failed'){if(typeof reply.error!=='string'||!reply.error||(reply.code!==undefined&&!PRODUCT_RUNTIME_FAILURE_CODES.includes(reply.code))||(reply.downloadedBytes!==undefined&&(!Number.isSafeInteger(reply.downloadedBytes)||reply.downloadedBytes<0)))return invalid();const error=codedError(reply.error,reply.code??'runtime-setup-error');if(reply.downloadedBytes!==undefined)Object.assign(error,{downloadedBytes:reply.downloadedBytes});finish(error);return;}
+   if(reply.status==='failed'){
+    if(typeof reply.error!=='string'||!reply.error||(reply.code!==undefined&&!PRODUCT_RUNTIME_FAILURE_CODES.includes(reply.code))||
+     (reply.downloadedBytes!==undefined&&(!Number.isSafeInteger(reply.downloadedBytes)||reply.downloadedBytes<0))||
+     (reply.totalBytes!==undefined&&(!Number.isSafeInteger(reply.totalBytes)||reply.totalBytes<1)))return invalid();
+    const error=codedError(reply.error,reply.code??'runtime-setup-error');
+    if(reply.downloadedBytes!==undefined)Object.assign(error,{downloadedBytes:reply.downloadedBytes});
+    if(reply.totalBytes!==undefined)Object.assign(error,{totalBytes:reply.totalBytes});
+    finish(error);return;
+   }
    if(reply.status!=='prepared'||reply.role!==role||!Number.isSafeInteger(reply.assets)||reply.assets<1||!Number.isSafeInteger(reply.bytes)||reply.bytes<0||(reply.downloadedBytes!==undefined&&(!Number.isSafeInteger(reply.downloadedBytes)||reply.downloadedBytes<0||reply.downloadedBytes>reply.bytes)))return invalid();
    finish(undefined,reply);
   };

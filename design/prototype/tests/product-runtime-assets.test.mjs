@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canReusePreparedRuntime,prepareProductRuntimeAssets,productRuntimeAssetInput,productRuntimeProgressLabel,shouldAcquireRuntimeAfterVerification,verifyProductRuntimeAssets} from '../src/product-runtime-assets.ts';
+import {canReusePreparedRuntime,runtimeSetupEstimate,prepareProductRuntimeAssets,productRuntimeAssetInput,productRuntimeProgressLabel,shouldAcquireRuntimeAfterVerification,verifyProductRuntimeAssets} from '../src/product-runtime-assets.ts';
 
 test('a runtime verified in this session is reused unless an explicit check is requested',()=>{
  assert.equal(canReusePreparedRuntime(false),false);
@@ -262,4 +262,26 @@ test('local GGUF verification remains independent of the inference runtime',asyn
  const {prepareTextAssets}=await import('../src/product-runtime-assets.ts');const calls=[];
  await prepareTextAssets({role:'text-lfm3',downloads:false,verifyOnly:true,hasLocalFiles:false,ensureRuntime:async()=>{calls.push('runtime');},prepare:async()=>{throw Error('unexpected prepare');},verify:async()=>{calls.push('verified');}});
  assert.deepEqual(calls,['verified']);
+});
+
+test('a local runtime miss carries only a valid pinned byte estimate into setup',async()=>{
+ for(const totalBytes of [29300000,undefined,0,-1,2.1,Number.MAX_SAFE_INTEGER+1,'100']){
+  const channel=fakeChannel(),worker=fakeWorker(channel,(message,_transfer,state)=>{
+   if(message.type==='cancel-product-assets')return;
+   assert.equal(message.acquire,false);
+   queueMicrotask(()=>state.channel.port1.onmessage({data:{status:'failed',error:'Runtime missing',code:'runtime-not-prepared',totalBytes}}));
+  });
+  const valid=totalBytes===29300000||totalBytes===undefined;
+  await assert.rejects(verifyProductRuntimeAssets('decision',{worker,operationId:'test-op-0041',makeChannel:()=>channel.channel}),
+   error=>error.code===(valid?'runtime-not-prepared':'runtime-invalid-response')&&error.totalBytes===(valid?totalBytes:undefined));
+  assert.equal(channel.channel.port1.closed,true);
+ }
+});
+
+test('runtime setup budgets a cache miss without treating a broken controller as a download request',async()=>{
+ const miss=Object.assign(Error('missing'),{code:'runtime-not-prepared',totalBytes:1001});
+ assert.deepEqual(await runtimeSetupEstimate('decision',async role=>{assert.equal(role,'decision');throw miss;}),{ready:false,bytes:1001});
+ assert.deepEqual(await runtimeSetupEstimate('decision',async()=>undefined),{ready:true,bytes:0});
+ const failure=Object.assign(Error('controller changed'),{code:'runtime-unavailable'});
+ await assert.rejects(runtimeSetupEstimate('decision',async()=>{throw failure;}),error=>error===failure);
 });
