@@ -294,16 +294,20 @@ self.addEventListener('message',event=>{
   if(!selected.length){reply({status:'failed',error:valid?'Runtime assets unavailable for this feature':'Invalid app asset request',code:valid?'runtime-assets-unavailable':'invalid-request'});return;}
   const job={clientId:source.id,stopped:false,controllers:new Set()};productAssetJobs.set(operationId,job);
   const work=(async()=>{
-   const pool=await caches.open(SHARED),epoch=networkEpoch,totalBytes=selected.reduce((sum,file)=>sum+file.bytes,0);let bytes=0,downloadedBytes=0;
+   const epoch=networkEpoch,totalBytes=selected.reduce((sum,file)=>sum+file.bytes,0);let bytes=0,downloadedBytes=0;
+   // Restoring Offline can race a local check at startup. Only acquisition
+   // depends on network permission. Explicit Stop still applies to both.
+   const revoked=()=>acquire&&epoch!==networkEpoch;
    try{
+   const pool=await caches.open(SHARED);
    for(let index=0;index<selected.length;index++){
     if(job.stopped)throw Error('Stopped');
-    const file=selected[index],key=poolKey(file),saved=await pool.match(key);let networkSource=false,networkRead=0;const onBytes=read=>{if(networkSource){downloadedBytes+=Math.max(0,read-networkRead);networkRead=read;}if(!job.stopped&&epoch===networkEpoch)reply({status:'progress',role,completed:index,total:selected.length,bytes:bytes+read,totalBytes});};
-    if(saved&&await verified(saved,file,onBytes)){await deleteUnusedParts(pool,file.parts);if(job.stopped||epoch!==networkEpoch)throw Error('Stopped');bytes+=file.bytes;reply({status:'progress',role,completed:index+1,total:selected.length,bytes,totalBytes});continue;}
+    const file=selected[index],key=poolKey(file),saved=await pool.match(key);let networkSource=false,networkRead=0;const onBytes=read=>{if(networkSource){downloadedBytes+=Math.max(0,read-networkRead);networkRead=read;}if(!job.stopped&&!revoked())reply({status:'progress',role,completed:index,total:selected.length,bytes:bytes+read,totalBytes});};
+    if(saved&&await verified(saved,file,onBytes)){await deleteUnusedParts(pool,file.parts);if(job.stopped||revoked())throw Error('Stopped');bytes+=file.bytes;reply({status:'progress',role,completed:index+1,total:selected.length,bytes,totalBytes});continue;}
     if(saved)await pool.delete(key);
-    if(job.stopped||epoch!==networkEpoch)throw Error('Stopped');
+    if(job.stopped||revoked())throw Error('Stopped');
     if(!acquire)throw Error('Runtime not prepared · switch Online to prepare');
-    if(!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB)||epoch!==networkEpoch)throw Error('Downloads are off');
+    if(!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB)||revoked())throw Error('Downloads are off');
     let response,preverified=false;
     if(Array.isArray(file.parts)&&file.parts.length){
      const partBytes=file.parts.reduce((sum,part)=>sum+(Number.isSafeInteger(part?.bytes)&&part.bytes>0?part.bytes:0),0);if(partBytes!==file.bytes||file.parts.length>4096||file.parts.some(part=>typeof part.path!=='string'||!/^\.\/runtime-parts\/[a-f0-9]{64}-\d{4}\.bin$/.test(part.path)||!/^[a-f0-9]{64}$/.test(part.sha256)||!Number.isSafeInteger(part.bytes)||part.bytes<1))throw Error('App asset verification failed');
@@ -312,26 +316,26 @@ self.addEventListener('message',event=>{
      const bodies=[];let assetBytes=0;
      try{
       for(const part of file.parts){
-       if(job.stopped||epoch!==networkEpoch)throw Error('Stopped');
+       if(job.stopped||revoked())throw Error('Stopped');
        const partKey=poolKey(part);let partResponse=await pool.match(partKey),partNetwork=false,partRead=0;
-       const partProgress=read=>{if(partNetwork){downloadedBytes+=Math.max(0,read-partRead);partRead=read;}if(!job.stopped&&epoch===networkEpoch)reply({status:'progress',role,completed:index,total:selected.length,bytes:bytes+assetBytes+read,totalBytes});};
+       const partProgress=read=>{if(partNetwork){downloadedBytes+=Math.max(0,read-partRead);partRead=read;}if(!job.stopped&&!revoked())reply({status:'progress',role,completed:index,total:selected.length,bytes:bytes+assetBytes+read,totalBytes});};
        let verifiedPartBytes=partResponse?await readVerifiedBytes(partResponse,part,partProgress):null;
        if(!verifiedPartBytes){
-        await pool.delete(partKey);if(!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB)||epoch!==networkEpoch)throw Error('Downloads are off');
+        await pool.delete(partKey);if(!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB)||revoked())throw Error('Downloads are off');
         const controller=new AbortController();networkRequests.add(controller);job.controllers.add(controller);
         try{
          partNetwork=true;partRead=0;
-         try{partResponse=await fetch(absolute(part.path),{cache:'no-store',credentials:'same-origin',signal:controller.signal});}catch(error){if(job.stopped)throw Error('Stopped');if(epoch!==networkEpoch||controller.signal.aborted)throw Error('Downloads are off');const fetchTypeError=error instanceof TypeError||error&&typeof error==='object'&&error.name==='TypeError';if(fetchTypeError)throw Object.assign(Error('App runtime network request failed'),{code:'runtime-network-error'});throw error;}
-         if(epoch!==networkEpoch||!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB))throw Error('Downloads are off');
+         try{partResponse=await fetch(absolute(part.path),{cache:'no-store',credentials:'same-origin',signal:controller.signal});}catch(error){if(job.stopped)throw Error('Stopped');if(revoked()||controller.signal.aborted)throw Error('Downloads are off');const fetchTypeError=error instanceof TypeError||error&&typeof error==='object'&&error.name==='TypeError';if(fetchTypeError)throw Object.assign(Error('App runtime network request failed'),{code:'runtime-network-error'});throw error;}
+         if(revoked()||!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB))throw Error('Downloads are off');
          if(!partResponse.ok)throw Error('App runtime HTTP request failed');
          verifiedPartBytes=await readVerifiedBytes(partResponse,part,partProgress);
          if(!verifiedPartBytes)throw Error('App asset verification failed');
-         if(job.stopped||controller.signal.aborted||epoch!==networkEpoch)throw Error('Stopped');
+         if(job.stopped||controller.signal.aborted||revoked())throw Error('Stopped');
          await pool.put(partKey,new Response(verifiedPartBytes));
          const storedBytes=await readVerifiedBytes(await pool.match(partKey),part);
          if(!storedBytes)throw Error('App asset storage verification failed');
          verifiedPartBytes=storedBytes;
-         if(job.stopped||controller.signal.aborted||epoch!==networkEpoch)throw Error('Stopped');
+         if(job.stopped||controller.signal.aborted||revoked())throw Error('Stopped');
         }finally{networkRequests.delete(controller);job.controllers.delete(controller);}
        }
        bodies.push(verifiedPartBytes);assetBytes+=part.bytes;reply({status:'progress',role,completed:index,total:selected.length,bytes:bytes+assetBytes,totalBytes});
@@ -349,23 +353,27 @@ self.addEventListener('message',event=>{
      const controller=new AbortController();networkRequests.add(controller);job.controllers.add(controller);
      try{
       networkSource=true;networkRead=0;
-      try{response=await fetch(absolute(file.downloadPath??file.path),{cache:'no-store',credentials:'same-origin',signal:controller.signal});}catch(error){if(job.stopped)throw Error('Stopped');if(epoch!==networkEpoch||controller.signal.aborted)throw Error('Downloads are off');const fetchTypeError=error instanceof TypeError||error&&typeof error==='object'&&error.name==='TypeError';if(fetchTypeError)throw Object.assign(Error('App runtime network request failed'),{code:'runtime-network-error'});throw error;}
-      if(epoch!==networkEpoch||!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB))throw Error('Downloads are off');
+      try{response=await fetch(absolute(file.downloadPath??file.path),{cache:'no-store',credentials:'same-origin',signal:controller.signal});}catch(error){if(job.stopped)throw Error('Stopped');if(revoked()||controller.signal.aborted)throw Error('Downloads are off');const fetchTypeError=error instanceof TypeError||error&&typeof error==='object'&&error.name==='TypeError';if(fetchTypeError)throw Object.assign(Error('App runtime network request failed'),{code:'runtime-network-error'});throw error;}
+      if(revoked()||!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB))throw Error('Downloads are off');
       if(!response.ok)throw Error('App runtime HTTP request failed');
      }finally{networkRequests.delete(controller);job.controllers.delete(controller);}
     }
     if(Array.isArray(file.parts))networkSource=false;networkRead=0;
-    if(job.stopped||epoch!==networkEpoch)throw Error('Stopped');
+    if(job.stopped||revoked())throw Error('Stopped');
     if(!response||(!preverified&&!await verified(response,file,onBytes)))throw Error('App asset verification failed');
     networkSource=false;
-    if(job.stopped||epoch!==networkEpoch)throw Error('Stopped');
+    if(job.stopped||revoked())throw Error('Stopped');
     await pool.put(key,response);if(!await verified(await pool.match(key),file))throw Error('App asset storage verification failed');
     await deleteUnusedParts(pool,file.parts);
-    if(job.stopped||epoch!==networkEpoch)throw Error('Stopped');
+    if(job.stopped||revoked())throw Error('Stopped');
      bytes+=file.bytes;reply({status:'progress',role,completed:index+1,total:selected.length,bytes,totalBytes});
    }
    reply({status:'prepared',role,assets:selected.length,bytes,downloadedBytes});
-   }catch(error){const failure=job.stopped?Error('Stopped'):epoch!==networkEpoch?Error('Downloads are off'):error;reply({status:'failed',error:failure instanceof Error?failure.message:'App runtime preparation failed',code:productAssetFailureCode(failure),downloadedBytes});}
+   }catch(error){
+    const failure=job.stopped?Error('Stopped'):revoked()?Error('Downloads are off'):error;
+    const code=productAssetFailureCode(failure);
+    reply({status:'failed',error:failure instanceof Error?failure.message:'App runtime preparation failed',code,downloadedBytes,...(code==='runtime-not-prepared'?{totalBytes}:{})});
+   }
   })().finally(()=>productAssetJobs.delete(operationId));
   event.waitUntil?.(work);return;
  }

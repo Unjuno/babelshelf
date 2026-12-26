@@ -6,13 +6,14 @@ import {stripTypeScriptTypes} from 'node:module';
 const sourceUrl=new URL('../src/useDecision.ts',import.meta.url);
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 
-async function hookHarness(){
+async function hookHarness(status=async()=>({prepared:true,loaded:false,bytes:12})){
  const raw=await readFile(sourceUrl,'utf8');
  const source=stripTypeScriptTypes(raw.replace(/^import .*;\s*$/gm,'').replace('import.meta.url',"'http://localhost/'").replace('export function useDecision','function useDecision'));
  const states=[],refs=[],cleanups=[];let cursor=0,result;
  const useState=initial=>{const index=cursor++;if(!(index in states))states[index]=initial;return [states[index],next=>{states[index]=typeof next==='function'?next(states[index]):next;}];};
  const useRef=initial=>{const index=cursor++;if(!(index in refs))refs[index]={current:initial};return refs[index];};
  const useEffect=(effect,deps)=>{const index=cursor++,previous=refs[index];if(previous&&deps.every((value,i)=>Object.is(value,previous.deps[i])))return;previous?.cleanup?.();const cleanup=effect();refs[index]={deps,cleanup};if(cleanup)cleanups.push(cleanup);};
+ const methods=[];
  let workerCount=0,activeLeases=0,waiter=null;
  const inferenceLeaseManager={
   async acquire(){
@@ -28,7 +29,8 @@ async function hookHarness(){
   working=false;loaded=false;active=false;
   constructor(){workerCount++;}
   async call(method){
-   if(method==='status')return {prepared:true,loaded:false};
+   methods.push(method);
+   if(method==='status'){this.working=true;try{return await status();}finally{this.working=false;}}
    if(method==='load'){this.active=true;this.loaded=true;return {prepared:true,loaded:true,device:'cpu'};}
    if(method==='classify')return {label:'yes'};
    return {loaded:false};
@@ -48,7 +50,8 @@ async function hookHarness(){
   v=>v
  );
  return {
-  render(model='d1',custom=[]){cursor=0;result=hook(model,custom);return result;},
+  methods,
+  render(model='d1',custom=[],runtimeReady=true){cursor=0;result=hook(model,custom,runtimeReady);return result;},
   unmount(){while(cleanups.length)cleanups.pop()();},
   holdLease(){activeLeases++;},
   grantWaiter(){activeLeases--;waiter?.resolve();waiter=null;},
@@ -81,4 +84,45 @@ test('useDecision classify aborts and releases temporary lease when unmounted wh
  probe.grantWaiter();
  await assert.rejects(pending,/Decision selection changed/);
  assert.equal(probe.activeLeases,0,'temporary lease must be released on unmount');
+});
+
+test('a deferred Decision worker is not started until the app runtime is available',async()=>{
+ const probe=await hookHarness(),custom=[{id:'imported',revision:'r2'}];
+ assert.equal(probe.render('imported',custom,false).ready,false);
+ await Promise.resolve();
+ assert.deepEqual(probe.methods,[]);
+ probe.render('imported',custom,true);
+ await new Promise(resolve=>setImmediate(resolve));
+ const api=probe.render('imported',custom,true);
+ assert.deepEqual(probe.methods,['status']);
+ assert.equal(api.ready,true);
+ await api.load();
+ assert.equal(probe.activeLeases,1);
+ // A service-worker recheck must not dispose a resident model or claim files are gone.
+ assert.equal(probe.render('imported',custom,false).loaded,true);
+ assert.equal(probe.activeLeases,1);
+ assert.equal(probe.render('imported',custom,true).loaded,true);
+ assert.deepEqual(probe.methods,['status','load']);
+ probe.unmount();
+ assert.equal(probe.activeLeases,0);
+});
+
+test('a local status check racing setup is reused and fenced to its selection',async()=>{
+ const verified=deferred(),probe=await hookHarness(()=>verified.promise);
+ const current=probe.render();
+ const pending=current.prepare(false);
+ assert.deepEqual(probe.methods,['status']);
+ verified.resolve({prepared:true,loaded:false,bytes:321});
+ assert.deepEqual(await pending,{prepared:true,bytes:321});
+ assert.equal(probe.render().ready,true);
+ assert.deepEqual(probe.methods,['status']);
+ assert.equal(probe.render('other',[{id:'other',revision:'x'}],false).ready,false);
+ probe.unmount();
+ const stale=deferred(),replaced=await hookHarness(()=>stale.promise);
+ const preparation=replaced.render().prepare(false);
+ replaced.render('other');
+ stale.resolve({prepared:true,loaded:false,bytes:321});
+ await assert.rejects(preparation,/selection changed/);
+ assert.equal(replaced.render('other').ready,false);
+ replaced.unmount();
 });

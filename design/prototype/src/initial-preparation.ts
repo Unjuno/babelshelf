@@ -30,7 +30,7 @@ export function textPreparationStatus(assets:Record<string,{filesPresent?:boolea
  const status=assets[model];
  return {text:status?.filesPresent===true&&status?.statusError!==true,textStatusError:status?.statusError===true};
 }
-export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text'|'speech'|'ocr',boolean>&{decision?:boolean;vision?:boolean;search?:boolean;runtime?:boolean;textStatusError?:boolean},onlyRole?:PreparationRole){
+export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text'|'speech'|'ocr',boolean>&{decision?:boolean;decisionFilesPresent?:boolean;decisionRuntime?:{ready:boolean;bytes:number};vision?:boolean;search?:boolean;runtime?:boolean;textStatusError?:boolean},onlyRole?:PreparationRole){
  const models=structuredClone(value),roles=preparationRoles(value,onlyRole),text=roles.includes('text')?combinedTextManifest(withLocalModels(textManifest,value.customModels),'',value.customModels).models.find((m:{id:string})=>m.id===value.textModel):undefined;
  if(roles.includes('text')&&!text)throw Error('Text runtime not connected');
  const selectedSpeech=value.customSpeechModels.find(model=>model.id===value.transcriptionModel);
@@ -46,17 +46,27 @@ export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text
  // A reviewed model set may deliberately select text alone. Preparation must
  // never add readers or spend storage on roles that were left unselected.
  // Custom packages are imported locally and contribute no network bytes.
- const steps:{role:Role;label:string;readyLabel:string;ready:boolean;bytes:number;modelReady?:boolean;runtimeReady?:boolean;modelBytes?:number;runtimeBytes?:number}[]=[];
+ const steps:{role:Role;label:string;readyLabel:string;ready:boolean;bytes:number;modelReady?:boolean;runtimeReady?:boolean;modelBytes?:number;runtimeBytes?:number;runtimeLabel?:string}[]=[];
+ function withRuntime(role:Role,label:string,readyLabel:string,modelReady:boolean,modelBytes:number,runtimeLabel:string,runtimeReady:boolean,runtimeBytes:number){
+  steps.push({role,label,readyLabel,ready:modelReady&&runtimeReady,bytes:(modelReady?0:modelBytes)+(runtimeReady?0:runtimeBytes),modelReady,modelBytes,runtimeReady,runtimeBytes,runtimeLabel});
+ }
  if(text){
   const lfm3=!!getLfm3TextManifest(text.id,value.customModels);
   if(lfm3){
    const modelBytes=text.localModel?0:text.file.bytes,runtimeBytes=lfm3RuntimeBytes,runtimeReady=ready.runtime??ready.text,modelReady=ready.text;
-   steps.push({role:'text',label:text.name,readyLabel:'Files present',ready:modelReady&&runtimeReady,bytes:(modelReady?0:modelBytes)+(runtimeReady?0:runtimeBytes),modelReady,runtimeReady,modelBytes,runtimeBytes});
+   withRuntime('text',text.name,'Files present',modelReady,modelBytes,'LFM3 runtime',runtimeReady,runtimeBytes);
   }else steps.push({role:'text',label:text.name,readyLabel:'Files present',ready:ready.text,modelReady:ready.text,bytes:text.file.bytes+(isOnnxText(text.id)||isLfmText(text.id,value.customModels)||getQwen3TextManifest(text.id,value.customModels)?0:textManifest.runtime.file.bytes)});
  }
  if(roles.includes('speech'))steps.push({role:'speech',label:selectedSpeech?.label??speechModelLabel(models.transcriptionModel),readyLabel:'Files verified',ready:ready.speech,bytes:selectedSpeech?0:builtinSpeech?.files.reduce((n,f)=>n+f.bytes,0)??0});
  if(roles.includes('ocr'))steps.push({role:'ocr',label:'Tesseract 7 · '+models.ocrLanguage,readyLabel:'Files verified',ready:ready.ocr,bytes:ocrFiles(models.ocrLanguage).reduce((n,f)=>n+f.bytes,0)});
- if(roles.includes('decision')){const custom=models.customDecisionModels.find(m=>m.id===models.decisionModel);steps.push({role:'decision',label:custom?custom.label+' · text decisions':'Open d1 · text decisions',readyLabel:'Files verified',ready:ready.decision===true,bytes:custom?0:decisionManifest.files.reduce((n,f)=>n+f.bytes,0)});}
+ if(roles.includes('decision')){
+  const custom=models.customDecisionModels.find(m=>m.id===models.decisionModel);
+  const runtime=ready.decisionRuntime??{ready:true,bytes:0};
+  const modelBytes=custom?0:decisionManifest.files.reduce((n,f)=>n+f.bytes,0);
+  // Presence avoids budgeting another download. Only the worker verifies model content.
+  const local=ready.decision===true||!runtime.ready&&ready.decisionFilesPresent===true;
+  withRuntime('decision',custom?custom.label+' · text decisions':'Open d1 · text decisions',ready.decision?'Files verified':'Files present',local,modelBytes,'Decision runtime',runtime.ready,runtime.bytes);
+ }
  if(roles.includes('vision'))steps.push({role:'vision',label:selectedVision?.label??'LFM2.5-VL 450M · image understanding',readyLabel:'Files verified',ready:ready.vision===true,bytes:selectedVision?0:visionManifest.files.reduce((n,f)=>n+f.bytes,0)});
  if(selectedSearch)steps.push({role:'search',label:selectedSearch.name,readyLabel:'Files verified',ready:ready.search===true,bytes:ready.search?0:semanticEmbeddingAssetBytesFor(selectedSearch)});
  const selected=steps;
@@ -67,7 +77,7 @@ export type InitialPreparation=ReturnType<typeof initialPreparationPlan>;
 type PreparationStep=InitialPreparation['steps'][number];
 export function assertPreparationSettings(plan:InitialPreparation,current:{models:ModelPreferences;connection:Pick<ConnectionPreferences,'downloads'>},step?:PreparationStep){
  if(JSON.stringify(current.models)!==plan.expected)throw Error('Model settings changed · review again');
- if(step&&!step.ready&&step.bytes>0&&!current.connection.downloads)throw Error('Downloads are off');
+ if(step&&!step.ready&&(step.bytes>0||step.runtimeReady===false)&&!current.connection.downloads)throw Error('Downloads are off');
 }
 export async function runInitialPreparation(plan:InitialPreparation,prepare:(role:Role)=>Promise<unknown>,commit:()=>Promise<unknown>,check=()=>{},review:(step?:PreparationStep)=>Promise<void>=async()=>{}){
  const reviewed=async(step?:PreparationStep)=>{check();await review(step);check();};
