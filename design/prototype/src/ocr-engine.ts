@@ -19,18 +19,25 @@ export async function createOcrSession(language:OcrLanguage,signal:AbortSignal,p
  signal.throwIfAborted();
  const lease=await inferenceLeaseManager.acquire('OCR');
  const urls:string[]=[];
- let worker:Worker|undefined,timer:ReturnType<typeof setTimeout>|undefined,abort:()=>void=()=>{},closed=false,currentProgress=progress;
+ let worker:Worker|undefined,timer:ReturnType<typeof setTimeout>|undefined,abort:()=>void=()=>{},closed=false,recognizing=false,currentProgress=progress;
  let sequence=0,pending:{resolve:(v:any)=>void;reject:(e:Error)=>void;jobId?:string}|undefined,terminalError:Error|undefined;
- const clearTimer=()=>{if(timer){clearTimeout(timer);timer=undefined;}};
+ const clearTimer=()=>{if(timer!==undefined){clearTimeout(timer);timer=undefined;}};
  const armTimer=()=>{clearTimer();timer=setTimeout(()=>fail('Image reading timed out'),120000);};
- const fail=(message:string)=>{terminalError??=Error(message);clearTimer();const p=pending;pending=undefined;worker?.terminate();p?.reject(terminalError);};
+ const fail=(message:string)=>{
+  if(terminalError)return;
+  terminalError=Error(message);
+  clearTimer();
+  const p=pending;
+  pending=undefined;
+  worker?.terminate();
+  worker=undefined;
+  p?.reject(terminalError);
+ };
  const close=async()=>{
   if(closed)return;
   closed=true;
-  clearTimer();
   signal.removeEventListener('abort',abort);
-  worker?.terminate();
-  worker=undefined;
+  fail('OCR session closed');
   urls.splice(0).forEach(url=>URL.revokeObjectURL(url));
   await lease.release();
  };
@@ -63,21 +70,29 @@ export async function createOcrSession(language:OcrLanguage,signal:AbortSignal,p
   await call('loadLanguage',{langs,options:{cacheMethod:'none',gzip:true}});
   await call('initialize',{langs:language,oem:1,config:{}});
   await call('setParameters',{params:{tessedit_pageseg_mode:'3'}});
+  if(terminalError)throw terminalError;
   clearTimer();
   return {
    async recognize(bytes:Uint8Array,width:number,height:number,pageSignal:AbortSignal,pageProgress:(s:string)=>void){
     pageSignal.throwIfAborted();if(![width,height].every(n=>Number.isInteger(n)&&n>0&&n<=4096)||width*height>8000000)throw Error('OCR raster too large');
     if(closed)throw Error('OCR session closed');
+    if(terminalError)throw terminalError;
+    // One worker owns one pending job and deadline until its continuation finishes.
+    if(recognizing)throw Error('OCR session busy');
+    recognizing=true;
     currentProgress=pageProgress;
     const onPageAbort=()=>fail('Stopped');
     if(pageSignal!==signal)pageSignal.addEventListener('abort',onPageAbort,{once:true});
     armTimer();
     try{
      const result=await call('recognize',{image:bytes,options:{},output:{text:true,blocks:true}},pageSignal);
+     if(terminalError)throw terminalError;
      pageSignal.throwIfAborted();
      if(!result||typeof result!=='object'||typeof result.text!=='string'||result.text.length>100000||result.text.includes('\0')||/[\uD800-\uDFFF]/u.test(result.text)||!(Array.isArray(result.blocks)||result.blocks===null&&!result.text.trim()))throw Error('Invalid OCR result');
      return {text:result.text,regions:ocrRegions(result.text,result.blocks??[],width,height),ocr:{processor:ocrManifest.processor,language,modelFiles:ocrModelPins(language),width,height}};
     }finally{
+     recognizing=false;
+     currentProgress=progress;
      clearTimer();
      if(pageSignal!==signal)pageSignal.removeEventListener('abort',onPageAbort);
     }
