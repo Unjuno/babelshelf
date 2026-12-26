@@ -2646,3 +2646,39 @@ test('label-leak conflict fallback cannot invent a conflict from unrelated field
  const result=await groundedAnswer({store:{all:async()=>notes,search:async()=>refs},engine:runtime},{model:'test',question:'What is the launch code?',query:'launch',mode:'answer',scope:{kind:'knowledge'}});
  assert.equal(result.conflictSources,undefined);
 });
+
+test('an explicit denial of a source conflict cannot become a verified answer after a retry',async()=>{
+ const notes=['RAVEN','SWAN'].map((value,index)=>createNote({path:`Notes/phrase-${index}.md`,body:`The access phrase is ${value}.`}));
+ const refs=notes.map(note=>({noteId:note.id,revision:1,start:0,end:note.revisions[0].body.length,quote:note.revisions[0].body}));
+ let calls=0;
+ const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},generate:async()=>{calls++;return {text:JSON.stringify({status:'answered',answer:'The sources do not conflict. RAVEN or SWAN.',sources:['S1','S2']})};}};
+ const result=await groundedAnswer({store:{all:async()=>notes,search:async()=>refs},engine:runtime},{model:'test',question:'What is the access phrase?',query:'access phrase',mode:'answer',scope:{kind:'knowledge'}});
+ assert.equal(calls,2);
+ assert.equal(result.status,'insufficient_evidence');
+ assert.deepEqual(result.sources,[]);
+ assert.deepEqual(result.conflictSources,refs);
+ assert.deepEqual(result.checkedSources,refs);
+});
+
+test('compaction refuses a summary cut off by the request or a smaller turn allowance',async()=>{
+ const prior={...emptyDialogue(),turns:[{id:'a',user:'First'},{id:'b',user:'Second'}]},before=structuredClone(prior);
+ for(const imposed of [undefined,8]){
+  let calls=0;
+  const runtime={...engine(),generate:async(_messages,budget)=>{
+   ++calls;
+   return {text:'Unfinished',outputTokens:imposed??budget,outputTokenLimit:imposed};
+  }};
+  await assert.rejects(compactDialogue(prior,runtime,'Hi',()=>{},async context=>context.recent.length<=1),/Compaction incomplete · original retained/);
+  assert.equal(calls,1);assert.deepEqual(prior,before);
+ }
+});
+
+test('a single summary rewrite honors a smaller effective generation cap but accepts a reported EOS',async()=>{
+ const prior={...emptyDialogue(),turns:[{id:'old',user:'Keep RAVEN.'}],compaction:{through:1,summary:'Long history. '.repeat(55)}},before=structuredClone(prior);
+ const fit=async context=>context.summary.length<=80;
+ const attempt=finishReason=>compactDialogue(prior,{...engine(),generate:async()=>({text:'Keep RAVEN.',outputTokens:4,outputTokenLimit:4,finishReason})},'Hi',()=>{},fit);
+ await assert.rejects(attempt(undefined),/Compaction incomplete · original retained/);
+ const complete=await attempt('eos_token');
+ assert.equal(complete.compaction.summary,'Keep RAVEN.');
+ assert.deepEqual(prior,before);
+});

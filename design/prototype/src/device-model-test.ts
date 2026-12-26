@@ -1,4 +1,4 @@
-import type {GenerationFormat,GenerationResult} from './text-inference-contract.ts';
+import {generationReachedLimit,type GenerationFormat,type GenerationResult} from './text-inference-contract.ts';
 import type {DeviceModelTestMode} from './device-test-contract.ts';
 export type DeviceModelTestFailureStage='runtime-setup'|'model-preparation'|'model-load'|'count'|'generation'|'warm-generation'|'output-validation'|'unload';
 /** Prepare the separately cached runtime before model acquisition or loading. */
@@ -43,10 +43,10 @@ export function deviceModelTestProfile(mode:DeviceModelTestMode){
  return {workload:'prose-128-v2' as const,maxTokens:128,format:'prose' as GenerationFormat,messages:[{role:'system',content:'You are running a local generation timing sample. Answer directly in plain English. Do not use tools.'},{role:'user',content:'Explain how sorting a list of numbers works in about 50 words.'}]};
 }
 export function deviceWarmModelTestProfile(){return {workload:'warm-64-v1' as const,maxTokens:64,format:'prose' as GenerationFormat,messages:[{role:'system',content:'You are running a local generation timing sample. Answer directly in plain English. Do not use tools.'},{role:'user',content:'Give one practical example of sorting a short list of numbers in about 25 words.'}]};}
-export function validateDeviceModelTest(mode:DeviceModelTestMode,result:Pick<GenerationResult,'text'|'stopped'|'finishReason'>){
+export function validateDeviceModelTest(mode:DeviceModelTestMode,result:GenerationResult,requestedTokens?:number){
  if(result.stopped)throw new DeviceModelTestError('stopped','Stopped');
+ if(mode!=='quick'&&mode!=='performance'&&mode!=='full-cycle')throw Error('Unknown device test mode');
+ if(generationReachedLimit(result,requestedTokens??deviceModelTestProfile(mode).maxTokens))throw new DeviceModelTestError('incomplete-output','Generation reached the output limit before it was complete');
  if(mode==='quick')return parseDeviceModelSmokeAnswer(result.text).length;
- if(mode!=='performance'&&mode!=='full-cycle')throw Error('Unknown device test mode');
- if(result.finishReason==='length')throw new DeviceModelTestError('incomplete-output','Generation reached the output limit before it was complete');
  if(!result.text.trim())throw new DeviceModelTestError('empty-output','Empty generation');return result.text.length;
 }
