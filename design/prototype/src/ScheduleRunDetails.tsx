@@ -19,6 +19,7 @@ function metricSummary(metrics:RunDiagnostic['inference']){
  rows.push(`${metrics.measuredModelCalls} model call${metrics.measuredModelCalls===1?'':'s'}`);
  if(metrics.promptTokens!==undefined)rows.push(`${metrics.promptTokens.toLocaleString()} input tokens`);
  if(metrics.outputTokens!==undefined)rows.push(`${metrics.outputTokens.toLocaleString()} output tokens`);
+ if(metrics.runtimeEvaluatedTokens!==undefined)rows.push(`${metrics.runtimeEvaluatedTokens.toLocaleString()} new input tokens`);
  if(metrics.runtimeCachedTokens!==undefined)rows.push(`${metrics.runtimeCachedTokens.toLocaleString()} reused tokens`);
  if(metrics.runtimePrefillMs!==undefined)rows.push(`Input processing ${formatMs(metrics.runtimePrefillMs)}`);
  if(metrics.runtimeDecodeMs!==undefined)rows.push(`Text generation ${formatMs(metrics.runtimeDecodeMs)}`);

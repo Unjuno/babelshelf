@@ -97,3 +97,19 @@ test('a native timing frame before the first token keeps the processed fraction 
   assert.equal(usage.executionBackend,budget?'webgpu':undefined);
  }
 });
+
+test('Stop retains measured prefill work only once and separates a requested cache lookup from actual reuse',async()=>{
+ const usage={measuredModelCalls:0};let attempt=0;
+ const runtime=observeInference({generate:async(_messages,_max,_format,_preview,progress)=>{
+  if(++attempt===1)return {text:'A',metrics:{runtimeEvaluatedTokens:10,runtimePromptCacheMode:'cold',runtimeCachedTokens:0}};
+  progress({runtimeMetrics:{runtimeEvaluatedTokens:21,runtimePromptCacheMode:'requested',runtimeCachedTokens:0}});
+  progress({runtimeMetrics:{runtimeEvaluatedTokens:25}});
+  throw Error('Stopped');
+ }},usage);
+ await runtime.generate([],30);
+ await assert.rejects(runtime.generate([],30),/Stopped/);
+ assert.equal(usage.runtimeEvaluatedTokens,35);
+ assert.equal(usage.runtimeCachedTokens,0);
+ assert.equal(usage.runtimePromptCacheMode,'mixed');
+ assert.equal(usage.promptTokens,undefined);
+});

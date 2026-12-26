@@ -1,5 +1,15 @@
 import type {ActivityRecord} from './activity-contract.ts';
+import type {RuntimePromptCacheMode} from './runtime-metrics-contract.ts';
 import {summarizeTurnWork} from './turn-work-summary.ts';
+
+const cacheLabels:Record<RuntimePromptCacheMode|'mixed',string>={
+ disabled:'Off for this runtime',
+ 'context-window':'Off for LFM3 above 8K',
+ cold:'No previous generation',
+ invalidated:'Checkpoint cleared',
+ requested:'Reuse requested',
+ mixed:'Varied across calls'
+};
 
 function duration(value:number){return value<1000?`${Math.round(value)} ms`:`${(value/1000).toFixed(1)} s`;}
 
@@ -18,13 +28,16 @@ export default function TurnWorkSummary({activities}:{activities:readonly Activi
    {summary.lastGenerationProgress.runtimeMetrics.outputTokens!==undefined&&<div className="capability-row"><span>Generated tokens · current attempt</span><span>{summary.lastGenerationProgress.runtimeMetrics.outputTokens.toLocaleString()} · runtime reported</span></div>}
    {summary.lastGenerationProgress.runtimeMetrics.runtimePrefillMs!==undefined&&<div className="capability-row"><span>Runtime prefill · current attempt</span><span>{duration(summary.lastGenerationProgress.runtimeMetrics.runtimePrefillMs)}</span></div>}
    {summary.lastGenerationProgress.runtimeMetrics.runtimeDecodeMs!==undefined&&<div className="capability-row"><span>Runtime decode · current attempt</span><span>{duration(summary.lastGenerationProgress.runtimeMetrics.runtimeDecodeMs)}</span></div>}
-   {summary.lastGenerationProgress.runtimeMetrics.runtimeCachedTokens!==undefined&&<div className="capability-row"><span>Prompt cache · current attempt</span><span>{summary.lastGenerationProgress.runtimeMetrics.runtimeCachedTokens.toLocaleString()} · runtime reported</span></div>}
+   {summary.lastGenerationProgress.runtimeMetrics.runtimeEvaluatedTokens!==undefined&&<div className="capability-row"><span>New input tokens · current attempt</span><span>{summary.lastGenerationProgress.runtimeMetrics.runtimeEvaluatedTokens.toLocaleString()}</span></div>}
+  {summary.lastGenerationProgress.runtimeMetrics.runtimeCachedTokens!==undefined&&<div className="capability-row"><span>Prompt cache · current attempt</span><span>{summary.lastGenerationProgress.runtimeMetrics.runtimeCachedTokens.toLocaleString()} · runtime reported</span></div>}
   </>}
   {summary.outputTokens!==undefined&&<div className="capability-row"><span>Generated tokens · observed</span><span>{summary.outputTokens.toLocaleString()}</span></div>}
   {summary.runtimePrefillMs!==undefined&&<div className="capability-row"><span>Runtime prefill · reported</span><span>{duration(summary.runtimePrefillMs)}</span></div>}
   {summary.runtimeDecodeMs!==undefined&&<div className="capability-row"><span>Runtime decode · reported</span><span>{duration(summary.runtimeDecodeMs)}</span></div>}
+  {summary.runtimePromptCacheMode&&<div className="capability-row"><span>Prompt reuse</span><span>{cacheLabels[summary.runtimePromptCacheMode]}</span></div>}
+  {summary.runtimeEvaluatedTokens!==undefined&&<div className="capability-row"><span>New input tokens · reported</span><span>{summary.runtimeEvaluatedTokens.toLocaleString()}</span></div>}
   {summary.runtimeCachedTokens!==undefined&&<div className="capability-row"><span>Prompt cache tokens · reported</span><span>{summary.runtimeCachedTokens.toLocaleString()}</span></div>}
-  {(summary.runtimePrefillMs!==undefined||summary.runtimeDecodeMs!==undefined||summary.runtimeCachedTokens!==undefined)&&<p className="source-revision">Runtime totals include only measurements the model returned. Missing phases are not counted as zero.</p>}
+  {(summary.runtimePrefillMs!==undefined||summary.runtimeDecodeMs!==undefined||summary.runtimeEvaluatedTokens!==undefined||summary.runtimeCachedTokens!==undefined)&&<p className="source-revision">Runtime totals include only measurements the model returned. Missing phases are not counted as zero.</p>}
   {summary.executionBackend&&<div className="capability-row"><span>Text route · observed</span><span>{summary.executionBackend==='webgpu'?`WebGPU${summary.runtimeObservedGpuLayers!==undefined&&summary.runtimeObservedGpuTotalLayers!==undefined?` · ${summary.runtimeObservedGpuLayers}/${summary.runtimeObservedGpuTotalLayers} GPU layers`:''}`:summary.executionBackend==='cpu-wasm'?'CPU · WASM':'Mixed · multiple routes'}</span></div>}
   {summary.gpuFallbackReason&&summary.executionBackend==='cpu-wasm'&&<div className="capability-row"><span>GPU fallback</span><span>{summary.gpuFallbackReason==='mixed'?'Multiple fallback causes':summary.gpuFallbackReason==='webgpu-unavailable'?'WebGPU unavailable':summary.gpuFallbackReason==='webgpu-no-layers-offloaded'?'GPU ran no model layers':'WebGPU model load failed'} · CPU/WASM used</span></div>}
   {summary.tokenCountMs!==undefined&&<div className="capability-row"><span>Token counting</span><span>{duration(summary.tokenCountMs)}</span></div>}

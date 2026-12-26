@@ -1,17 +1,16 @@
 import type {ActivityRecord} from './activity-contract.ts';
+import {addMeasurement as add,addRuntimeWork} from './inference-measurements.ts';
+import type {RuntimeWorkTotals} from './inference-measurements-contract.ts';
 import {isRuntimeExecutionBackend,isRuntimeGpuFallbackReason,safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 import {builtinToolIds} from './tools/builtin-tools.ts';
 
-export type TurnWorkSummary={
+export type TurnWorkSummary=RuntimeWorkTotals&{
  measuredModelCalls:number;
  decisionChecks:number;
  promptTokens?:number;
  lastCountedPromptTokens?:number;
  lastGenerationProgress?:RuntimeGenerationProgress;
  outputTokens?:number;
- runtimePrefillMs?:number;
- runtimeDecodeMs?:number;
- runtimeCachedTokens?:number;
  tokenCountMs?:number;
  generationMs?:number;
  decisionElapsedMs?:number;
@@ -26,12 +25,6 @@ export type TurnWorkSummary={
 function finiteCounter(value:unknown):value is number{
  return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=Number.MAX_SAFE_INTEGER;
 }
-function add(total:number|undefined,value:unknown,integer=false):number|undefined{
- if(!finiteCounter(value))return total;
- if(integer&&!Number.isSafeInteger(value))return total;
- const next=(total??0)+value;
- return Number.isFinite(next)&&next<=Number.MAX_SAFE_INTEGER?next:total;
-}
 function record(value:unknown):Record<string,unknown>|undefined{
  return !!value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:undefined;
 }
@@ -41,7 +34,8 @@ function isAgentTool(tool:string){
 
 /** Read-only rollup of measured model and registered-tool work from turn receipts. */
 export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWorkSummary|null{
- let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,lastCountedPromptTokens:number|undefined,lastGenerationProgress:RuntimeGenerationProgress|undefined,outputTokens:number|undefined,runtimePrefillMs:number|undefined,runtimeDecodeMs:number|undefined,runtimeCachedTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined,executionBackend:RuntimeExecutionBackend|'mixed'|undefined,gpuFallbackReason:RuntimeGpuFallbackReason|'mixed'|undefined,runtimeObservedGpuLayers:number|undefined,runtimeObservedGpuTotalLayers:number|undefined,gpuLayerConflict=false;
+ const work:RuntimeWorkTotals={};
+ let measuredModelCalls=0,decisionChecks=0,promptTokens:number|undefined,lastCountedPromptTokens:number|undefined,lastGenerationProgress:RuntimeGenerationProgress|undefined,outputTokens:number|undefined,tokenCountMs:number|undefined,generationMs:number|undefined,decisionElapsedMs:number|undefined,measuredToolCalls=0,toolElapsedMs:number|undefined,executionBackend:RuntimeExecutionBackend|'mixed'|undefined,gpuFallbackReason:RuntimeGpuFallbackReason|'mixed'|undefined,runtimeObservedGpuLayers:number|undefined,runtimeObservedGpuTotalLayers:number|undefined,gpuLayerConflict=false;
  const observeExecution=(metrics:Record<string,unknown>|undefined)=>{
   const backend=metrics?.executionBackend;
   if(isRuntimeExecutionBackend(backend)||backend==='mixed')executionBackend=executionBackend&&executionBackend!==backend?'mixed':executionBackend==='mixed'?'mixed':backend;
@@ -75,9 +69,7 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
    if(Object.hasOwn(inference,'lastCountedPromptTokens'))lastCountedPromptTokens=finiteCounter(inference.lastCountedPromptTokens)&&Number.isSafeInteger(inference.lastCountedPromptTokens)?inference.lastCountedPromptTokens:undefined;
    if(finiteCounter(recordedCalls)&&Number.isSafeInteger(recordedCalls)&&recordedCalls>0)lastGenerationProgress=safeRuntimeGenerationProgress(inference.lastGenerationProgress);
    outputTokens=add(outputTokens,inference.outputTokens,true);
-   runtimePrefillMs=add(runtimePrefillMs,inference.runtimePrefillMs);
-   runtimeDecodeMs=add(runtimeDecodeMs,inference.runtimeDecodeMs);
-   runtimeCachedTokens=add(runtimeCachedTokens,inference.runtimeCachedTokens,true);
+   addRuntimeWork(work,inference);
    tokenCountMs=add(tokenCountMs,inference.countMs);
    generationMs=add(generationMs,inference.generationWallMs);
    observeExecution(inference);
@@ -94,6 +86,6 @@ export function summarizeTurnWork(activities:readonly ActivityRecord[]):TurnWork
   measuredToolCalls++;
   toolElapsedMs=add(toolElapsedMs,elapsed);
  }
- if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined&&!executionBackend&&lastCountedPromptTokens===undefined&&!lastGenerationProgress&&runtimePrefillMs===undefined&&runtimeDecodeMs===undefined&&runtimeCachedTokens===undefined)return null;
- return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(lastCountedPromptTokens!==undefined?{lastCountedPromptTokens}:{}),...(lastGenerationProgress?{lastGenerationProgress}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...(runtimePrefillMs!==undefined?{runtimePrefillMs}:{}),...(runtimeDecodeMs!==undefined?{runtimeDecodeMs}:{}),...(runtimeCachedTokens!==undefined?{runtimeCachedTokens}:{}),...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{}),...(executionBackend?{executionBackend}:{}),...(executionBackend==='mixed'?{}:gpuFallbackReason?{gpuFallbackReason}:{}),...(!gpuLayerConflict&&executionBackend==='webgpu'&&runtimeObservedGpuLayers!==undefined?{runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}: {})};
+ if(!measuredModelCalls&&!decisionChecks&&!measuredToolCalls&&tokenCountMs===undefined&&!executionBackend&&lastCountedPromptTokens===undefined&&!lastGenerationProgress&&!Object.keys(work).length)return null;
+ return {measuredModelCalls,decisionChecks,...(promptTokens!==undefined?{promptTokens}:{}),...(lastCountedPromptTokens!==undefined?{lastCountedPromptTokens}:{}),...(lastGenerationProgress?{lastGenerationProgress}:{}),...(outputTokens!==undefined?{outputTokens}:{}),...work,...(tokenCountMs!==undefined?{tokenCountMs}:{}),...(generationMs!==undefined?{generationMs}:{}),...(decisionElapsedMs!==undefined?{decisionElapsedMs}:{}),measuredToolCalls,...(toolElapsedMs!==undefined?{toolElapsedMs}:{}),...(executionBackend?{executionBackend}:{}),...(executionBackend==='mixed'?{}:gpuFallbackReason?{gpuFallbackReason}:{}),...(!gpuLayerConflict&&executionBackend==='webgpu'&&runtimeObservedGpuLayers!==undefined?{runtimeObservedGpuLayers,runtimeObservedGpuTotalLayers}: {})};
 }

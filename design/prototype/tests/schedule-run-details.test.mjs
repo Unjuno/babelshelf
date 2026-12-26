@@ -16,14 +16,14 @@ function body(run){return '# Execution\n\n```json\n'+JSON.stringify(run,null,2)+
 test('schedule run detail shows a rejected candidate, failure reason and model timing without opening JSON',()=>{
  const markup=renderToStaticMarkup(React.createElement(ScheduleRunDetails,{body:body({
   taskId:'task',taskRevision:2,definition:'fixture',dueAt:'2026-11-20T00:00:00.000Z',attempt:1,owner:'owner',leaseUntil:'2026-11-20T00:01:00.000Z',status:'failed',startedAt:'2026-11-20T00:00:00.000Z',finishedAt:'2026-11-20T00:03:08.000Z',prompt:'say hello briefly',error:'Could not verify a schedule answer · edit the prompt and retry',
-  diagnostic:{stage:'answer-validation',reason:'verbatim-source-recovery',candidate:'say hello briefly',model:{id:'lfm3-1.7b-qad-q4-0',runtime:'CPU/WASM'},inference:{measuredModelCalls:2,promptTokens:1024,outputTokens:35,runtimePrefillMs:120000,runtimeDecodeMs:24000,runtimeCachedTokens:289}},
+  diagnostic:{stage:'answer-validation',reason:'verbatim-source-recovery',candidate:'say hello briefly',model:{id:'lfm3-1.7b-qad-q4-0',runtime:'CPU/WASM'},inference:{measuredModelCalls:2,promptTokens:1024,outputTokens:35,runtimePrefillMs:120000,runtimeDecodeMs:24000,runtimeEvaluatedTokens:735,runtimeCachedTokens:289}},
  })}));
  assert.match(markup,/<strong>Failed<\/strong> · Attempt 1 · 3m 8s/);
  assert.match(markup,/Could not verify a schedule answer/);
  assert.match(markup,/The model repeated source text instead of producing a verifiable answer/);
  assert.match(markup,/say hello briefly/);
  assert.match(markup,/lfm3-1\.7b-qad-q4-0 · CPU\/WASM/);
- assert.match(markup,/2 model calls · 1,024 input tokens · 35 output tokens · 289 reused tokens/);
+ assert.match(markup,/2 model calls · 1,024 input tokens · 35 output tokens · 735 new input tokens · 289 reused tokens/);
  assert.match(markup,/Input processing 2m 0s/);
  assert.match(markup,/Text generation 24\.000s/);
  assert.match(markup,/<details class="schedule-run-technical-details"><summary>Technical record<\/summary>/);

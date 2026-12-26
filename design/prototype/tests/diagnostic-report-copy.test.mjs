@@ -126,7 +126,7 @@ test('handoff preserves the selected diagnostic type and Full cycle stage metada
 test('handoff keeps the actual backend and the bounded fallback code of each generation',()=>{
  const value={schema:1,createdAt:new Date().toISOString(),checks:[],modelGeneration:{
   status:'pass',model:'m',modelRevision:'r',runtimeRevision:'rt',testMode:'full-cycle',
-  runtimeMetrics:{executionBackend:'webgpu',runtimeObservedGpuLayers:25,runtimeObservedGpuTotalLayers:25},
+  runtimeMetrics:{executionBackend:'webgpu',runtimePromptCacheMode:'context-window',runtimeEvaluatedTokens:105,runtimeObservedGpuLayers:25,runtimeObservedGpuTotalLayers:25},
   warmRuntimeMetrics:{executionBackend:'cpu-wasm',gpuFallbackReason:'webgpu-no-layers-offloaded',runtimeObservedGpuLayers:0}
  }};
  const text=formatDiagnosticHandoff(JSON.stringify(value));
@@ -134,6 +134,8 @@ test('handoff keeps the actual backend and the bounded fallback code of each gen
  assert.match(text,/"executionBackend": "cpu-wasm"/);
  assert.match(text,/"gpuFallbackReason": "webgpu-no-layers-offloaded"/);
  assert.match(text,/"runtimeObservedGpuLayers": 0/);
+ assert.match(text,/"runtimePromptCacheMode": "context-window"/);
+ assert.match(text,/"runtimeEvaluatedTokens": 105/);
 });
 
 test('handoff rejects malformed counters and does not copy arbitrary memory names',()=>{

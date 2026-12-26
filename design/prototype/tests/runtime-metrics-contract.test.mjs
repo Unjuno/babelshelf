@@ -52,3 +52,14 @@ test('storage rejects partial projections but preserves empty legacy metric maps
   assert.equal(isRuntimeGenerationMetrics({...full,...sample}),false);
  }
 });
+
+test('prompt reuse and evaluated-token evidence stay bounded for stored and streamed diagnostics',()=>{
+ for(const mode of ['cold','invalidated','disabled','context-window','requested']){
+  const runtimeMetrics={runtimePromptCacheMode:mode,runtimeEvaluatedTokens:0};
+  assert.equal(isRuntimeGenerationMetrics(runtimeMetrics),true);
+  assert.deepEqual(safeRuntimeGenerationProgress({runtimeMetrics}),{runtimeMetrics});
+ }
+ assert.equal(isRuntimeGenerationMetrics({runtimePromptCacheMode:'mixed'}),false);
+ assert.equal(safeRuntimeGenerationProgress({runtimeMetrics:{runtimeEvaluatedTokens:0.4,runtimePromptCacheMode:'PRIVATE'}}),undefined);
+ assert.equal(safeRuntimeGenerationProgress({runtimeMetrics:{runtimePromptCacheMode:'cold'}}),undefined,'policy alone is not a progress heartbeat');
+});

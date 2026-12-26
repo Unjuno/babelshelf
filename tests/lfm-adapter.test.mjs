@@ -19,7 +19,7 @@ test('LFM adapter forwards cumulative stream timings before an incomplete genera
   throw Error('stream interrupted');
  })()};
  await assert.rejects(adapter.generate([{role:'user',content:'fixture'}],{json:false,maxTokens:16,onGenerationProgress:value=>progress.push(value)}),/stream interrupted/);
- assert.deepEqual(progress,[{runtimeMetrics:{runtimePromptTokens:100,outputTokens:3,runtimeCachedTokens:20,runtimePrefillMs:450,runtimeDecodeMs:900,runtimeDecodeTokensPerSecond:3.3}}]);
+ assert.deepEqual(progress,[{runtimeMetrics:{runtimePromptTokens:100,runtimeEvaluatedTokens:80,runtimePromptCacheMode:'disabled',outputTokens:3,runtimeCachedTokens:20,runtimePrefillMs:450,runtimeDecodeMs:900,runtimeDecodeTokensPerSecond:3.3}}]);
 });
 
 test('native transport accepts the configured catalog plus scoped final actions with one shared bound',async()=>{
@@ -53,7 +53,7 @@ const file=new File(['fixture'],'fixture.gguf'),model={id:'lfm-test',contextToke
 test('pathological streamed repetition aborts the runtime and invalidates prompt reuse before the output cap',async()=>{
  for(const channel of ['content','reasoning_content','arguments']){
   let options,cleanupAborted,chunks=0;const adapter=new Lfm3Adapter({Wllama:class{},paths:{default:'wasm'},compat:{wasm:'compat',worker:{code:''}},models:[],reusePrompt:true});
-  adapter.loaded='local';adapter.promptCacheReady=true;
+  adapter.loaded='local';adapter.promptCacheEnabled=true;adapter.promptCheckpoint='ready';
   adapter.runtime={createChatCompletion:async value=>{options=value;return (async function*(){try{for(let i=0;i<20;i++){chunks++;yield {choices:[{delta:channel==='arguments'?{tool_calls:[{index:0,function:{...(i===0?{name:'memory.search'}:{}),arguments:'于'.repeat(80)}}]}:{[channel]:'于'.repeat(80)}}]};}}finally{cleanupAborted=options.abortSignal.aborted;}})();}};
   await assert.rejects(adapter.generate([{role:'user',content:'Read the guide.'}],{json:false,maxTokens:256}),/repeated text/i);
   assert.ok(chunks<20);assert.equal(cleanupAborted,true,'abort is sent before asynchronous stream cleanup');assert.equal(options.abortSignal.aborted,true);assert.equal(adapter.busy,false);assert.equal(adapter.promptCacheReady,false);
@@ -153,16 +153,16 @@ for(const [architecture,Adapter] of [['lfm2',LfmAdapter],['lfm3',Lfm3Adapter]])t
  const s=setup();class Runtime extends s.Runtime{getLoadedContextInfo(){return {...super.getLoadedContextInfo(),metadata:{'general.architecture':architecture}}}}
  const adapter=new Adapter({Wllama:Runtime,paths:{default:'/local.wasm'},compat:{wasm:'/compat.wasm',worker:{code:'bundled'}},models:[model],reusePrompt:true});
  await adapter.load(file,model.id,{backend:'cpu'});if(architecture==='lfm3'){assert.equal(s.params.swa_full,true);assert.equal(s.params.n_ctx_checkpoints,8);assert.equal(s.params.n_cache_reuse,0);}const input=[{role:'user',content:'first'}];
- await adapter.generate(input,{json:false});assert.equal(adapter.runtime.options.cache_prompt,false);
- const changed=[{role:'user',content:'different'}];await adapter.generate(changed,{json:false});assert.equal(adapter.runtime.options.cache_prompt,true);assert.deepEqual(adapter.runtime.options.messages,changed);
+ assert.equal((await adapter.generate(input,{json:false})).promptCacheMode,'cold');assert.equal(adapter.runtime.options.cache_prompt,false);
+ const changed=[{role:'user',content:'different'}];assert.equal((await adapter.generate(changed,{json:false})).promptCacheMode,'requested');assert.equal(adapter.runtime.options.cache_prompt,true);assert.deepEqual(adapter.runtime.options.messages,changed);
  const original=adapter.runtime.createChatCompletion;adapter.runtime.createChatCompletion=async()=>{throw Error('native failure');};
  await assert.rejects(adapter.generate(input),/native failure/);adapter.runtime.createChatCompletion=original;
  await adapter.generate(input);assert.equal(adapter.runtime.options.cache_prompt,false);
  adapter.runtime.createChatCompletion=async()=> (async function*(){yield {usage:{get prompt_tokens(){throw Error('invalid native usage');}}};})();
  await assert.rejects(adapter.generate(input),/invalid native usage/);adapter.runtime.createChatCompletion=original;
  await adapter.generate(input);assert.equal(adapter.runtime.options.cache_prompt,false);
- adapter.abort();await adapter.generate(input);assert.equal(adapter.runtime.options.cache_prompt,false);
- await adapter.unload();await adapter.load(file,model.id,{backend:'cpu'});await adapter.generate(input);assert.equal(adapter.runtime.options.cache_prompt,false);await adapter.unload();
+ adapter.abort();assert.equal((await adapter.generate(input)).promptCacheMode,'invalidated');assert.equal(adapter.runtime.options.cache_prompt,false);
+ await adapter.unload();await adapter.load(file,model.id,{backend:'cpu'});assert.equal((await adapter.generate(input)).promptCacheMode,'cold');assert.equal(adapter.runtime.options.cache_prompt,false);await adapter.unload();
 });
 
 test('LFM3 keeps the selected long context but avoids full-size SWA and prompt reuse above the measured 8K profile',async()=>{
@@ -171,7 +171,7 @@ test('LFM3 keeps the selected long context but avoids full-size SWA and prompt r
  const adapter=new Lfm3Adapter({Wllama:Runtime,paths:{default:'/local.wasm'},compat:{wasm:'/compat.wasm',worker:{code:'bundled'}},models:[longModel],reusePrompt:true});
  await adapter.load(file,longModel.id,{backend:'cpu'});assert.equal(s.params.n_ctx,262144);assert.equal(s.params.swa_full,false);
  await adapter.generate([{role:'user',content:'first'}],{json:false});assert.equal(adapter.runtime.options.cache_prompt,false);
- await adapter.generate([{role:'user',content:'second'}],{json:false});assert.equal(adapter.runtime.options.cache_prompt,false);
+ assert.equal((await adapter.generate([{role:'user',content:'second'}],{json:false})).promptCacheMode,'context-window');assert.equal(adapter.runtime.options.cache_prompt,false);
  await adapter.unload();
 });
 
@@ -304,7 +304,7 @@ test('hidden native tool preface has no visible-text TTFT when no final-answer p
 test('unload retains runtime ownership until teardown succeeds and prevents overlapping allocations',async()=>{
  const adapter=new Lfm3Adapter({Wllama:class{},paths:{default:'wasm'},compat:{wasm:'compat',worker:{code:''}},models:[]});
  let rejectExit,exits=0;const runtime={exit(){exits++;return new Promise((_resolve,reject)=>{rejectExit=reject;});}};
- adapter.runtime=runtime;adapter.loaded='local';adapter.promptCacheReady=true;
+ adapter.runtime=runtime;adapter.loaded='local';adapter.promptCacheEnabled=true;adapter.promptCheckpoint='ready';
  const pending=adapter.unload();
  assert.equal(adapter.loaded,null);assert.equal(adapter.promptCacheReady,false);
  assert.equal(adapter.runtime,runtime);
