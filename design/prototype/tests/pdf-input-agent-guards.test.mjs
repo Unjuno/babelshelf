@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareOriginal,originalNote,originalKey,originalRef} from '../src/original-assets.ts';
+import {OriginalLinkIndex,prepareOriginal,originalNote,originalKey,originalRef} from '../src/original-assets.ts';
 import {buildPdfPageText,makePdfText,validatePdfText,PDF_MAX_REGIONS} from '../src/pdf-text.ts';
 import {videoFramePlan} from '../src/video-frame-plan.ts';
 import {makeVideoVisionText} from '../src/video-observations.ts';
@@ -85,16 +85,20 @@ test('readingEvidence ranks video-audio chunks by question, caps at 4, and exclu
  }
 });
 
-test('validateInputReadings guards missing asset.id before Map lookup and readingEvidence rejects unknown kind',async()=>{
+test('validateInputReadings guards missing asset.id before Map lookup and readingEvidence rejects unknown kind',async t=>{
  const raw=await prepareOriginal(new File(['png'],'page.png',{type:'image/png'}),'image-guard');
  const ocr=makeOcrText(raw,'eng',{width:100,height:100,processedWidth:100,processedHeight:100,frame:0,orientation:'browser-decoded'},'Code AMBER-12',[]);
  const review={kind:'ocr',id:'ocr-guard',value:ocr};
  const runs=[{key:originalKey(''),value:raw},{key:originalKey(raw.id),value:raw}];
  const notes=[originalNote(raw),...buildInputReadings([review],runs)];
 
- assert.throws(()=>validateInputReadings({turns:[{attachments:[{reading:readingRef(review),asset:undefined}]}]},notes,runs),/Input reading link invalid/);
- assert.throws(()=>validateInputReadings({turns:[{attachments:[{reading:readingRef(review),asset:{...originalRef(raw),id:''}}]}]},notes,runs),/Input reading link invalid/);
- validateInputReadings({turns:[{attachments:[{reading:readingRef(review),asset:originalRef(raw)},{reading:readingRef(review),asset:originalRef(raw)}]}]},notes,runs);
+ assert.throws(()=>new OriginalLinkIndex(notes,runs),/Original storage identity invalid/);
+ const links=new OriginalLinkIndex(notes,runs.slice(1));
+ const lookup=t.mock.method(links,'get');
+ assert.throws(()=>validateInputReadings({turns:[{attachments:[{reading:readingRef(review),asset:undefined}]}]},links),/Input reading link invalid/);
+ assert.throws(()=>validateInputReadings({turns:[{attachments:[{reading:readingRef(review),asset:{...originalRef(raw),id:''}}]}]},links),/Input reading link invalid/);
+ assert.equal(lookup.mock.callCount(),0);
+ validateInputReadings({turns:[{attachments:[{reading:readingRef(review),asset:originalRef(raw)},{reading:readingRef(review),asset:originalRef(raw)}]}]},links);
 
  const audio=await prepareOriginal(new File(['audio'],'clip.wav',{type:'audio/wav'}),'audio-guard');
  const tr=makeTranscript(audio,1000,{text:'Spoken line.',chunks:[{text:'Spoken line.',timestamp:[0,1]}]});

@@ -34,7 +34,9 @@ export function planInputSubmission(current:StateSnapshot,submission:InputSubmis
  const runs=[...current.runs,...originals.map(asset=>({key:originalKey(asset.id),value:asset}))],derived=buildInputReadings(readings,runs),notes=[...current.notes,...created,...derived];
  if(derived.some(note=>!turn.attachments!.some(attachment=>attachment.reading?.noteId===note.id&&attachment.reading?.kind===inputReadingKind(note))))throw Error('Input reading mismatch');
  checkNotes(notes);assertFolderNamespace(notes,current.settings.find(setting=>setting.key==='ui-v1-folders')?.value??[]);
- validateOriginalLinks(notes,[{key:'ui-v1-dialogue',value:next}],runs);validateVoiceInputs(next,runs);validateInputReadings(next,notes,runs);
+ const links=validateOriginalLinks(notes,[{key:'ui-v1-dialogue',value:next}],runs);
+ validateVoiceInputs(next,links);
+ validateInputReadings(next,links);
  for(const attachment of turn.attachments!)if(attachment.reading&&!notes.some(note=>note.id===attachment.reading?.noteId&&note.state==='active'&&latest(note).version===attachment.reading?.revision))throw Error('Input source changed');
  for(const attachment of turn.attachments!)if(!notes.some(note=>note.id===attachment.id&&note.originalAsset&&note.state==='active'))throw Error('Original withdrawn or unavailable');
  checkAttachmentBatch(turn.attachments!.map(attachment=>({size:runs.find(run=>run.key===originalKey(attachment.id))!.value.bytes})));

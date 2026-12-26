@@ -54,9 +54,19 @@ function entries(list:Entry[]){
  for(const item of list){if(!item||typeof item.key!=='string'||!item.key||keys.has(item.key))throw Error('Invalid or duplicate backup key');keys.add(item.key);jsonOnly(item.value);}
 }
 export function validateState(state:StateSnapshot){
- jsonOnly(state);checkNotes(state.notes);entries(state.settings);entries(state.runs);const dialogues=conversationDialogueEntries(state.settings);validateOriginalLinks(state.notes,state.settings,state.runs);validateTranscriptLinks(state.notes,state.runs);validatePdfLinks(state.notes,state.runs);validateOcrLinks(state.notes,state.runs);validateVisionLinks(state.notes,state.runs);for(const {dialogue} of dialogues){validateVoiceInputs(dialogue,state.runs);validateInputReadings(dialogue,state.notes,state.runs);}
+ jsonOnly(state);checkNotes(state.notes);entries(state.settings);entries(state.runs);
+ const dialogues=conversationDialogueEntries(state.settings);
+ const originals=validateOriginalLinks(state.notes,state.settings,state.runs);
+ validateTranscriptLinks(originals);
+ validatePdfLinks(originals);
+ validateOcrLinks(originals);
+ validateVisionLinks(originals);
+ for(const {dialogue} of dialogues){
+  validateVoiceInputs(dialogue,originals);
+  validateInputReadings(dialogue,originals);
+ }
  validateTurnActivityBackup(state.settings,state.runs);
- const notesById=new Map<string,any>();for(const note of state.notes)if(!notesById.has(note.id))notesById.set(note.id,note);
+ const {notesById}=originals;
  const checkSourceRefs=createHistoricalSourceRefsValidator(state.notes);
  for(const n of state.notes){validateDialogueCopyRecord(n);const path=notePath(n),group=preferenceGroup(path);
   if(n.ui?.managed&&group)parsePreference(group,latest(n).body);

@@ -100,7 +100,7 @@ test('validateHistoricalSourceRefs and createHistoricalSourceRefsValidator valid
  assert.throws(() => check(['not-an-object']), /Invalid backup source reference/);
 });
 
-test('validateOriginalLinks validates text and binary assets without retaining binary bytes in verifiedBytes', async () => {
+test('original validation retains encoded metadata only, even for text payloads', async () => {
  const textAsset = await prepareOriginal(new File(['Hello text'], 'hello.txt', {type: 'text/plain'}));
  const binAsset = await prepareOriginal(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'pixel.png', {type: 'image/png'}));
  const notes = [originalNote(textAsset), originalNote(binAsset)];
@@ -108,10 +108,18 @@ test('validateOriginalLinks validates text and binary assets without retaining b
   {key: originalKey(textAsset.id), value: textAsset},
   {key: originalKey(binAsset.id), value: binAsset}
  ];
- assert.doesNotThrow(() => validateOriginalLinks(notes, [], runs));
+ const links = validateOriginalLinks(notes, [], runs);
+ for (const asset of [textAsset, binAsset]) {
+  const snapshot = links.get(asset.id);
+  assert.notEqual(snapshot, asset);
+  assert.ok(Object.isFrozen(snapshot));
+  assert.deepEqual(snapshot, asset);
+  assert.ok(!Object.isFrozen(asset));
+ }
 
  const src = fs.readFileSync(new URL('../src/original-assets.ts', import.meta.url), 'utf8');
- assert.match(src, /if\s*\(\s*value\.kind\s*===\s*'text'\s*\)\s*verifiedBytes\.set\(/);
+ assert.doesNotMatch(src, /verifiedBytes|(?:Weak)?Map<[^>]*Uint8Array/);
+ assert.match(src, /originalNoteWithBytes\(asset,bytes\)/);
 });
 
 test('KnowledgeStore guards open()/close() race with openEpoch and closes stale IDBDatabase', () => {

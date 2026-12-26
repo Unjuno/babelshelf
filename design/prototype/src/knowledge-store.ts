@@ -37,7 +37,7 @@ import type {RunCompletion} from './task-run-contract.ts';
 import {applyCorrection,undoCorrection,correctionProposalHash,type CorrectionProposal,type CorrectionReceipt} from './note-corrections.ts';
 import {stateHash} from './backup-hash.ts';
 import type {StateSnapshot,RestoreMode,BackupRestoreReview} from './backup-contract.ts';
-import {originalNote,originalKey,readOriginal,validateOriginalLinks,type OriginalAsset} from './original-assets.ts';
+import {originalNote,originalKey,ORIGINAL_KEY_PREFIX,readOriginal,type OriginalAsset} from './original-assets.ts';
 import type {OriginalRef} from './original-ref-contract.ts';
 import {transcriptNote,type Transcript} from './speech-transcript.ts';
 import {validateDialogue,emptyDialogue} from './conversation.ts';
@@ -66,7 +66,7 @@ function readInputSubmissionSnapshot(tx:IDBTransaction,done:(value:StateSnapshot
  const settings=tx.objectStore('settings'),dialogue=settings.get('ui-v1-dialogue'),folders=settings.get('ui-v1-folders');
  dialogue.onsuccess=()=>{if(dialogue.result!==undefined)result.settings.push({key:'ui-v1-dialogue',value:dialogue.result});complete();};
  folders.onsuccess=()=>{if(folders.result!==undefined)result.settings.push({key:'ui-v1-folders',value:folders.result});complete();};
- const runs=tx.objectStore('runs'),originalRange=IDBKeyRange.bound('ui-v1-original-','ui-v1-original-\uffff');
+ const runs=tx.objectStore('runs'),originalRange=IDBKeyRange.bound(ORIGINAL_KEY_PREFIX,originalKey('\uffff'));
  const keys=runs.getAllKeys(originalRange),values=runs.getAll(originalRange);
  const finishRuns=()=>{if(keys.readyState==='done'&&values.readyState==='done')result.runs=keys.result.map((key,i)=>({key:key as string,value:values.result[i]}));};
  keys.onsuccess=()=>{finishRuns();complete();};values.onsuccess=()=>{finishRuns();complete();};
@@ -419,7 +419,7 @@ export class KnowledgeStore {
      if(!turnIds.size){after();return;}
      for(const turnId of turnIds){runs.delete(turnActivityMetaKey(turnId));const pagePrefix=turnActivityPagePrefix(turnId),indexPrefix=turnActivityIndexPrefix(turnId);runs.delete(IDBKeyRange.bound(pagePrefix,pagePrefix+'\uffff'));runs.delete(IDBKeyRange.bound(indexPrefix,indexPrefix+'\uffff'));}
      const cursor=runs.openKeyCursor();let checks=0,cursorDone=false;const maybeDone=()=>{if(cursorDone&&checks===0)after();};
-     cursor.onsuccess=()=>{const c=cursor.result;if(!c){cursorDone=true;maybeDone();return;}const key=c.key;if(typeof key==='string'&&!key.startsWith('ui-v1-original-')&&!key.startsWith('ui-v1-turn-activity-')){checks++;const req=runs.get(key);req.onsuccess=()=>{try{const value=req.result;if(turnIds.has(value?.turnId)&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type))runs.delete(key);}finally{checks--;maybeDone();}};req.onerror=()=>{checks--;maybeDone();}}c.continue();};
+     cursor.onsuccess=()=>{const c=cursor.result;if(!c){cursorDone=true;maybeDone();return;}const key=c.key;if(typeof key==='string'&&!key.startsWith(ORIGINAL_KEY_PREFIX)&&!key.startsWith('ui-v1-turn-activity-')){checks++;const req=runs.get(key);req.onsuccess=()=>{try{const value=req.result;if(turnIds.has(value?.turnId)&&['turn-activity-meta','turn-activity-page','turn-activity-index'].includes(value?.type))runs.delete(key);}finally{checks--;maybeDone();}};req.onerror=()=>{checks--;maybeDone();}}c.continue();};
      cursor.onerror=()=>fail(Error('Conversation state unavailable'));
     };
     if(id===expected.activeId){if(expected.sessions.length===1)throw Error('Create another conversation before deleting the last conversation');if(!replacementId)throw Error('Choose another conversation first');const replacement=settings.get(conversationDialogueKey(replacementId));replacement.onsuccess=()=>{try{

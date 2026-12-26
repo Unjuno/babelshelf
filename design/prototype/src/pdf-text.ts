@@ -1,4 +1,4 @@
-import {readOriginal,originalRef,type OriginalAsset} from './original-assets.ts';
+import {OriginalLinkIndex,originalRef,type OriginalAsset} from './original-assets.ts';
 import type {OriginalRef} from './original-ref-contract.ts';
 import {ocrManifest,ocrModelPins,ocrFiles,type OcrLanguage} from './ocr-assets.ts';
 // @ts-expect-error Canonical baseline is JavaScript.
@@ -36,9 +36,9 @@ export function makePdfText(asset:OriginalAsset,totalPages:number,pages:PdfPage[
  let cursor=0;const mapped=pages.map((p,i)=>{if(i)cursor+=2;const start=cursor;cursor+=p.text.length;return {...structuredClone(p),start,end:cursor};});
  const value:PdfText={schema:pages.some(p=>p.ocr!==undefined)?2:1,processor:PDF_PROCESSOR,original:originalRef(asset),totalPages,status:pages.length===totalPages?'complete':'partial',text:pages.map(p=>p.text).join('\n\n'),pages:mapped};validatePdfText(value,asset);return value;
 }
-export function validatePdfText(v:PdfText,asset:OriginalAsset){
+export function validatePdfText(v:PdfText,asset:OriginalAsset,links?:OriginalLinkIndex){
  if(!v?.original)throw Error('PDF extraction metadata invalid');
- readOriginal(asset,v.original);
+ OriginalLinkIndex.verify(asset,v.original,links);
  if(!isPdf(asset)||![1,2].includes(v?.schema)||v.processor!==PDF_PROCESSOR||!Number.isInteger(v.totalPages)||v.totalPages<1||v.totalPages>5000||!Array.isArray(v.pages)||!v.pages.length||v.pages.length>Math.min(PDF_MAX_PAGES,v.totalPages)||v.status!==(v.pages.length===v.totalPages?'complete':'partial')||typeof v.text!=='string'||/[\uD800-\uDFFF]/u.test(v.text)||v.text.includes('\0')||v.text.length>PDF_MAX_TEXT)throw Error('PDF extraction metadata invalid');
  if(v.schema===1&&v.pages.some(p=>p?.ocr!==undefined)||v.schema===2&&!v.pages.some(p=>p?.ocr!==undefined))throw Error('PDF OCR schema invalid');
  for(const p of v.pages)if(p?.ocr!==undefined)validatePdfOcr(p.ocr);
@@ -46,12 +46,12 @@ export function validatePdfText(v:PdfText,asset:OriginalAsset){
  if(v.pages.map(p=>p.text).join('\n\n')!==v.text)throw Error('PDF extraction text invalid');
 }
 export function pdfTextNote(id:string,asset:OriginalAsset,v:PdfText){validatePdfText(v,asset);if(!v.text.trim())throw Error('No PDF text found');return {...createNote({path:'Attachments/PDF-'+id+'.md',title:asset.name+' text',body:v.text}),id,mediaSource:originalRef(asset),pdfText:structuredClone(v)};}
-export function validatePdfLinks(notes:any[],runs:{key:string;value:any}[]){
- for(const n of notes)if(n.pdfText){
+export function validatePdfLinks(links:OriginalLinkIndex){
+ for(const n of links.notesById.values())if(n.pdfText){
   const id=typeof n.mediaSource?.id==='string'&&n.mediaSource.id?n.mediaSource.id:'';
-  const asset=id?runs.find(r=>r.value?.type==='original-asset'&&r.value.id===id)?.value:undefined;
+  const asset=id?links.get(id):undefined;
   if(!asset||n.transcription||n.ocrText||n.visionText||n.originalAsset||n.id===asset.id)throw Error('PDF original unavailable');
-  validatePdfText(n.pdfText,asset);
+  validatePdfText(n.pdfText,asset,links);
   if(JSON.stringify(n.mediaSource)!==JSON.stringify(n.pdfText.original)||!Array.isArray(n.revisions)||n.revisions[0]?.body!==n.pdfText.text)throw Error('PDF original text changed');
  }
 }

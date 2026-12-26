@@ -1,5 +1,5 @@
 import {visionManifest} from './vision-assets.ts';
-import {originalRef,readOriginal,type OriginalAsset} from './original-assets.ts';
+import {originalRef,OriginalLinkIndex,type OriginalAsset} from './original-assets.ts';
 import type {OriginalRef} from './original-ref-contract.ts';
 import {videoFramePlan,validateSampledFrame,type VideoFramePlan} from './video-frame-plan.ts';
 import {validateTranscript,type Transcript} from './speech-transcript.ts';
@@ -22,9 +22,9 @@ export function makeVideoVisionText(asset:OriginalAsset,prompt:string,plan:Video
  const value:VideoVisionText={schema:2,scope:'sampled-video',model:identity.model,revision:identity.revision,runtime:identity.runtime,original:originalRef(asset),prompt,width:plan.width,height:plan.height,plan:structuredClone(plan),audio:structuredClone(audio),...render(frames,audio)};
  validateVideoVisionText(value,asset);return value;
 }
-export function validateVideoVisionText(value:VideoVisionText,asset:OriginalAsset){
+export function validateVideoVisionText(value:VideoVisionText,asset:OriginalAsset,links?:OriginalLinkIndex){
  if(!value?.original)throw Error('Video observation metadata invalid');
- readOriginal(asset,value.original);
+ OriginalLinkIndex.verify(asset,value.original,links);
  if(asset.kind!=='video'||value.schema!==2||value.scope!=='sampled-video'||!validVisionModelIdentity(value)||typeof value.prompt!=='string'||!value.prompt.trim()||value.prompt.length>2000||typeof value.text!=='string'||value.text.length>50000||value.text.includes('\0'))throw Error('Video observation metadata invalid');
  const p=value.plan,reconstructed=videoFramePlan({trackId:p?.trackId,start:p?.startUs/1e6,end:p?.endUs/1e6,width:p?.width,height:p?.height});
  if(JSON.stringify(p)!==JSON.stringify(reconstructed)||value.width!==p.width||value.height!==p.height||!Array.isArray(value.frames)||value.frames.length!==p.timestampsUs.length)throw Error('Video observation plan invalid');
@@ -33,7 +33,7 @@ export function validateVideoVisionText(value:VideoVisionText,asset:OriginalAsse
   validateSampledFrame(p,f.requestedUs,{timestamp:f.timestampUs/1e6,duration:f.durationUs/1e6,width:f.width,height:f.height});
   if(f.requestedUs!==p.timestampsUs[i]||typeof f.text!=='string'||!f.text.trim()||f.text.length>16000||f.text.includes('\0')||typeof f.imageSha256!=='string'||!/^[a-f0-9]{64}$/.test(f.imageSha256))throw Error('Video frame observation invalid');
  }
- if(value.audio?.status==='processed')validateTranscript(value.audio.value,asset);
+ if(value.audio?.status==='processed')validateTranscript(value.audio.value,asset,links);
  else if(!value.audio||!['not-selected','not-prepared','no-audio-track','too-long'].includes(value.audio.status)||Object.keys(value.audio).join(',')!=='status')throw Error('Video audio coverage invalid');
  const rendered=render(value.frames.map(({start,end,...frame})=>frame),value.audio);
  if(rendered.text!==value.text||JSON.stringify(rendered.frames)!==JSON.stringify(value.frames)||rendered.audioStart!==value.audioStart)throw Error('Video observation text ranges invalid');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareOriginal,originalNote,originalKey} from '../src/original-assets.ts';
+import {OriginalLinkIndex,prepareOriginal,originalNote,originalKey} from '../src/original-assets.ts';
 import {videoFramePlan} from '../src/video-frame-plan.ts';
 import {makeVideoVisionText,videoVisionCitationRange} from '../src/video-observations.ts';
 import {visionTextNote,validateVisionLinks} from '../src/vision-text.ts';
@@ -17,8 +17,8 @@ const fixture=async()=>{
 };
 test('sampled observations remain separate original-linked files and survive full backup validation',async()=>{
  const {asset,plan,frames}=await fixture(),value=makeVideoVisionText(asset,'What colors are visible?',plan,frames,{status:'not-selected'}),reading={id:'observations',kind:'vision',value},runs=[{key:originalKey(asset.id),value:asset}],notes=[originalNote(asset),...buildInputReadings([reading],runs)];
- validateVisionLinks(notes,runs);const dialogue={schema:1,revision:1,compaction:null,turns:[{id:'turn',user:'Colors?',attachments:[{id:asset.id,name:asset.name,kind:'video',status:readingStatus(reading,false),asset:value.original,reading:readingRef(reading)}]}]};
- validateInputReadings(dialogue,notes,runs);assert.match(readingStatus(reading,false),/sampled/i);assert.match(readingEvidence(notes,[readingRef(reading)],'colors')[0].coverage,/sampled.*audio not processed/i);
+ validateVisionLinks(new OriginalLinkIndex(notes,runs));const dialogue={schema:1,revision:1,compaction:null,turns:[{id:'turn',user:'Colors?',attachments:[{id:asset.id,name:asset.name,kind:'video',status:readingStatus(reading,false),asset:value.original,reading:readingRef(reading)}]}]};
+ validateInputReadings(dialogue,new OriginalLinkIndex(notes,runs));assert.match(readingStatus(reading,false),/sampled/i);assert.match(readingEvidence(notes,[readingRef(reading)],'colors')[0].coverage,/sampled.*audio not processed/i);
  const evidence=readingEvidence(notes,[readingRef(reading)],'colors');assert.equal(evidence[0].quote,frames[0].text);assert.equal(evidence[0].start,value.frames[0].start);assert.match(evidence[0].coverage,/2\.000 s/);
  for(const hit of evidence){assert.equal(value.text.slice(hit.start,hit.end),hit.quote);assert.doesNotMatch(hit.quote,/frames only|not inspected|Audio not processed/);}
  const restored=await parseStateBackup(JSON.stringify(await makeStateBackup({notes,settings:[{key:'ui-v1-dialogue',value:dialogue}],runs})));
@@ -30,7 +30,7 @@ test('sampled observations remain separate original-linked files and survive ful
 test('video observation metadata cannot invent timing, model pins or source text',async()=>{
  const {asset,plan,frames}=await fixture(),value=makeVideoVisionText(asset,'Describe',plan,frames,{status:'not-selected'}),note=visionTextNote('observations',asset,value),runs=[{key:originalKey(asset.id),value:asset}];
  assert.equal(value.model,visionManifest.id);assert.equal(value.revision,visionManifest.revision);
- for(const mutate of [v=>v.frames[0].timestampUs=8000000,v=>v.frames[0].start++,v=>v.plan.trackId=-1,v=>v.revision='main',v=>v.text+=' invented',v=>v.original.sha256='a'.repeat(64)]){const changed=structuredClone(note);mutate(changed.visionText);assert.throws(()=>validateVisionLinks([changed],runs));}
+ for(const mutate of [v=>v.frames[0].timestampUs=8000000,v=>v.frames[0].start++,v=>v.plan.trackId=-1,v=>v.revision='main',v=>v.text+=' invented',v=>v.original.sha256='a'.repeat(64)]){const changed=structuredClone(note);mutate(changed.visionText);assert.throws(()=>validateVisionLinks(new OriginalLinkIndex([changed],runs)));}
  assert.throws(()=>makeVideoVisionText(asset,'Describe',plan,frames.slice(1),{status:'not-selected'}),/invalid/i);
 });
 test('audio transcript is an independently pinned optional source, not a visual model assertion',async()=>{
@@ -44,5 +44,5 @@ test('audio transcript is an independently pinned optional source, not a visual 
  const answer=await groundedAnswer({store:{all:async()=>state.notes,search:async()=>[]},engine},{model:'local',question:'What is spoken in the attached video? Use only the audio.',mode:'answer',scope:{kind:'attachments',readings:[{kind:'video-audio',noteId:note.id,revision:1}]},context:{summary:'Earlier red card',recent:[{id:'old',user:'A green card',answer:'A blue card'}],refs:[]}});
  assert.equal(answer.sources[0].quote,'Controlled spoken words.');assert.doesNotMatch(prompt,/red card|green card|blue card/i);
  const noAudio=visionTextNote('no-audio',asset,makeVideoVisionText(asset,'Describe',plan,frames,{status:'not-selected'}));assert.throws(()=>readingEvidence([originalNote(asset),noAudio],[{kind:'video-audio',noteId:noAudio.id,revision:1}],'spoken'),/Audio-only transcript unavailable/);
- const tampered=structuredClone(note);tampered.visionText.audio.value.original.sha256='f'.repeat(64);assert.throws(()=>validateVisionLinks([tampered],state.runs));
+ const tampered=structuredClone(note);tampered.visionText.audio.value.original.sha256='f'.repeat(64);assert.throws(()=>validateVisionLinks(new OriginalLinkIndex([tampered],state.runs)));
 });
