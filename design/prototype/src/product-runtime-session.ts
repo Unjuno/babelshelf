@@ -13,6 +13,8 @@ type Options={
 type Request={
  controller:AbortController;
  acquire:boolean;
+ foreground:boolean;
+ observers:Set<(value:ProductRuntimeProgress)=>void>;
  label:string;
  result:Promise<ProductRuntimeResult>;
 };
@@ -107,11 +109,12 @@ export function createProductRuntimeSession(publish:(view:RuntimeSnapshot)=>void
     request.label=productRuntimeProgressLabel(value);
     emit();
    }
+   for(const notify of [...request.observers])notify(value);
    onProgress?.(value);
   };
   // Register before invoking any worker or preflight, including synchronous failures.
   const request:Request={
-   controller,acquire,label:foreground?(acquire?'Preparing ':'Checking ')+role+' runtime':'',
+   controller,acquire,foreground,observers:new Set(),label:foreground?(acquire?'Preparing ':'Checking ')+role+' runtime':'',
    result:Promise.resolve().then(async()=>{
     try{
      controller.signal.throwIfAborted();
@@ -149,19 +152,44 @@ export function createProductRuntimeSession(publish:(view:RuntimeSnapshot)=>void
   return start(role,false,false,{});
  }
 
+ // A local check can observe a transfer, but owns neither its cancellation nor its download bytes.
+ async function join(role:ProductRuntimeRole,request:Request,{signal,onProgress,onPrepared}:Options){
+  const notify=(value:ProductRuntimeProgress)=>{
+   if(!request.observers.has(notify))return;
+   try{onProgress?.(value);}catch{/* A display failure must not affect other observers. */}
+  };
+  const leave=()=>{
+   signal?.removeEventListener('abort',abort);
+   if(!request.observers.delete(notify))return;
+   if(active.get(role)===request&&!request.foreground&&!request.observers.size){
+    request.label='';
+    emit();
+   }
+  };
+  const abort=()=>{leave();cancelWait(stopped());};
+  let cancelWait:(reason:Error)=>void;
+  request.observers.add(notify);
+  try{
+   const result=await new Promise<ProductRuntimeResult>((resolve,reject)=>{
+    cancelWait=reject;
+    signal?.addEventListener('abort',abort,{once:true});
+    request.result.then(resolve,reject);
+    if(!request.label){
+     request.label='Checking '+role+' runtime';
+     emit();
+    }
+   });
+   if(signal?.aborted)throw stopped();
+   onPrepared?.(request.acquire?{...result,downloadedBytes:0}:result);
+  }finally{leave();}
+ }
+
  async function ensure(role:ProductRuntimeRole,acquire:boolean,options:Options={}):Promise<void>{
   const {onProgress,onPrepared,signal,forceCheck=false}=options;
   if(signal?.aborted)throw stopped();
   const pending=active.get(role);
   const simple=!onProgress&&!onPrepared&&!signal;
-  if(pending&&!acquire&&simple){
-   if(!pending.label){
-    pending.label='Checking '+role+' runtime';
-    emit();
-   }
-   await pending.result;
-   return;
-  }
+  if(pending&&!acquire)return join(role,pending,options);
   if(simple&&canReusePreparedRuntime(status[role]==='ready',forceCheck))return;
   if(pending)detach(role,stopped());
   await start(role,acquire,true,options);
