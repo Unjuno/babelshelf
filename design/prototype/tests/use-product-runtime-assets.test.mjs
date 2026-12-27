@@ -242,3 +242,76 @@ test('cancel aborts all concurrent role acquisitions',async()=>{
   await assert.rejects(p2,/Stopped/);
  }finally{probe.cleanup();}
 });
+
+test('a diagnostic check shares preparation through first claim and counts no downloads of its own',async t=>{
+ const prep=deferred(),seen=[];
+ let transfer,checks=0;
+ const probe=hookHarness({prepareImpl:(_,opts)=>{transfer=opts;return prep.promise;},verifyImpl:async()=>{checks++;}});
+ t.after(probe.cleanup);
+ const api=probe.render();
+ const owner=api.ensure('speech',true,{onPrepared:r=>seen.push(r.downloadedBytes)});
+ await Promise.resolve();
+ const stop=new AbortController();
+ const canceled=api.ensure('speech',false,{signal:stop.signal,onProgress:()=>seen.push('late'),onPrepared:()=>seen.push('late')});
+ const joined=api.ensure('speech',false,{forceCheck:true,onProgress:p=>seen.push(p.bytes),onPrepared:r=>seen.push(r.downloadedBytes)});
+ stop.abort();
+ await assert.rejects(canceled,{code:'stopped'});
+ probe.fireControllerChange({});
+ transfer.onProgress({role:'speech',status:'progress',bytes:10,completed:0,total:1});
+ prep.resolve({role:'speech',status:'prepared',assets:1,bytes:25,downloadedBytes:25});
+ await Promise.all([owner,joined]);
+ assert.equal(transfer.signal.aborted,false);
+ assert.equal(checks,0);
+ assert.deepEqual(seen,[10,25,0]);
+ assert.equal(probe.render().status.speech,'ready');
+});
+
+test('leaving a shared background check releases foreground Stop and preserves the real failure',async t=>{
+ const gate=deferred();
+ const probe=hookHarness({verifyImpl:()=>gate.promise});
+ t.after(probe.cleanup);
+ const api=probe.render(),stop=new AbortController();
+ const background=api.verify('ocr');
+ const first=api.ensure('ocr',false,{signal:stop.signal});
+ const second=api.ensure('ocr',false,{onPrepared:()=>assert.fail('not ready')});
+ stop.abort();
+ await assert.rejects(first,{code:'stopped'});
+ assert.match(probe.render().progress,/Checking/);
+ gate.reject(Error('worker unavailable'));
+ await Promise.all([background,second].map(p=>assert.rejects(p,/worker unavailable/)));
+ assert.equal(probe.render().status.ocr,'unavailable');
+ const next=deferred(),controller=new AbortController();
+ const other=hookHarness({verifyImpl:()=>next.promise});
+ t.after(other.cleanup);
+ const check=other.render().verify('ocr');
+ const load=other.render().ensure('ocr',false,{signal:controller.signal});
+ controller.abort();
+ await assert.rejects(load,{code:'stopped'});
+ assert.equal(other.render().cancel(),false);
+ assert.equal(other.render().progress,'');
+ next.resolve({role:'ocr',status:'prepared',assets:1,bytes:25});
+ await check;
+});
+
+test('first controller sends one preparation message even when Full cycle begins during install',{timeout:5000},async t=>{
+ const container=Object.assign(new EventTarget(),{controller:null});
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:container}});
+ t.after(()=>{if(previous)Object.defineProperty(globalThis,'navigator',previous);else delete globalThis.navigator;});
+ const session=createProductRuntimeSession(()=>{});
+ t.after(session.observe(container));
+ const messages=[],progress=[];
+ const owner=session.ensure('text-lfm3',true);
+ await Promise.resolve();
+ const check=session.ensure('text-lfm3',false,{signal:new AbortController().signal,onProgress:p=>progress.push(p.bytes)});
+ container.controller={postMessage({type,acquire,role},[port]){
+  messages.push([type,acquire,role]);
+  port?.postMessage({role,status:'progress',bytes:10,completed:0,total:1});
+  port?.postMessage({role,status:'prepared',bytes:20,assets:1,downloadedBytes:20});
+  port?.close();
+ }};
+ container.dispatchEvent(new Event('controllerchange'));
+ await Promise.all([owner,check]);
+ assert.deepEqual(messages,[['prepare-product-assets',true,'text-lfm3']]);
+ assert.deepEqual(progress,[10]);
+});

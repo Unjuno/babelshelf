@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A477 | Share runtime preparation with local diagnostic checks | A role owns one active operation. A local check with progress or cancellation joins it and accounts for no transfer of its own. | See ADR-A477 and the A477 [test results](TEST-RESULTS.txt). |
 | A476 | Record requested GGUF batch sizes beside runtime measurements | Record requested logical and physical batch limits from the actual load options, independently of the reported thread pool, processed tokens and observed layers. | See ADR-A476 and the A476 [test results](TEST-RESULTS.txt). |
 | A475 | Budget remaining pinned model bytes consistently in device checks | Preparation, update disclosure and Check device use the same committed range projection. A storage estimate remains advisory. | See ADR-A475 and the A475 [test results](TEST-RESULTS.txt). |
 | A474 | Make shared multipart worker scheduling deterministic in CI | Two controlled fetch barriers exercise both completion orders without assuming which caller wins the network race. | See ADR-A474 and the A474 [test results](TEST-RESULTS.txt). |
@@ -259,6 +260,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A477 · Share runtime preparation with local diagnostic checks
+
+Full cycle supplies progress, completion and an abort signal even for its local check. Treating those arguments as a new request detached an explicit preparation, including while waiting for the first app worker. Running a second check after installation would reread verified assets. The session instead shares the active result and fans out future progress. A departing observer removes only its subscription. A background probe returns to background when the last foreground observer leaves. Explicit replacement, owner cancellation and worker replacement retain their existing authority. Keeping this in the session avoids separate cancellation policies in Settings, diagnostics and submission.
 
 ## ADR-A476 · Record requested GGUF batch sizes beside runtime measurements
 
