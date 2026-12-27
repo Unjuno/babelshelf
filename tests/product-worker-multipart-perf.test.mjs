@@ -165,15 +165,14 @@ test('multipart WASM preparation avoids redundant per-part and whole-file SHA-25
   }
 });
 
-test('concurrent prepare-product-assets jobs sharing multipart WASM do not delete in-use parts out from under each other', async () => {
+for (const firstRole of ['speech', 'ocr']) {
+ test(`concurrent multipart WASM preparation preserves in-use parts when ${firstRole} finishes first`, {timeout: 10000}, async t => {
   const { part1, part2, file } = makeMultipartAsset();
   const caches = storage();
-
-  let releaseSecondJobPart2;
-  const secondJobAtPart2 = new Promise(resolve => { releaseSecondJobPart2 = resolve; });
+  const arrivals = [Promise.withResolvers(), Promise.withResolvers()];
+  const releases = [Promise.withResolvers(), Promise.withResolvers()];
   let part2FetchCount = 0;
-  let resumeSecondJobPart2;
-  const holdSecondJobPart2 = new Promise(resolve => { resumeSecondJobPart2 = resolve; });
+  t.after(() => { for (const gate of releases) gate.resolve(); });
 
   const { handlers } = runWorker({
     files: [file],
@@ -183,35 +182,38 @@ test('concurrent prepare-product-assets jobs sharing multipart WASM do not delet
       const href = typeof url === 'string' ? url : url.url;
       if (href.endsWith('-0000.bin')) return new Response(part1);
       if (href.endsWith('-0001.bin')) {
-        part2FetchCount++;
-        if (part2FetchCount === 2) {
-          releaseSecondJobPart2();
-          await holdSecondJobPart2;
-        }
+        const index = part2FetchCount++;
+        arrivals[index].resolve();
+        await releases[index].promise;
         return new Response(part2);
       }
       return new Response('missing', { status: 404 });
     },
   });
 
-  const jobA = prepare(handlers, { role: 'speech', operationId: 'op-race-A12345', clientId: 'tab-1' });
-  const jobB = prepare(handlers, { role: 'ocr', operationId: 'op-race-B12345', clientId: 'tab-2' });
-
-  // Wait until Job B is actively fetching part 2 while Job A finishes and attempts cleanup.
-  await secondJobAtPart2;
-  await jobA.work;
-  assert.equal(jobA.messages.at(-1).status, 'prepared');
-
-  // Parts must still exist while Job B holds activePartRefs.
+  // Assign each fetch to a known job before starting the next one. Both
+  // must hold part references before either is allowed to finish.
+  const jobs = [];
+  for (const role of ['speech', 'ocr']) {
+    const index = jobs.length;
+    const job = prepare(handlers, { role, operationId: 'op-race-' + role, clientId: 'tab-' + index });
+    jobs.push(job);
+    const arrived = await Promise.race([arrivals[index].promise.then(() => true), job.work.then(() => false)]);
+    assert.ok(arrived, role + ' stopped before fetching part 2');
+  }
+  const first = firstRole === 'speech' ? 0 : 1;
+  releases[first].resolve();
+  await jobs[first].work;
+  assert.equal(jobs[first].messages.at(-1).status, 'prepared');
   const pool = await caches.open('babelshelf-product-assets-v1');
   assert.ok(await pool.match(`${origin}/.babelshelf-app-assets/${file.parts[0].sha256}`));
 
-  resumeSecondJobPart2();
-  await jobB.work;
-  assert.equal(jobB.messages.at(-1).status, 'prepared');
-
-  // After both jobs finish, all part entries are cleaned up.
+  releases[1 - first].resolve();
+  await jobs[1 - first].work;
+  assert.equal(jobs[1 - first].messages.at(-1).status, 'prepared');
+  assert.equal(part2FetchCount, 2);
   for (const part of file.parts) {
     assert.equal(await pool.match(`${origin}/.babelshelf-app-assets/${part.sha256}`), undefined);
   }
-});
+ });
+}

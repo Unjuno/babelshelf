@@ -3563,3 +3563,6 @@ After explicit update to 1d55284c31417e8c the Q4 inventory matched. Chat (28.7 s
 
 2026-12-27 JST · Integration through #470
 #469 at dceea9fa passed all 20 PR steps (52028218739), merged as 2c6322cf. #470 at 02ac9407 passed all 20 PR steps (52030322309), merged as fdc63602. Both merged trees equaled the reviewed candidates. Post-merge runs are separate from PR acceptance. A473 at c55617b5 passed all 2,525 prototype tests on Windows. Public release and phone gates remain open.
+
+2026-12-27 JST · A474 · Shared multipart test liveness
+Post-merge run 52030297168 was cancelled when main advanced. The last completed test in the core log preceded the multipart suite. Reversing the original two jobs in a local probe showed OCR finishing while the test awaited blocked speech. This proves a test deadlock was possible, not which event caused the hosted delay. Windows Node 24.22.2 passed both controlled completion orders, 76 product-worker checks, 330 root tests and npm run check. The independent A472 full Windows test:quality run on 6c743af016081a4a completed including offline standalone startup and four verified backup archives.

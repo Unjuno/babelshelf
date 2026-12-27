@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A474 | Make shared multipart worker scheduling deterministic in CI | Two controlled fetch barriers exercise both completion orders without assuming which caller wins the network race. | See ADR-A474 and the A474 [test results](TEST-RESULTS.txt). |
 | A473 | Keep validated evidence refusals when their prose leaks a source label | The Memory binder discards the entire unsafe explanation and keeps only the validated insufficient-evidence outcome. Existing revision checks still run before display. | See ADR-A473 and the A473 [test results](TEST-RESULTS.txt). |
 | A472 | Count only searchable notes in the index build receipt | A note with no passages contributes neither a source nor a write. Previous derived rows are retired through the normal stale-record batch. | See ADR-A472 and the A472 [test results](TEST-RESULTS.txt). |
 | A471 | Use the same passage ranges for Search readiness and reuse | The Search service owns passage coverage for both indexing and the Settings probe. The runtime only reads source views and metadata. | See ADR-A471 and the A471 [test results](TEST-RESULTS.txt). |
@@ -256,6 +257,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A474 · Make shared multipart worker scheduling deterministic in CI
+
+The former test held the second request but always awaited the speech job, which could itself be held. Assign each arrival before starting the next job, verify overlap and release one job at a time. Both orders must preserve the first part while in use, prepare both roles, and clean up after the last release. A bounded timeout and teardown prevent stalled jobs from consuming the workflow budget. No production scheduling changes.
 
 ## ADR-A473 · Keep validated evidence refusals when their prose leaks a source label
 
