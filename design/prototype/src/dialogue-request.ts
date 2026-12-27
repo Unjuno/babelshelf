@@ -20,7 +20,7 @@ export function requestNamesEarlierDialogue(question:string){
  * original prompt for generation, evidence checks and stored receipts. */
 export function withoutReplyFormat(question:string){
  return question.normalize('NFKC').trim()
-  .replace(/(?:[.!?]\s+(?:please\s+)?(?:reply|respond|answer)\s+(?:(?:with|in)\s+)?(?:(?:just|only)\s+)?(?:(?:its|the|a|one)\s+)?(?:(?:short|brief|single)\s+)?(?:city\s+name|name|answer|result|value|number|city|phrase|sentence)(?:\s+only)?[.!?]?|[?。!]\s*(?:都市名|地名|名前|答え|数字|数値)(?:だけ|のみ)(?:で)?[。.!?]?)$/iu,'');
+  .replace(/(?:[.!?]\s+(?:please\s+)?(?:reply|respond|answer|give)\s+(?:(?:with|in)\s+)?(?:(?:just|only)\s+)?(?:(?:its|the|a|one)\s+)?(?:(?:short|brief|single)\s+)?(?:city\s+name|name|answer|result|value|number|city|phrase|sentence)(?:\s+only)?[.!?]?|[?。!]\s*(?:都市名|地名|名前|答え|数字|数値)(?:だけ|のみ)(?:で)?(?:答えて(?:ください|下さい)?)?[。.!?]?)$/iu,'');
 }
 export function isAnswerDirective(text:string){
  return /^(?:please\s+)?(?:name|identify|state|list|define|explain|describe)\s+(?:me\s+)?(?:the\s+)?[\p{L}\p{N}][\p{L}\p{N}'’ ,:-]{1,140}[.!?]?$/iu.test(text);
