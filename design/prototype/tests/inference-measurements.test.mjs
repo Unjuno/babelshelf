@@ -113,3 +113,24 @@ test('Stop retains measured prefill work only once and separates a requested cac
  assert.equal(usage.runtimePromptCacheMode,'mixed');
  assert.equal(usage.promptTokens,undefined);
 });
+
+test('late result and streamed execution evidence reach one bounded Activity measurement',async()=>{
+ let now=0;
+ const usage={measuredModelCalls:0};
+ const runtime=createTurnInferenceBudget({maxGenerationTokens:null,maxGenerationMs:1000,now:()=>now}).wrap({
+  async generate(_m,_n,_format,_preview,progress){
+   progress({runtimeMetrics:{executionBackend:'webgpu',runtimePrefillMs:320,runtimeCachedTokens:64,outputTokens:2}});
+   now=1005;
+   return {text:'private draft',outputTokens:5,metrics:{runtimeDecodeMs:640,outputTokens:4}};
+  },
+ });
+ await assert.rejects(observeInference(runtime,usage).generate([],32),{cause:'time'});
+ assert.equal(usage.measuredModelCalls,1);
+ assert.equal(usage.executionBackend,'webgpu');
+ assert.equal(usage.runtimePrefillMs,320);
+ assert.equal(usage.runtimeDecodeMs,640);
+ assert.equal(usage.runtimeCachedTokens,64);
+ assert.equal(usage.outputTokens,5);
+ assert.equal(usage.lastGenerationProgress,undefined);
+ assert.doesNotMatch(JSON.stringify(usage),/private draft/);
+});

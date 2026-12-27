@@ -147,3 +147,38 @@ test('time-budget expiration preserves latest streamed runtimeMetrics on TurnInf
  expire();
  await assert.rejects(pending,error=>error instanceof TurnInferenceBudgetError&&error.cause==='time'&&error.runtimeMetrics?.executionBackend==='webgpu'&&error.runtimeMetrics?.runtimePrefillMs===150&&error.runtimeMetrics?.runtimeCachedTokens===32);
 });
+
+test('a settled generation cannot publish previews into a later pinned call',async()=>{
+ const previews=[],attempts=[];
+ const wrapped=createTurnInferenceBudget({maxGenerationTokens:null,maxGenerationMs:null}).wrap(engine(
+  (_m,_n,_f,emit)=>new Promise(resolve=>attempts.push({emit,resolve}))));
+ const launch=()=>wrapped.pin().generate([],32,undefined,text=>previews.push(text));
+ const first=launch();
+ attempts[0].emit('first');
+ attempts[0].resolve({text:'done'});
+ await first;
+ attempts[0].emit('after completion');
+ const second=launch();
+ attempts[0].emit('stale');
+ attempts[1].emit('second');
+ attempts[1].resolve({text:'done'});
+ await second;
+ assert.deepEqual(previews,['first','second']);
+});
+
+test('a late completion retains validated stream counters and replaces only reported fields',async()=>{
+ let time=0;
+ const wrapped=createTurnInferenceBudget({maxGenerationTokens:null,maxGenerationMs:1000,now:()=>time}).wrap(engine(
+  async(_m,_n,_f,_preview,progress)=>{
+   progress({runtimeMetrics:{executionBackend:'webgpu',runtimePrefillMs:410,runtimeCachedTokens:21,outputTokens:2}});
+   progress({runtimeMetrics:{runtimeCachedTokens:-1,outputTokens:3,rawPrompt:'private'}});
+   time=1001;
+   return {text:'discarded',metrics:{runtimeDecodeMs:560,outputTokens:4}};
+  }));
+ await assert.rejects(wrapped.generate([],32),error=>{
+  assert.ok(error instanceof TurnInferenceBudgetError);
+  assert.equal(error.cause,'time');
+  assert.deepEqual(error.runtimeMetrics,{executionBackend:'webgpu',runtimePrefillMs:410,runtimeCachedTokens:21,outputTokens:4,runtimeDecodeMs:560});
+  return true;
+ });
+});
