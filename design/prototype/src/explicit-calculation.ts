@@ -15,8 +15,8 @@ export function explicitCalculationInput(text:string):{expression:string;showExp
  if(japaneseSuffix){const expression=calculatorInput(japaneseSuffix[1]);return expression===null?null:{expression,showExpression:true};}
  // A complete arithmetic question is also an explicit calculation request.
  // Do not consume prose following it or infer operations from the conversation.
- const japaneseQuestion=input.trim().match(/^(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\s*)?([\d\s.+\-*/()×÷−eE]+?)\s*は(?:いくつ|何|なん|いくら)?[？?]\s*(?:答えは(?:数字|数値)だけ)?\s*&?$/u);
- if(japaneseQuestion){const expression=calculatorInput(japaneseQuestion[1]);return expression===null?null:{expression,showExpression:!/(?:答えは)?(?:数字|数値)だけ/u.test(japaneseQuestion[0])};}
+ const japaneseQuestion=input.trim().match(/^(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\s*)?([\d\s.+\-*/()×÷−eE]+?)\s*は(?:いくつ|何|なん|いくら)?[？?]\s*((?:答えは)?(?:数字|数値)(?:だけ|のみ)(?:で)?(?:答えて(?:ください|下さい)?)?[。.!！]?)?\s*&?$/u);
+ if(japaneseQuestion){const expression=calculatorInput(japaneseQuestion[1]);return expression===null?null:{expression,showExpression:!japaneseQuestion[2]};}
  // An explicitly denominated bill and whole-person divisor. No rounding or
  // additional action is inferred; the calculator reports its own precision.
  const split=input.replace(/，/g,',').trim().match(/^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*円を\s*(\d+)\s*人で割って(?:ください|下さい)?[？?。.!！]?$/u);
@@ -49,13 +49,12 @@ export function explicitCalculationInput(text:string):{expression:string;showExp
  // Its full grammar is bounded so a following save/delete action still routes
  // through the planner.
  const iconStripped=input.trim().replace(/^\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\s*/u,'');
- const numberOnly=iconStripped.match(/^(?:please\s+)?(?:use\s+(?:the\s+)?calculator\s+to\s+)?(?:calculate|compute|evaluate|work\s+out)\s+([\d\s.+\-*/()×÷−eE]+?)\s*&\s*(?:answer|reply)\s+with\s+(?:the\s+)?(?:number|result|answer)\s+only[.!?]?$/i);
- if(numberOnly){const expression=orderedCalculationInput('Calculate '+numberOnly[1].trim());return expression===null?null:{expression,showExpression:false};}
- // A complete expression followed only by an output-format directive is still
- // an exact local calculation request. Keep the directive grammar terminal so
- // requests that add a save/delete or other action cannot be truncated here.
- const bareNumberOnly=iconStripped.match(/^([\d\s.+\-*/()×÷−eE]+?)(?:[.!?])?\s+(?:please\s+)?(?:answer|reply)\s+with\s+(?:the\s+)?(?:number|numeric answer|result)\s+only[.!?]?$/i);
- if(bareNumberOnly){const expression=calculatorInput(bareNumberOnly[1].trim());return expression===null?null:{expression,showExpression:false};}
+ const numberOnly=iconStripped.match(/^(?:((?:please\s+)?(?:use\s+(?:the\s+)?calculator\s+to\s+)?(?:calculate|compute|evaluate|work\s+out))\s+)?([\d\s.+\-*/()×÷−eE]+?)(?:[.!?]?\s+|\s*&\s*)(?:please\s+)?(?:(?:answer|reply)\s+with\s+(?:the\s+)?(?:number|numeric answer|result|answer)\s+only|(?:give|return|show)\s+(?:just|only)\s+(?:the\s+)?(?:number|result|answer))[.!?]?$/i);
+ if(numberOnly){
+  const body=numberOnly[2].trim();
+  const expression=numberOnly[1]?orderedCalculationInput('Calculate '+body):calculatorInput(body);
+  return expression===null?null:{expression,showExpression:false};
+ }
  const wrapped=iconStripped.match(/^(?:please\s+)?(?:use\s+(?:the\s+)?calculator\s+to\s+)?(?:calculate|compute|evaluate|work\s+out)\s+([\d\s.+\-*/()×÷−eE]+?)(?:,\s*(?:and\s+)?(?:give|return|show)\s+(?:just|only)\s+(?:the\s+)?(?:result|answer))?[.!?]?$/i);
  if(!wrapped)return null;
  const expression=orderedCalculationInput('Calculate '+wrapped[1].trim());

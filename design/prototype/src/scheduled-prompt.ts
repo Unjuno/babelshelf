@@ -26,7 +26,10 @@ function allowsUnsourcedAnswer(question:string){
  const text=question.normalize('NFKC').trim();
  if(requestNamesAnswerSource(text)||requestNamesEarlierDialogue(text)||/\b(?:my|our)\b/iu.test(text))return false;
  const subject=withoutReplyFormat(text);
+ // A bounded geographic comparison can stand alone. Unqualified questions
+ // about people, events, codes and other local facts still require evidence.
  return isAnswerDirective(subject)
+  ||/^(?:what(?: is|'s)|which is) the (?:largest|smallest|highest|tallest|deepest|longest|widest) (?:ocean|continent|island|mountain|river|lake|desert|country|waterfall|sea)(?: on earth| in the world)?[?.!]?$/iu.test(subject)
   ||/^(?:(?:what is|what's) the capital of|where is (?:the )?capital of|name (?:the )?capital of|state (?:the )?capital of) [\p{L}][\p{L} .'-]{0,60}[?.!]?$/iu.test(subject)
   ||/^(?:quelle est|quelle ville est) la capitale de [\p{L}][\p{L} .'-]{0,60}[?.!]?$/iu.test(subject)
   ||/^[\p{L}][\p{L}・ー .'-]{0,40}の首都は(?:どこ|何処)?[ですか?。.!]*$/u.test(subject)

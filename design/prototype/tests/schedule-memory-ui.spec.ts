@@ -342,6 +342,10 @@ test('schedule editor previews the source requirement for the entire prompt with
   ['What is the capital of Finland according to my notes? Reply with only the city name.','Memory · A matching saved source is required.'],
   ['Run A — say hello briefly','Text model · No saved source required.'],
   ['Run B — 3+3','Calculator · No model or saved source required.'],
+  ['What is the largest ocean on Earth? Give just the name.','Text model · No saved source required.'],
+  ['日本の首都はどこですか？都市名だけで答えてください。','Text model · No saved source required.'],
+  ['🧮 3 + 4 & give only the number','Calculator · No model or saved source required.'],
+  ['Which is the largest ocean in my notes?','Memory · A matching saved source is required.'],
   ['Note: keep this locally','Scheduled work is read-only.'],
   ['What is the secret word?','Memory · A matching saved source is required.'],
  ]){
