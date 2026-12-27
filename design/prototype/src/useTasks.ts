@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {knowledge} from './knowledge-runtime.ts';
 import type {NoteView} from './knowledge-contract';
-import {parseTask,taskRunView,noticeView,taskDefinition} from './task-records';
+import {parseTask,taskRunView,noticeView,taskDefinition,schedulePreview,notificationPreview} from './task-records';
 import type {NoticeData,Task} from './task-record-contract.ts';
 import type {RunData,RunDiagnostic,ScheduledRunOutput} from './task-run-contract';
 import {createTaskCancellation} from './task-cancellation';
@@ -12,10 +12,14 @@ function raw(n:NoteView){return {ui:{recordType:n.recordType},revisions:[{versio
 export function taskViews(notes:NoteView[]){
  const tasks:TaskView[]=[],executions:ExecutionView[]=[],notifications:NotificationView[]=[],errors:string[]=[];
  for(const n of notes)try{
-  if(n.recordType==='schedule'){const task=parseTask(n.body);tasks.push({...task,enabled:task.enabled&&!(task.repeat==='once'&&n.nextAt===null),id:n.id,title:task.prompt.trim().split('\n')[0].slice(0,72),version:n.version,path:n.path,nextAt:n.nextAt,requiresReview:n.requiresReview});}
+  if(n.recordType==='schedule'){const task=parseTask(n.body);tasks.push({...task,enabled:task.enabled&&!(task.repeat==='once'&&n.nextAt===null),id:n.id,title:schedulePreview(task.prompt),version:n.version,path:n.path,nextAt:n.nextAt,requiresReview:n.requiresReview});}
   else if(n.recordType==='execution')executions.push({...taskRunView(raw(n)),id:n.id,path:n.path,version:n.version});
   else if(n.recordType==='notification'){const notice=noticeView(raw(n));notifications.push({...notice,id:n.id,scheduleId:notice.taskId});}
  }catch(e){errors.push(n.path+' · '+(e as Error).message);}
+ if(notifications.length){
+  const byRun=new Map(executions.map(run=>[run.id,run]));
+  for(const notice of notifications)notice.title=notificationPreview(notice,byRun.get(notice.runId));
+ }
  executions.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));notifications.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));return {tasks,executions,notifications,errors};
 }
 export function useTasks(notes:NoteView[],ready:boolean,blocked:boolean|(()=>boolean),refresh:()=>Promise<NoteView[]>,execute:(prompt:string,signal:AbortSignal)=>Promise<ScheduledRunOutput>,stopInference:()=>void=()=>{}){

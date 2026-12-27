@@ -201,3 +201,20 @@ test('completion uses the same prompt body as the worker for public answers and 
   assert.equal(taskRunView(result.run).answer,answer);
  }
 });
+
+test('schedule and linked notification previews preserve words and graphemes without changing stored titles',async()=>{
+ const {schedulePreview,notificationPreview}=await import('../src/task-records.ts');
+ const prompt='What is the secret word for this test? My saved notes might disagree; check all notes and show whether they conflict.';
+ const run={id:'run',taskId:'task',taskRevision:1,attempt:1,status:'failed',prompt};
+ const notice={taskId:'task',taskRevision:1,runId:'run',attempt:1,title:'Failed · '+prompt.slice(0,64)};
+ const original=structuredClone(notice);
+ assert.equal(schedulePreview(prompt),'What is the secret word for this test? My saved notes might disagree;…');
+ assert.equal(notificationPreview(notice,run),'Failed · What is the secret word for this test? My saved notes might…');
+ assert.deepEqual(notice,original);
+ for(const mismatch of [undefined,{...run,status:null},{...run,prompt:null},{...run,id:'other'},{...run,taskRevision:2},{...run,taskId:'other'},{...run,attempt:2},{...run,prompt:'Other text'}]){
+  assert.equal(notificationPreview(notice,mismatch),notice.title);
+ }
+ assert.equal(schedulePreview('あ'.repeat(70)+'👨‍👩‍👦です'),'あ'.repeat(70)+'…');
+ assert.equal(schedulePreview('a'.repeat(72)),'a'.repeat(72));
+ assert.equal(schedulePreview('short\nsecond line'),'short');
+});
