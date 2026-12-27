@@ -57,6 +57,19 @@ function hfRequestAllowed(raw,range){
 function hfKey(client,url,range){return JSON.stringify([client,url,range]);}
 function consumeHF(event){const request=event.request,key=hfKey(event.clientId,request.url,request.headers?.get('Range')??''),expires=hfGrants.get(key);hfGrants.delete(key);return typeof expires==='number'&&expires>Date.now()&&request.credentials==='omit';}
 const absolute=path=>new URL(path,self.registration.scope).href;
+// Fetch the transport path, but only expose and cache the canonical app path.
+function fetchAppAsset(file,signal){
+ const source=new URL(file.downloadPath??file.path,self.registration.scope);
+ if(source.origin!==self.location.origin||!source.href.startsWith(self.registration.scope))throw Error('App asset outside scope');
+ return fetch(source.href,{cache:'no-store',credentials:'same-origin',signal});
+}
+function verifiedShellResponse(file,response){
+ if(file.path!=='./index.html'||!file.downloadPath)return response;
+ const headers=new Headers(response.headers);
+ headers.set('Content-Type','text/html; charset=utf-8');
+ headers.delete('Content-Encoding');headers.delete('Content-Length');
+ return new Response(response.body,{status:200,headers});
+}
 const immutable=path=>/^\.\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$/.test(path);
 const poolKey=file=>absolute('./.babelshelf-app-assets/'+file.sha256);
 async function readVerifiedBytes(response,file,onBytes){
@@ -157,16 +170,11 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
    const controller=new AbortController();networkRequests.add(controller);
    try{
     stage='fetch-asset';
-    const source=new URL(file.downloadPath??file.path,self.registration.scope);
-    if(source.origin!==self.location.origin||!source.href.startsWith(self.registration.scope))throw Error('App asset outside scope');
-    let response=await fetch(source.href,{cache:'no-store',credentials:'same-origin',signal:controller.signal});status=response.status;
-    if(!response.ok){stage='http-response';throw Error('App asset missing');}stage='verify-response';if(!await verified(response,file))throw Error('App asset verification failed');
+    const received=await fetchAppAsset(file,controller.signal);status=received.status;
+    if(!received.ok){stage='http-response';throw Error('App asset missing');}
+    stage='verify-response';if(!await verified(received,file))throw Error('App asset verification failed');
     if(controller.signal.aborted)throw Error('App preparation was cancelled');
-    if(file.path==='./index.html'&&file.downloadPath){
-     const headers=new Headers(response.headers);headers.set('Content-Type','text/html; charset=utf-8');
-     headers.delete('Content-Encoding');headers.delete('Content-Length');
-     response=new Response(response.body,{status:200,headers});
-    }
+    const response=verifiedShellResponse(file,received);
     stage='store-asset';const shared=immutable(file.path),store=shared?pool:cache,key=shared?poolKey(file):absolute(file.path),retryResponse=response.clone();
     try{await putVerified(store,key,response,file);}catch(error){
      if(error?.name!=='QuotaExceededError')throw error;
@@ -254,21 +262,18 @@ self.addEventListener('message',event=>{
     const shared=immutable(file.path)?await pool.match(poolKey(file)):null;
     if(shared&&await verified(shared,file)){if(immutable(file.path))assets.push(file);continue;}
     if(await historicalAsset(file)){if(immutable(file.path))assets.push(file);continue;}
-    let response=null;
-    if(!response){
-     if(event.data.localOnly===true)throw Error('Browser offline');
-     // The independent recovery screen is itself an explicit app-only prepare
-     // action, just like installation. It does not change the stored network
-     // preference or permit any cross-origin/model/runtime acquisition.
-     if(event.data.type!=='recover-app-shell'&&!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB))throw Error('Downloads are off');check();
-     const sourceUrl=new URL(file.downloadPath??file.path,self.registration.scope);
-     if(sourceUrl.origin!==self.location.origin||!sourceUrl.href.startsWith(self.registration.scope))throw Error('App asset outside scope');
-     const controller=new AbortController();job.controller=controller;networkRequests.add(controller);
-     try{response=await fetch(sourceUrl.href,{cache:'no-store',credentials:'same-origin',signal:controller.signal});check();if(!await verified(response,file))throw Error('App asset verification failed');check();}
-     finally{networkRequests.delete(controller);job.controller=null;}
-    }
+    if(event.data.localOnly===true)throw Error('Browser offline');
+    // Explicit recovery can fetch the same app shell as installation without
+    // changing the stored preference or permitting model downloads.
+    if(event.data.type!=='recover-app-shell'&&!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB))throw Error('Downloads are off');
     check();
-    if(file.path==='./index.html'&&file.downloadPath){const headers=new Headers(response.headers);headers.set('Content-Type','text/html; charset=utf-8');headers.delete('Content-Encoding');headers.delete('Content-Length');response=new Response(response.body,{status:200,headers});}
+    const controller=new AbortController();job.controller=controller;networkRequests.add(controller);
+    let response;
+    try{
+     const received=await fetchAppAsset(file,controller.signal);check();
+     if(!await verified(received,file))throw Error('App asset verification failed');
+     check();response=verifiedShellResponse(file,received);
+    }finally{networkRequests.delete(controller);job.controller=null;}
     const store=direct||!immutable(file.path)?cache:pool,key=store===cache?absolute(file.path):poolKey(file);
     await putVerified(store,key,response,file);check();if(immutable(file.path))assets.push(file);
    }
@@ -360,7 +365,7 @@ self.addEventListener('message',event=>{
      const controller=new AbortController();networkRequests.add(controller);job.controllers.add(controller);
      try{
       networkSource=true;networkRead=0;
-      try{response=await fetch(absolute(file.downloadPath??file.path),{cache:'no-store',credentials:'same-origin',signal:controller.signal});}catch(error){if(job.stopped)throw Error('Stopped');if(revoked()||controller.signal.aborted)throw Error('Downloads are off');const fetchTypeError=error instanceof TypeError||error&&typeof error==='object'&&error.name==='TypeError';if(fetchTypeError)throw Object.assign(Error('App runtime network request failed'),{code:'runtime-network-error'});throw error;}
+      try{response=await fetchAppAsset(file,controller.signal);}catch(error){if(job.stopped)throw Error('Stopped');if(revoked()||controller.signal.aborted)throw Error('Downloads are off');const fetchTypeError=error instanceof TypeError||error&&typeof error==='object'&&error.name==='TypeError';if(fetchTypeError)throw Object.assign(Error('App runtime network request failed'),{code:'runtime-network-error'});throw error;}
       if(revoked()||!await readAppNetworkAccess(typeof indexedDB==='undefined'?undefined:indexedDB))throw Error('Downloads are off');
       if(!response.ok)throw Error('App runtime HTTP request failed');
      }finally{networkRequests.delete(controller);job.controllers.delete(controller);}

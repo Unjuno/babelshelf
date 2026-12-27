@@ -25,6 +25,8 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A468 | Verify offline license delivery in each restarted process | Require the controlling worker to match the intended build. Fetch each shipped source archive at its original URL offline and compare the content to the build manifest. | See ADR-A468 and the A468 [test results](TEST-RESULTS.txt). |
+| A467 | Keep app asset transport separate from its cached identity | Resolve the scoped transport once for shell and single-file runtime downloads. Replay verified HTML under the canonical path. Keep license bytes unchanged. | See ADR-A467 and the A467 [test results](TEST-RESULTS.txt). |
 | A466 | Keep 128/128 after the first batch comparison | A smaller microbatch moved the usable checkpoint for a changed question. No setting led across all three turns. | See ADR-A466 and the A466 [test results](TEST-RESULTS.txt). |
 | A465 | Separate file access and digest work from load setup | Keep legacy verificationMs and report the measured digest, reader reuse or immutable snapshot hit separately. Accumulate backend preflight time including failed probes. | See ADR-A465 and the A465 [test results](TEST-RESULTS.txt). |
 | A464 | Bound load timings at each producer | Use the runtime metrics contract for numeric bounds. Keep import, device and elapsed observations with the measuring owner. | See ADR-A464 and the A464 [test results](TEST-RESULTS.txt). |
@@ -243,6 +245,14 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A468 · Verify offline license delivery in each restarted process
+
+Static hash checks prove packaging. An older worker or an unavailable cached original can still pass a test that checks only whether the worker stays the same across restarts. Extend the existing shared offline process test for ordinary and installed Chrome paths. Fetch with no HTTP cache while offline and record only the receipt. Keep the browser and server probes and all existing backup checks.
+
+## ADR-A467 · Keep app asset transport separate from its cached identity
+
+The public host still returned 404 for a nested source archive. Binary transport already existed, but installation and repair independently handled its location and reconstructed HTML headers. Consolidate those decisions inside the generated worker. Leave permission, cancellation, quota fallback, validation, reporting and cache ownership at each caller. Multipart runtime jobs have their own part contracts. A common acquisition state machine would combine different consent rules. The test covers installation, explicit repair and recovery with a host that serves only the binary transports.
 
 ## ADR-A466 · Keep 128/128 after the first batch comparison
 

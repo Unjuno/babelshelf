@@ -344,6 +344,36 @@ test('an app update installs the new LFM3 worker and retains unchanged prepared 
  assert.deepEqual(updated.network,[]);
 });
 
+test('install, repair and recovery cache a binary license at its original path even when the host omits archives',async()=>{
+ const html='<!doctype html><title>Transport</title>',archive='source bytes';
+ const files=[{...pinned('./index.html',html),downloadPath:'./offline-shell-test.bin'},
+  {...pinned('./licenses/source.tar.gz',archive),downloadPath:'./asset-test.bin'}];
+ for(const action of ['install','repair-app-shell','recover-app-shell']){
+  const connection=connectionDatabase(action!=='recover-app-shell');
+  const h=await harness('unused',{files,connection,fetcher:async url=>{
+   if(url===origin+'/offline-shell-test.bin')return new Response(html,{headers:{'Content-Type':'application/octet-stream','Content-Encoding':'gzip','Content-Length':'12'}});
+   if(url===origin+'/asset-test.bin')return new Response(archive,{headers:{'Content-Type':'application/octet-stream'}});
+   return new Response(null,{status:404});
+  }});
+  if(action==='install')await install(h);
+  else{
+   let work,reply;
+   h.handlers.message({source:{type:'window',id:'tab',url:origin+'/'},data:{type:action,operationId:'archive-check'},ports:[{postMessage:value=>{reply=value;}}],waitUntil:value=>{work=value;}});
+   await work;assert.equal(reply.status,'ready',action);
+  }
+  assert.deepEqual(h.network,[origin+'/offline-shell-test.bin',origin+'/asset-test.bin']);
+  connection.set(false);h.network.length=0;
+  const page=await h.request('/','navigate');
+  assert.equal(await page.text(),html);
+  assert.equal(page.headers.get('content-type'),'text/html; charset=utf-8');
+  assert.equal(page.headers.has('content-encoding'),false);
+  assert.equal(page.headers.has('content-length'),false);
+  const saved=await h.request('/licenses/source.tar.gz');
+  assert.equal(await saved.text(),archive);
+  assert.equal(saved.headers.get('content-type'),'application/octet-stream');
+  assert.deepEqual(h.network,[]);
+ }
+});
 test('binary shell transport retains exact verified HTML and refuses modified transport bytes',async()=>{
  const html='<!doctype html><title>Verified shell</title>',file={...pinned('./index.html',html),downloadPath:'./offline-shell-pinned.bin'};
  const h=await harness(url=>String(url).endsWith('.bin')?html:html+'<script>injected()</script>',{files:[file]});await install(h);
