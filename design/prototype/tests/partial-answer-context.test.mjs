@@ -35,16 +35,17 @@ test('required evidence reduces answer space explicitly without losing source id
 
 
 test('copy review exposes capacity pressure without claiming partial coverage',async()=>{
- const {dialogueCopyHasLimitedSpace,dialogueCopyIsPartial}=await import('../src/dialogue-copy.ts');
+ const {dialogueCopyNotices,dialogueCopyIsPartial}=await import('../src/dialogue-copy.ts');
+ const hasLimitedSpace=(state,source)=>dialogueCopyNotices(state,source).includes('Limited answer space');
  const source={turnId:'t',turnIndex:0,speaker:'assistant'};
  const receipt={tool:'knowledge.answer',status:'succeeded',output:{answerBudget:{requestedTokens:1024,allocatedTokens:348,reason:'required-evidence'}}};
  const state={turns:[{id:'t',user:'Explain',answer:'Alpha.',status:'Review new note',activity:[receipt]}]};
- assert.equal(dialogueCopyHasLimitedSpace(state,source),true);
+ assert.equal(hasLimitedSpace(state,source),true);
  assert.equal(dialogueCopyIsPartial(state,source),false);
- assert.equal(dialogueCopyHasLimitedSpace(state,{...source,speaker:'user'}),false);
- assert.equal(dialogueCopyHasLimitedSpace(state,{...source,turnId:'other'}),false);
- receipt.output.answerBudget.allocatedTokens=-1;assert.equal(dialogueCopyHasLimitedSpace(state,source),false);
- receipt.output.answerBudget.allocatedTokens=348;receipt.status='failed';assert.equal(dialogueCopyHasLimitedSpace(state,source),false);
+ assert.equal(hasLimitedSpace(state,{...source,speaker:'user'}),false);
+ assert.equal(hasLimitedSpace(state,{...source,turnId:'other'}),false);
+ receipt.output.answerBudget.allocatedTokens=-1;assert.equal(hasLimitedSpace(state,source),false);
+ receipt.output.answerBudget.allocatedTokens=348;receipt.status='failed';assert.equal(hasLimitedSpace(state,source),false);
 });
 
 
@@ -74,4 +75,19 @@ test('conflicting quote at a duplicate source range is rejected before generatio
  const engine={loaded:'test',assets:{},manifest:{contextTokens:2048,models:[{id:'test',revision:'r1'}],runtime:{revision:'engine1'}},count:async()=>({prompt_tokens:100}),generate:async()=>{calls++;return {text:JSON.stringify({answer:'Original fact.',sources:['S1']})};}};
  await assert.rejects(groundedAnswer({store:{all:async()=>[note],search:async()=>[]},engine},{model:'test',question:'Explain.',scope:{kind:'knowledge'},toolEvidence:{used:true,memoryUsed:true,refs:[ref,{...ref,quote:'Invented fact.'}]}}),/Source changed/);
  assert.equal(calls,0);
+});
+
+test('conflict excerpts remain review results, not citations, when copying an answer',async()=>{
+ const {insufficientEvidenceTurn}=await import('../src/conversation.ts');
+ const {dialogueCopyNotices,dialogueCopyIsPartial}=await import('../src/dialogue-copy.ts');
+ const excerpts=[{noteId:'a',quote:'A'},{noteId:'b',quote:'B'}];
+ const result=insufficientEvidenceTurn({answer:'The notes conflict.',conflictSources:excerpts});
+ assert.deepEqual(result.refs,[]);
+ assert.deepEqual(result.results,excerpts);
+ const state={turns:[{id:'t',user:'Which?',...result}]};
+ const source={turnId:'t',turnIndex:0,speaker:'assistant'};
+ assert.deepEqual(dialogueCopyNotices(state,source),['Sources disagree. This copy does not include verified citations.']);
+ assert.equal(dialogueCopyIsPartial(state,source),false);
+ assert.deepEqual(dialogueCopyNotices(state,{...source,speaker:'user'}),[]);
+ assert.deepEqual(dialogueCopyNotices(state,{...source,turnId:'stale'}),[]);
 });

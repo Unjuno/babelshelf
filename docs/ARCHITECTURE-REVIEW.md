@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A470 | Preserve evidence warnings during answer copy review | Both submission routes share one evidence outcome. Copy review keeps unresolved excerpts distinct from verified citations. | See ADR-A470 and the A470 [test results](TEST-RESULTS.txt). |
 | A469 | Validate a complete comparison of conflicting field values | Use the existing conflict detector during prompt budgeting and consistency review. A conflict marker inside an unfinished parenthetical explanation cannot make it a verified answer. | See ADR-A469 and the A469 [test results](TEST-RESULTS.txt). |
 | A468 | Verify offline license delivery in each restarted process | Require the controlling worker to match the intended build. Fetch each shipped source archive at its original URL offline and compare the content to the build manifest. | See ADR-A468 and the A468 [test results](TEST-RESULTS.txt). |
 | A467 | Keep app asset transport separate from its cached identity | Resolve the scoped transport once for shell and single-file runtime downloads. Replay verified HTML under the canonical path. Keep license bytes unchanged. | See ADR-A467 and the A467 [test results](TEST-RESULTS.txt). |
@@ -252,6 +253,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A470 · Preserve evidence warnings during answer copy review
+
+Keep the existing stored status and dialogue origin. Derive notices for the exact assistant quote from its turn, alongside partial and limited-space notices. A second persisted flag could drift from the source. Duplicating the checks in the picker and submission paths would scatter the same decision. Saving an editable copy remains explicit and never promotes review excerpts to verified citations.
 
 ## ADR-A469 · Validate a complete comparison of conflicting field values
 
