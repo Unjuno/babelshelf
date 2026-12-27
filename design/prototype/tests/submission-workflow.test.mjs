@@ -673,6 +673,35 @@ test('an explicit enabled-tool reference skips read-only Decision routing and co
  assert.equal(f.current().turns.at(-1).answer,'Device time noted.');assert.ok(f.current().turns.at(-1).activity.some(activity=>activity.tool==='time.now'&&activity.status==='succeeded'));
 });
 
+test('a cold native planner stays in charge when D1 files have already been checked',async()=>{
+ const f=fixture(),c=createSubmissionController(),loaded=[],selected=[];
+ f.services.model='native-test';
+ f.services.decisionModel='d1-omni-600M';
+ f.services.decision={...f.services.decision,enabled:true,ready:true,loaded:false,busy:false,
+  load:async()=>{loaded.push('Decision');throw Error('Unexpected Decision load');},
+  unload:async()=>{}};
+ f.services.bonsai={
+  loaded:'',busy:false,assets:{'native-test':{filesPresent:true}},
+  manifest:{contextTokens:4096,maxOutputTokens:512,models:[{id:'native-test',revision:'fixture'}],runtime:{revision:'fixture'}},
+  protocolForModel(id){selected.push(id);return 'native-tool-calls';},
+  get plannerProtocol(){return this.loaded?'native-tool-calls':'json';},
+  async load(id){loaded.push(id);this.loaded=id;return {loaded:id};},
+  pin(){return this;},stop(){},count:async()=>({prompt_tokens:64}),
+  generate:async(_messages,_max,format)=>format?.type==='native-tool-plan'
+   ?{text:JSON.stringify({action:'chat',query:''})}
+   :{text:'What would you like help with?',finishReason:'stop'}
+ };
+ f.services.ensureProductRuntime=async()=>{};
+ f.services.knowledge={all:async()=>[],views:async()=>[],search:async()=>[],getState:async()=>[]};
+ const result=await c.run(run=>executeSubmission({text:'I need advice.',attachments:[]},f.services,f.view,run));
+ assert.equal(result,'completed',JSON.stringify(c.state));
+ assert.deepEqual(selected,['native-test']);
+ assert.deepEqual(loaded,['native-test']);
+ const turn=f.current().turns.at(-1);
+ assert.equal(turn.answer,'What would you like help with?');
+ assert.equal(turn.activity.some(item=>item.tool.startsWith('decision.')),false);
+});
+
 test('a Decision ONNX load failure is recorded and falls back to the Text planner',async()=>{
  const f=fixture(),c=createSubmissionController();let decisionLoads=0,textLoads=0,generations=0;let resident='';
  f.services.model='json-test';f.services.decisionModel='d1-omni-600M';

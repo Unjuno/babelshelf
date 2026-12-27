@@ -30,6 +30,17 @@ export async function runOfflineProcessCheck(browserType,{profileDir,outputDir,u
  const evidence={engine,...(channel?{channel}:{}),scope:installedPwa?'PC headless Chromium CDP-installed PWA with required standalone display; not physical OS/mobile acceptance':`PC headless ${engine} persistent profile, Playwright context offline before navigation; not installed/mobile/physical-network acceptance`,profileDir,url,phases:[]};
  async function go(p,name){await p.getByRole('button',{name:'Input',exact:true}).click();await p.getByRole('menuitem',{name,exact:true}).click();}
  async function input(p){await p.getByRole('button',{name:'Input',exact:true}).click();await p.getByRole('button',{name:'Input',exact:true}).click();}
+ async function importTextFiles(p,files){
+  await input(p);
+  await p.locator('input[type=file][multiple][accept*=".txt"]').setInputFiles(files.map(file=>join(outputDir,file.name)));
+  for(const file of files){
+   const name=file.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+   await p.getByRole('button',{name:new RegExp('Text '+name+'.*Text available')}).waitFor();
+  }
+  const turns=p.locator('.sent-message'),next=await turns.count();
+  await p.getByRole('button',{name:'Send',exact:true}).click();
+  await turns.nth(next).getByText('Text imported',{exact:true}).waitFor();
+ }
  async function noteCount(p){return p.evaluate(()=>new Promise((resolve,reject)=>{const request=indexedDB.open('mlb-memory-v1');request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result,tx=db.transaction('notes','readonly'),count=tx.objectStore('notes').count();count.onsuccess=()=>resolve(count.result);count.onerror=()=>reject(count.error);tx.oncomplete=()=>db.close();};}));}
  async function search(p,query,expected){
   const count=await p.locator('.sent-message').count(),request='Search '+query;
@@ -66,8 +77,7 @@ export async function runOfflineProcessCheck(browserType,{profileDir,outputDir,u
     // planner phrase "Remember …" can route without inference.
     const notesBefore=await noteCount(p);await p.getByRole('textbox',{name:'Message',exact:true}).fill(original+'メモして');await p.getByRole('button',{name:'Send',exact:true}).click();
     await p.locator('.turn-status').filter({hasText:'Saved · Inbox/Process restart '+marker+'.md'}).waitFor();assert.equal(await noteCount(p),notesBefore+1,'Explicit capture must create one original note without a second confirmation');
-   await input(p);await p.locator('input[type=file][multiple][accept*=".txt"]').setInputFiles(inputs.map(v=>join(outputDir,v.name)));
-   await p.getByRole('button',{name:/Text process-import.md.*Text available/}).waitFor();await p.getByRole('button',{name:'Send',exact:true}).click();await p.getByText('Text imported',{exact:true}).waitFor();
+   await importTextFiles(p,inputs);
     before=await backup(p,'before.brainpack');assert.equal(before.notes.filter(n=>n.revisions.at(-1).body===original).length,1,'Explicit capture did not create exactly one note');entry.savedNote=true;entry.importedOriginals=2;
   });
   await afterBootstrap?.();
@@ -78,8 +88,7 @@ export async function runOfflineProcessCheck(browserType,{profileDir,outputDir,u
    await p.getByRole('button',{name:'History',exact:true}).click();for(const version of ['v1','v2'])await p.getByRole('dialog').getByText(version,{exact:true}).click();entry.history=await p.getByRole('dialog').innerText();assert.ok(entry.history.includes('18リットル')&&entry.history.includes('24リットル'));await p.screenshot({path:join(outputDir,'history.png')});
    await p.getByRole('button',{name:'Close',exact:true}).click();await input(p);
    entry.attachmentSearch=await search(p,'充電器','充電器は青い箱にあります。');assert.ok(entry.attachmentSearch.includes('青い箱'));
-   await input(p);await p.locator('input[type=file][multiple][accept*=".txt"]').setInputFiles(offlineInputs.map(v=>join(outputDir,v.name)));
-   await p.getByRole('button',{name:/Text offline-import.md.*Text available/}).waitFor();await p.getByRole('button',{name:'Send',exact:true}).click();await p.getByText('Text imported',{exact:true}).waitFor();entry.offlineImportedOriginals=2;
+   await importTextFiles(p,offlineInputs);entry.offlineImportedOriginals=2;
    await input(p);entry.offlineMarkdownSearch=await search(p,'防災用電池','防災用電池は台所の棚。');assert.ok(entry.offlineMarkdownSearch.includes('台所の棚'));
    await go(p,'Settings');await p.getByText('More',{exact:true}).click();await p.getByRole('button',{name:'Developer',exact:true}).click();await p.getByRole('heading',{name:'Device test'}).waitFor();await p.locator('.device-test-steps > summary').first().click();await p.getByRole('button',{name:installedPwa?'Run tests':'Run app checks',exact:true}).waitFor();entry.offlineDiagnosticsChunkLoaded=true;
    afterEdit=await backup(p,'after-edit.brainpack');

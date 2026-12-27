@@ -90,7 +90,7 @@ export type SubmissionView={
 export type SubmissionServices={
  knowledge:KnowledgeStore;
  builtinToolRegistry:typeof builtinToolRegistry;builtinToolPackages:typeof builtinToolPackages;
- bonsai:TextRuntime&{readonly busy:boolean;unload:()=>Promise<unknown>};
+ bonsai:TextRuntime&{protocolForModel:NonNullable<TextRuntime['protocolForModel']>;readonly busy:boolean;unload:()=>Promise<unknown>};
  decision:DecisionRuntime&{readonly enabled:boolean;readonly ready:boolean;readonly loaded:boolean;readonly busy:boolean;load:()=>Promise<unknown>;unload:()=>Promise<unknown>};
  ocr:{ready:boolean};
  speech:{ready:boolean;transcribe:AutomaticReadingAdapterPorts['transcribe']};
@@ -131,7 +131,7 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
     // starts loading model weights. Keep that long stage distinct in the chat
     // so runtime setup is not mistaken for a stalled GGUF/model load.
     if(bonsai.loaded!==model)run.progress('Checking local runtime…',resumeStage);
-    inference=inferenceBudget.wrap(await models.text(model,checkSend,work=>trace('model.load',{model},work))) as TextRuntime;
+    inference=inferenceBudget.wrap(await models.text(model,checkSend,(work,previous)=>trace('model.load',{model,...previous},work))) as TextRuntime;
     run.progress('',resumeStage);
    };
   const prepareContext=(fitsPlanner?:(candidate:DialogueContext,engine?:TextEngine)=>Promise<boolean>)=>prepareTurnContext({prior,engine:inference,model,question:text,currentInputs:items.length>0,check:checkSend,setProgress:setChatProgress,currentDialogue:()=>currentDialogue(),saveDialogue,trace,fitsPlanner});
@@ -190,7 +190,7 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
     if(prior.currentFile&&!prior.turns.at(-1)!.refs!.some(ref=>ref.noteId===prior.currentFile!.noteId&&ref.revision===prior.currentFile!.revision))throw Error('Source changed · retry');
     await ensureText();return await reviewedCalculation();
    }
-   const decisionCanRoute=decisionMayRouteRequest(decision.enabled,decision.ready,text,bonsai.protocolForModel?.(model)??'json',{textResident:bonsai.loaded===model,textFilesPresent:bonsai.assets[model]?.filesPresent===true,enabledToolIds:activeHarnessProfile.enabledTools});
+   const decisionCanRoute=decisionMayRouteRequest(decision.enabled,decision.ready,text,bonsai.protocolForModel?.(model),{textResident:bonsai.loaded===model,textFilesPresent:bonsai.assets[model]?.filesPresent===true,enabledToolIds:activeHarnessProfile.enabledTools});
    const decisionFirst=!request&&decisionCanRoute;
    const activityEventCount=currentDialogue().turns.find(turn=>turn.id===id)?.activity?.length??0;
    const preplannerReserve=decisionFirst?4:2; // model/Decision loads and one context-fit/compaction receipt
@@ -213,7 +213,11 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
     }:undefined,
     select:decisionCanRoute?async()=>{
      try{
-      await models.decision(checkSend,work=>{setChatProgress('Loading decision model…');return trace('decision.load',decisionAssetInput(false,modelPreferences.customDecisionModels.find(m=>m.id===decisionModel)),work);});
+      await models.decision(checkSend,(work,previous)=>{
+       setChatProgress('Loading decision model…');
+       const input=decisionAssetInput(false,modelPreferences.customDecisionModels.find(m=>m.id===decisionModel));
+       return trace('decision.load',{...input,...previous},work);
+      });
      }catch(error){
       checkSend();
       if((error as Error).message==='Decision selection changed')throw error;

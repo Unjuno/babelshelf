@@ -114,8 +114,10 @@ test('production turn tracer stores metadata summaries while returning exact pri
 test('production turn tracer retains only the exact runtime-confirmed backend labels in load receipts',async()=>{
  const {createTurnActivityTracer}=await import('../src/harness-activity.ts');let current=[];
  const trace=createTurnActivityTracer({check:()=>{},readActivities:()=>current,persistActivities:async value=>{current=value;},onFailureRecorded:()=>{},diagnosticsEnabled:false,writeDiagnostic:()=>{}});
- await trace('model.load',{model:'lfm3-test'},async()=>({loaded:'lfm3-test',metrics:{executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable',private:'must not persist'}}),value=>({loaded:value.loaded,metrics:value.metrics}));
- assert.deepEqual(current.at(-1).output,{loaded:{textBytes:new TextEncoder().encode('lfm3-test').byteLength},metrics:{executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable',private:{textBytes:new TextEncoder().encode('must not persist').byteLength}}});
+ await trace('model.load',{model:'lfm3-test'},async()=>({loaded:'lfm3-test',metrics:{executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable',verificationSource:'reader',runtimeVariant:'standard',private:'must not persist'}}),value=>({loaded:value.loaded,metrics:value.metrics}));
+ assert.deepEqual(current.at(-1).output,{loaded:{textBytes:new TextEncoder().encode('lfm3-test').byteLength},metrics:{executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable',verificationSource:'reader',runtimeVariant:'standard',private:{textBytes:new TextEncoder().encode('must not persist').byteLength}}});
+ await trace('model.load',{},async()=>({metrics:{verificationSource:'private',runtimeVariant:'PRIVATE'}}),value=>value);
+ assert.deepEqual(current.at(-1).output.metrics,{verificationSource:{textBytes:7},runtimeVariant:{textBytes:7}});
 });
 
 test('production turn tracer replaces private runtime errors with stable diagnostic labels',async()=>{

@@ -138,7 +138,7 @@ test('a failed generation still reports the backend confirmed by its completed m
   activity('model.load','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{loaded:'lfm3-test',metrics:{executionBackend:'webgpu'}}),
   activity('dialogue.plan','2026-01-01T00:00:01.000Z','2026-01-01T00:00:03.000Z','failed',{inference:{measuredModelCalls:1,generationWallMs:1800}}),
  ];
- assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:1,decisionChecks:0,generationMs:1800,measuredToolCalls:0,executionBackend:'webgpu'});
+ assert.deepEqual(summarizeTurnWork(rows),{textLoads:{attempts:1,succeeded:1,elapsedMs:1000},measuredModelCalls:1,decisionChecks:0,generationMs:1800,measuredToolCalls:0,executionBackend:'webgpu'});
 });
 
 test('summaries keep reported evaluations independent from totals and unknown cache states',()=>{
@@ -173,4 +173,27 @@ test('disagreeing layer pairs stay ambiguous across calls and later receipts',()
  assert.equal(usage.runtimeObservedGpuLayers,null);
  assert.equal(usage.runtimeObservedGpuTotalLayers,null);
  assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:4,decisionChecks:0,measuredToolCalls:0,executionBackend:'webgpu'});
+});
+
+test('separate load attempts, successes and prior model unloads from generation and decision checks',()=>{
+ const row=(tool,status,ms,prior)=>({...activity(tool,'2026-01-01T00:00:00.000Z',new Date(Date.UTC(2026,0,1)+ms).toISOString(),status),input:{priorModelUnloadMs:prior}});
+ const summary=summarizeTurnWork([
+  row('model.load','succeeded',1200,18),
+  row('model.load','failed',17,0),
+  row('decision.load','stopped',34,-1),
+  row('decision.load','running',35,1),
+  row('decision.load','failed',-1,42),
+  row('decision.load','succeeded',29,'123'),
+  row('decision.classify','succeeded',44,22),
+  row('user.lookup','succeeded',40,19)
+ ]);
+ assert.deepEqual(summary.textLoads,{attempts:2,succeeded:1,elapsedMs:1217});
+ assert.deepEqual(summary.decisionLoads,{attempts:2,succeeded:1,elapsedMs:63});
+ assert.deepEqual(summary.priorUnloads,{count:2,elapsedMs:18});
+ assert.equal(summary.measuredModelCalls,0);
+ assert.equal(summary.decisionChecks,1);assert.equal(summary.decisionElapsedMs,44);
+ assert.equal(summary.measuredToolCalls,1);assert.equal(summary.toolElapsedMs,40);
+ assert.equal(summarizeTurnWork([row('model.load','running',12,0)]),null);
+ assert.equal(summarizeTurnWork([row('model.load','failed',9,Infinity)]).priorUnloads,undefined);
+ assert.equal(summarizeTurnWork([row('decision.load','failed',0)]).decisionLoads.elapsedMs,0);
 });

@@ -54,6 +54,7 @@ export function DecisionModelSettingsSection({view,actions}:Props){
    <h3 className="model-action-label">Files for selected model</h3>
    {showD1FileImport&&<button className="settings-action" aria-label="Supply files for selected Open d1 Omni 600M" disabled={needsRuntime||otherBusy.installFiles||otherBusy.asset||otherBusy.sending} onClick={actions.supplyD1Files}>Supply files to selected D1 model<FileText size={18}/></button>}
    <div className="source-revision">{needsRuntime&&showD1FileImport?'Choose Set up to prepare just the runtime, then supply local D1 files.':fileGuidance}</div>
+   {enabled&&!needsRuntime&&<p className="source-revision">Loading Decision unloads Text. The next Text request may need to reload it. Saved model files stay on this device.</p>}
    {enabled&&<div className="action-row"><button className="quiet-button" aria-label={loaded?'Unload decision model':'Load decision model'} disabled={needsRuntime||busy||otherBusy.asset||otherBusy.sending} onClick={actions.toggleLoad}>{loaded?'Unload':'Load'}</button></div>}
   </details>
  </section>;

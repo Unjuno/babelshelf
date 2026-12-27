@@ -1,11 +1,11 @@
 import {checkTextStorageStatus} from './text-inference.ts';
 import type {TextRuntime} from './text-inference-contract.ts';
 import {safeRuntimeLoadMetrics} from './runtime-metrics-contract.ts';
-import {releaseIdleInference} from './inference-ownership.ts';
+import {releaseIdleInference,type ResidentModel as Resident,type PriorModelUnload} from './inference-ownership.ts';
 import {runtimeRoleForModelEngine,type ProductRuntimeRole} from './product-runtime-assets.ts';
 import {ModelPreparationRequired} from './execution-result.ts';
 
-type Resident={readonly loaded:string|boolean;readonly busy:boolean;unload:()=>Promise<unknown>};
+type LoadStep<T>=(work:()=>Promise<T>,previous?:PriorModelUnload)=>Promise<unknown>;
 type Text=TextRuntime&Resident;
 type Decision=Resident&{readonly enabled:boolean;readonly ready:boolean;load:()=>Promise<unknown>};
 /** Shared acquisition policy. Existing engine clients retain leases and Worker ownership.
@@ -41,21 +41,21 @@ export function createModelExecutionManager<D extends Decision>(ports:{text:Text
    check();const selected=requireText(model);await ensureTextRuntime(selected,options.allowNetwork===true);check();requireText(selected);
    await releaseIdleInference([ports.decision],check);return loadText(selected,check,options,true);
   },
-  async text(model:string|undefined,check:()=>void,load:(work:()=>Promise<{loaded:string}>)=>Promise<unknown>=work=>work()):Promise<TextRuntime>{
+  async text(model:string|undefined,check:()=>void,load:LoadStep<{loaded:string}>=work=>work()):Promise<TextRuntime>{
    let runtimeReady=false;
    check();if(!model||ports.text.loaded!==model)await ensureTextAvailable(model,check);
    if(model&&ports.text.loaded!==model){await ensureTextRuntime(model,false);runtimeReady=true;check();requireText(model);}
-   await releaseIdleInference([ports.decision],check);check();
-   if(ports.text.loaded!==model)await load(()=>loadText(model,check,{},runtimeReady));
+   const previous=await releaseIdleInference([ports.decision],check);check();
+   if(ports.text.loaded!==model)await load(()=>loadText(model,check,{},runtimeReady),previous);
    check();return ports.text.pin?.()??ports.text;
   },
-  async decision(check:()=>void,load:(work:()=>Promise<unknown>)=>Promise<unknown>=work=>work()):Promise<D>{
+  async decision(check:()=>void,load:LoadStep<unknown>=work=>work()):Promise<D>{
    check();if(!ports.decision.enabled||!ports.decision.ready)throw new ModelPreparationRequired('decision-files','Decision model not prepared · Settings');
    if(!ports.decision.loaded){await ports.ensureRuntime('decision',false);check();if(!ports.decision.enabled||!ports.decision.ready)throw new ModelPreparationRequired('decision-files','Decision model not prepared · Settings');}
-   await releaseIdleInference([ports.text],check);check();
-   if(!ports.decision.loaded)await load(async()=>{check();const result=await ports.decision.load();check();if(!result||typeof result!=='object'||(result as {loaded?:unknown}).loaded!==true||!ports.decision.loaded)throw Error('Decision model did not load');return result;});
+   const previous=await releaseIdleInference([ports.text],check);check();
+   if(!ports.decision.loaded)await load(async()=>{check();const result=await ports.decision.load();check();if(!result||typeof result!=='object'||(result as {loaded?:unknown}).loaded!==true||!ports.decision.loaded)throw Error('Decision model did not load');return result;},previous);
    check();return ports.decision;
   },
-  releaseForReader:(check:()=>void)=>releaseIdleInference([ports.text,ports.decision],check),
+  async releaseForReader(check:()=>void){await releaseIdleInference([ports.text,ports.decision],check);},
  };
 }

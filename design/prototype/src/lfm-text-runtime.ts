@@ -3,7 +3,7 @@ import type {TextRuntime,EngineGenerationFormat,NativeToolPlanFormat} from './te
 import {createStructuredGrammar,createStructuredSchema} from './structured-grammar.ts';
 import {PlannerOutputError} from './planner-error.ts';
 import {nativeFinalActionBinding} from './native-output-format.ts';
-import {safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason,type RuntimePromptCacheMode} from './runtime-metrics-contract.ts';
+import {safeRuntimeLoadMetrics,safeRuntimeGenerationProgress,type RuntimeExecutionBackend,type RuntimeGenerationProgress,type RuntimeGpuFallbackReason,type RuntimePromptCacheMode} from './runtime-metrics-contract.ts';
 // @ts-expect-error Shared native-tool transport bound is JavaScript.
 import {MAX_NATIVE_TOOL_CALLS,MAX_NATIVE_TOOL_DEFINITIONS} from '../../../dist/lfm-adapter.js';
 
@@ -62,11 +62,21 @@ export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backe
    // tearing down the live GPU/CPU session on repeated turns.
    if(adapter.loaded===id){check();if(!adapter.supportsExactCount)throw Error('Exact pre-generation token count unavailable');return { ...(loadedExecutionBackend?{executionBackend:loadedExecutionBackend}:{}),...(loadedRuntimeVariant?{runtimeVariant:loadedRuntimeVariant}:{}),...(loadedGpuFallbackReason?{gpuFallbackReason:loadedGpuFallbackReason}:{}) };}
    const totalStarted=performance.now();let effectiveBackend:'cpu'|'webgpu',backendPreflighted=false,gpuFallbackReason:RuntimeGpuFallbackReason|undefined;
+   let backendPreflightMs:number|undefined;
+   async function preflight(target:'cpu'|'webgpu'){
+    if(!adapter.preflightBackend)return false;
+    const start=performance.now();
+    try{await adapter.preflightBackend(target);return true;}
+    finally{backendPreflightMs=(backendPreflightMs??0)+Math.max(0,performance.now()-start);}
+   }
    if(backend==='auto'){
-    try{if(adapter.preflightBackend){await adapter.preflightBackend('webgpu');backendPreflighted=true;}effectiveBackend='webgpu';}
-    catch(error){if((error as {code?:unknown}|null)?.code!=='webgpu_unavailable')throw error;effectiveBackend='cpu';gpuFallbackReason='webgpu-unavailable';(onProgress??adapter.onProgress)?.('WebGPU unavailable · Using CPU/WASM');if(adapter.preflightBackend){await adapter.preflightBackend('cpu');backendPreflighted=true;}}
-   }else{effectiveBackend=backend;if(adapter.preflightBackend){await adapter.preflightBackend(effectiveBackend);backendPreflighted=true;}}
-   check();const file=await readFile(id);check();if(file.size!==model.file.bytes)throw Error('Model integrity mismatch');await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;check();const immutableFile=typeof File!=='undefined'&&file instanceof File?file:new File([file],model.file.name);let rawMetrics:unknown;
+    try{backendPreflighted=await preflight('webgpu');effectiveBackend='webgpu';}
+    catch(error){if((error as {code?:unknown}|null)?.code!=='webgpu_unavailable')throw error;effectiveBackend='cpu';gpuFallbackReason='webgpu-unavailable';(onProgress??adapter.onProgress)?.('WebGPU unavailable · Using CPU/WASM');backendPreflighted=await preflight('cpu');}
+   }else{effectiveBackend=backend;backendPreflighted=await preflight(effectiveBackend);}
+   check();const openStarted=performance.now();
+   const file=await readFile(id);
+   const fileOpenMs=Math.max(0,performance.now()-openStarted);
+   check();if(file.size!==model.file.bytes)throw Error('Model integrity mismatch');await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;check();const immutableFile=typeof File!=='undefined'&&file instanceof File?file:new File([file],model.file.name);let rawMetrics:unknown;
    try{
     rawMetrics=await adapter.load(immutableFile,id,{backend:effectiveBackend,...(backendPreflighted?{preflighted:true}:{})});
     // A successful adapter/device request is not proof that this model uses
@@ -82,14 +92,16 @@ export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backe
     if(backend!=='auto'||effectiveBackend!=='webgpu'||failure?.cleanupUnconfirmed===true||code!=='webgpu_unavailable'&&code!=='webgpu_load_failed'&&code!=='webgpu_no_layers_offloaded'){if(failure?.cleanupUnconfirmed!==true&&adapter.loaded){try{await adapter.unload();}catch{}}loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw error;}
     check();await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;check();effectiveBackend='cpu';gpuFallbackReason=code==='webgpu_no_layers_offloaded'?'webgpu-no-layers-offloaded':code==='webgpu_load_failed'?'webgpu-model-load-failed':'webgpu-unavailable';
     (onProgress??adapter.onProgress)?.(code==='webgpu_no_layers_offloaded'?'GPU cannot run model layers · Using CPU/WASM':code==='webgpu_load_failed'?'WebGPU load failed · Trying CPU/WASM':'WebGPU unavailable · Using CPU/WASM');
-    try{backendPreflighted=false;if(adapter.preflightBackend){await adapter.preflightBackend('cpu');backendPreflighted=true;}check();rawMetrics=await adapter.load(immutableFile,id,{backend:'cpu',...(backendPreflighted?{preflighted:true}:{})});}
+    try{backendPreflighted=await preflight('cpu');check();rawMetrics=await adapter.load(immutableFile,id,{backend:'cpu',...(backendPreflighted?{preflighted:true}:{})});}
     catch(cpuError){check();const combined=Error(`${code==='webgpu_no_layers_offloaded'?'GPU could not run model layers':code==='webgpu_load_failed'?'WebGPU model load failed':'WebGPU unavailable'} · CPU/WASM retry failed`);Object.assign(combined,{cause:cpuError,gpuFailure:error,code:'backend_fallback_failed',...(cpuError&&typeof cpuError==='object'&&(cpuError as {cleanupUnconfirmed?:unknown}).cleanupUnconfirmed===true?{cleanupUnconfirmed:true}:{})});throw combined;}
    }
    try{check();}catch(error){if(adapter.loaded){try{await adapter.unload();}catch{}}loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw error;}if(!adapter.supportsExactCount){await adapter.unload();loadedExecutionBackend=undefined;loadedRuntimeVariant=undefined;loadedGpuFallbackReason=undefined;throw Error('Exact pre-generation token count unavailable');}
-   const source=rawMetrics&&typeof rawMetrics==='object'?rawMetrics as Record<string,unknown>:{};
+   const {verificationMs,runtimeLoadMs,verificationSource,fileHashMs}=safeRuntimeLoadMetrics(rawMetrics)??{};
    loadedExecutionBackend=observedExecutionBackend(effectiveBackend,adapter.info);
    loadedRuntimeVariant=typeof adapter.info?.workerResources?.compat==='boolean'?(adapter.info.workerResources.compat?'compatibility':'standard'):undefined;loadedGpuFallbackReason=gpuFallbackReason;
-   return { ...(typeof source.verificationMs==='number'&&Number.isFinite(source.verificationMs)&&source.verificationMs>=0?{verificationMs:source.verificationMs}:{}), ...(typeof source.runtimeLoadMs==='number'&&Number.isFinite(source.runtimeLoadMs)&&source.runtimeLoadMs>=0?{runtimeLoadMs:source.runtimeLoadMs}:{}), totalLoadMs:Math.max(0,performance.now()-totalStarted),...(loadedExecutionBackend?{executionBackend:loadedExecutionBackend}:{}),...(loadedRuntimeVariant?{runtimeVariant:loadedRuntimeVariant}:{}),...(loadedGpuFallbackReason?{gpuFallbackReason:loadedGpuFallbackReason}:{}) };
+   return {fileOpenMs,...(backendPreflightMs!==undefined?{backendPreflightMs}:{}),
+    ...(verificationSource?{verificationSource}:{}),...(fileHashMs!==undefined?{fileHashMs}:{}),
+    ...(verificationMs!==undefined?{verificationMs}:{}), ...(runtimeLoadMs!==undefined?{runtimeLoadMs}:{}), totalLoadMs:Math.max(0,performance.now()-totalStarted),...(loadedExecutionBackend?{executionBackend:loadedExecutionBackend}:{}),...(loadedRuntimeVariant?{runtimeVariant:loadedRuntimeVariant}:{}),...(loadedGpuFallbackReason?{gpuFallbackReason:loadedGpuFallbackReason}:{}) };
   });},
   stop(){epoch++;adapter.abort();},
   count(messages,format){return operation(async check=>{const native=isNativePlanFormat(format),tools=native?validateNativeTools(format.tools):undefined;if(native&&!adapter.nativeToolCalls)throw Error('Native tool calls unsupported by this model runtime');const tokens=await adapter.count(messages,{json:!native&&format!=='prose',...(tools?{tools}:{})});check();return {prompt_tokens:tokens};});},

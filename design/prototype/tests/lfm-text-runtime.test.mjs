@@ -120,9 +120,24 @@ test('runtime reports the selected WASM resource variant, preserves it while war
  assert.equal('runtimeVariant' in await f.runtime.load('local'),false,'unknown mode is omitted instead of inferred');
 });
 
-test('LFM3 load returns bounded stage timings from the adapter without runtime metadata',async()=>{
- const f=fixture();f.adapter.load=async(_file,id)=>{f.adapter.loaded=id;return {verificationMs:121,runtimeLoadMs:38219,loadMs:38340,template:'PRIVATE-TEMPLATE',context:{private:'metadata'}};};
+test('LFM3 rejects impossible timing values and ignores adapter claims about the worker',async()=>{
+ const f=fixture();
+ f.adapter.load=async(_file,id)=>{
+  f.adapter.loaded=id;
+  return {verificationMs:Number.MAX_VALUE,runtimeLoadMs:Infinity,importMs:2,runtimeModuleReused:true,executionBackend:'webgpu',gpuFallbackReason:'webgpu-unavailable'};
+ };
  const metrics=await f.runtime.load('local');
+ for(const key of ['verificationMs','runtimeLoadMs','importMs','runtimeModuleReused','gpuFallbackReason'])assert.ok(!(key in metrics));
+ assert.notEqual(metrics.executionBackend,'webgpu');
+});
+
+test('LFM3 load returns bounded stage timings from the adapter without runtime metadata',async()=>{
+ const f=fixture();f.adapter.load=async(_file,id)=>{f.adapter.loaded=id;return {verificationMs:121,fileHashMs:101,verificationSource:'digest',fileOpenMs:1e10,backendPreflightMs:1e10,runtimeLoadMs:38219,loadMs:38340,template:'PRIVATE-TEMPLATE',context:{private:'metadata'}};};
+ const metrics=await f.runtime.load('local');
+ assert.equal(metrics.verificationSource,'digest');
+ assert.equal(metrics.fileHashMs,101);
+ assert.ok(metrics.fileOpenMs>=0&&metrics.fileOpenMs<=metrics.totalLoadMs);
+ assert.ok(!('backendPreflightMs' in metrics));
  assert.equal(metrics?.verificationMs,121);assert.equal(metrics?.runtimeLoadMs,38219);assert.ok(Number.isFinite(metrics?.totalLoadMs)&&metrics.totalLoadMs>=0);
 });
 test('prepared adapter timing reaches the shared inference result without raw runtime payloads',async()=>{
@@ -224,7 +239,9 @@ test('automatic backend preserves retryable WebGPU probe failures instead of sil
 test('automatic backend retries CPU when WebGPU disappears between preflight and adapter load',async()=>{
  const f=fixture(),progress=[];f.adapter.preflightBackend=async backend=>{f.calls.push(['preflight',backend]);};f.adapter.load=async(_file,id,{backend})=>{f.calls.push(['load-attempt',backend]);if(backend==='webgpu'){const error=Error('WebGPU unavailable');error.code='webgpu_unavailable';throw error;}f.adapter.loaded=id;};
  const runtime=createLfmTextRuntime({adapter:f.adapter,manifest:f.manifest,backend:'auto',readFile:async()=>new Blob(['weights']),readAssets:()=>({local:{filesPresent:true}}),onProgress:value=>progress.push(value)});
- const metrics=await runtime.load('local');assert.deepEqual(f.calls,[['preflight','webgpu'],['unload'],['load-attempt','webgpu'],['unload'],['preflight','cpu'],['load-attempt','cpu']]);assert.equal(metrics.executionBackend,'cpu-wasm');assert.equal(metrics.gpuFallbackReason,'webgpu-unavailable');assert.equal((await runtime.load('local')).gpuFallbackReason,'webgpu-unavailable');assert.equal(runtime.loaded,'local');assert.deepEqual(progress,['WebGPU unavailable · Using CPU/WASM']);
+ const metrics=await runtime.load('local');
+ assert.ok(metrics.backendPreflightMs>=0&&metrics.backendPreflightMs<=metrics.totalLoadMs);
+ assert.deepEqual(f.calls,[['preflight','webgpu'],['unload'],['load-attempt','webgpu'],['unload'],['preflight','cpu'],['load-attempt','cpu']]);assert.equal(metrics.executionBackend,'cpu-wasm');assert.equal(metrics.gpuFallbackReason,'webgpu-unavailable');assert.equal((await runtime.load('local')).gpuFallbackReason,'webgpu-unavailable');assert.equal(runtime.loaded,'local');assert.deepEqual(progress,['WebGPU unavailable · Using CPU/WASM']);
 });
 test('automatic backend retries CPU when WebGPU model loading fails after adapter preflight',async()=>{
  const f=fixture(),progress=[];f.adapter.preflightBackend=async backend=>{f.calls.push(['preflight',backend]);};f.adapter.load=async(_file,id,{backend})=>{f.calls.push(['load-attempt',backend]);if(backend==='webgpu'){const error=Error('GPU model allocation failed');error.code='webgpu_load_failed';throw error;}f.adapter.loaded=id;return {runtimeLoadMs:40};};

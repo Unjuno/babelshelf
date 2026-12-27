@@ -40,14 +40,23 @@ export class PreparedGgufAdapter {
    // File/Blob contents are immutable snapshots. Reuse a successful digest only
    // for the exact same File object and expected pin; a new snapshot is hashed.
    const cached=typeof File!=='undefined'&&file instanceof File?this.verifiedFiles.get(file):undefined;
-   const trustedSnapshot=cached===model.file.sha256||await this.isVerifiedFile(file,model)===true;check();
-   if(!trustedSnapshot){if(await hashLocalModel(file,{signal,progress})!==model.file.sha256)throw Error('Model integrity mismatch');check();if(typeof File!=='undefined'&&file instanceof File)this.verifiedFiles.set(file,model.file.sha256);try{await this.onFileVerified(file,model);}catch{/* A cache write cannot invalidate a successful cryptographic verification. */}}check();
+   const verificationSource=cached===model.file.sha256?'snapshot':await this.isVerifiedFile(file,model)===true?'reader':'digest';
+   check();
+   let fileHashMs;
+   if(verificationSource==='digest'){
+    const hashStart=this.clock();
+    if(await hashLocalModel(file,{signal,progress})!==model.file.sha256)throw Error('Model integrity mismatch');
+    fileHashMs=Math.max(0,this.clock()-hashStart);
+    check();
+    if(typeof File!=='undefined'&&file instanceof File)this.verifiedFiles.set(file,model.file.sha256);
+    try{await this.onFileVerified(file,model);}catch{/* A cache write cannot invalidate a successful cryptographic verification. */}
+   }
    check();
    let gpuLayerObservation=null,loadingModel=false;const logger=observedRuntimeLogger(this.logger,(loaded,total)=>{gpuLayerObservation={loaded,total};},(loaded,total)=>{if(loadingModel)this.onProgress(`Loading model · GPU layers ${loaded}/${total}`);});
    runtime=new this.Wllama(this.paths,{logger});runtime.setCompat(this.compat);this.runtime=runtime;const start=this.clock();
    const requestedThreads=inferenceThreadCount();this.onProgress('Loading model');loadingModel=true;try{await runtime.loadModel([file],{n_ctx:model.contextTokens,n_threads:requestedThreads,n_gpu_layers:backend==='cpu'?0:99999,n_parallel:1,n_batch:128,n_ubatch:128,cache_idle_slots:false,n_cache_reuse:0,...(this.architecture==='lfm3'?{n_ctx_checkpoints:8,checkpoint_min_step:512,swa_full:this.promptCacheEnabled}:{}),warmup:false,seed:0,...(this.architecture==='qwen3'?{reasoning:false,cache_type_k:'q8_0',cache_type_v:'q8_0'}:{})});}catch(cause){if(backend==='webgpu'){const error=Error('WebGPU model load failed');error.code='webgpu_load_failed';error.cause=cause;throw error;}throw cause;}finally{loadingModel=false;}check();
    const template=runtime.getChatTemplate();if(typeof template!=='string'||!template.trim())throw Error('GGUF chat template missing');const context=runtime.getLoadedContextInfo();if(context.metadata?.['general.architecture']!==this.architecture)throw Error('Unexpected GGUF architecture');if(context.n_ctx!==model.contextTokens)throw Error('Runtime context does not match selected model context');
-   this.loaded=id;this.info={model:id,backend,actualGpuLayers:gpuLayerObservation?.loaded??null,totalModelLayers:gpuLayerObservation?.total??null,gpuLayerEvidence:gpuLayerObservation?'runtime-offload-log':backend==='cpu'?'cpu-route-requested':'unobserved',requestedThreads,activeThreads:runtime.useMultiThread===true?runtime.nbThreads:1,loadMs:this.clock()-loadStart,runtimeLoadMs:this.clock()-start,verificationMs:start-loadStart,context,template,workerResources:{compat:runtime.getWorkerResources().compat,wasmPath:runtime.getWorkerResources().wasmPath},runtimeVersion:this.Wllama.getLibllamaVersion()};return this.info;
+   this.loaded=id;this.info={model:id,backend,actualGpuLayers:gpuLayerObservation?.loaded??null,totalModelLayers:gpuLayerObservation?.total??null,gpuLayerEvidence:gpuLayerObservation?'runtime-offload-log':backend==='cpu'?'cpu-route-requested':'unobserved',requestedThreads,activeThreads:runtime.useMultiThread===true?runtime.nbThreads:1,loadMs:this.clock()-loadStart,runtimeLoadMs:this.clock()-start,verificationMs:start-loadStart,verificationSource,...(fileHashMs!==undefined?{fileHashMs}:{}),context,template,workerResources:{compat:runtime.getWorkerResources().compat,wasmPath:runtime.getWorkerResources().wasmPath},runtimeVersion:this.Wllama.getLibllamaVersion()};return this.info;
   }catch(error){let cleanupUnconfirmed=false;try{await runtime?.exit();}catch{cleanupUnconfirmed=true;}this.runtime=cleanupUnconfirmed?runtime:null;this.loaded=null;this.info=null;if(signal?.aborted||epoch!==this.epoch)throw Error('Stopped');if(cleanupUnconfirmed){const failure=Error(backend==='webgpu'?'WebGPU runtime cleanup failed':'Runtime cleanup failed');failure.cleanupUnconfirmed=true;failure.code=backend==='webgpu'?'webgpu_load_failed':'runtime_cleanup_failed';failure.cause=error;throw failure;}throw error;}finally{this.busy=false;}
  }
  get promptCacheReady(){return this.promptCheckpoint==='ready';}

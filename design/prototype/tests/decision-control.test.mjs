@@ -56,3 +56,18 @@ test('resident state is synchronous across load, unload, classify and stale work
  job=c.call('load');reply({loaded:true});await job;c.stop();assert.equal(c.loaded,false);
  c.dispose();
 });
+
+test('Decision releases its worker but rejects an unconfirmed unload',async()=>{
+ for(const value of [null,{}, {loaded:true},{loaded:0}]){
+  const f=factory(),client=new DecisionClient(()=>f.create(),()=>{});
+  const loading=client.call('load'),worker=f.workers[0];
+  worker.reply({loaded:true});await loading;
+  const unloading=client.call('unload');
+  worker.onmessage({data:{id:worker.messages.at(-1).id,value}});
+  await assert.rejects(unloading,/unload not confirmed/i);
+  assert.ok(worker.terminated);
+  assert.equal(client.loaded,false);
+  assert.equal(client.active,false);
+  assert.equal(client.working,false);
+ }
+});

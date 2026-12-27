@@ -322,8 +322,8 @@ test('saved device report accepts the prior schema and rejects malformed WebGPU 
 
 test('load phase counters survive local reports and malformed or private fields refuse storage',()=>{
  const storage=memoryStorage(),base={schema:1,createdAt:new Date().toISOString(),checks:[],modelGeneration:{status:'pass',model:'m',modelRevision:'r',runtimeRevision:'rt'}};
- for(const loadMetrics of [{verificationMs:-1},{importMs:'private'},{runtimeLoadMs:Infinity},{device:'PRIVATE'},{runtimeVariant:'untrusted'}])assert.throws(()=>persistReport(storage,JSON.stringify({...base,modelGeneration:{...base.modelGeneration,loadMetrics}})),/Invalid/);
- const value={...base,modelGeneration:{...base.modelGeneration,loadMetrics:{verificationMs:12,importMs:0,runtimeLoadMs:25,totalLoadMs:42,runtimeModuleReused:false,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded'}}};persistReport(storage,JSON.stringify(value));assert.deepEqual(readSavedDeviceTestReport(storage).modelGeneration.loadMetrics,value.modelGeneration.loadMetrics);
+ for(const loadMetrics of [{verificationSource:'private'},{verificationSource:'snapshot',fileHashMs:0},{verificationSource:'digest',fileHashMs:13,verificationMs:12},{fileOpenMs:-1},{backendPreflightMs:Number.MAX_VALUE},{verificationMs:-1},{importMs:'private'},{runtimeLoadMs:Infinity},{device:'PRIVATE'},{runtimeVariant:'untrusted'}])assert.throws(()=>persistReport(storage,JSON.stringify({...base,modelGeneration:{...base.modelGeneration,loadMetrics}})),/Invalid/);
+ const value={...base,modelGeneration:{...base.modelGeneration,loadMetrics:{fileOpenMs:1,backendPreflightMs:2,verificationSource:'digest',fileHashMs:8,verificationMs:12,importMs:0,runtimeLoadMs:25,totalLoadMs:42,runtimeModuleReused:false,executionBackend:'cpu-wasm',runtimeVariant:'compatibility',gpuFallbackReason:'webgpu-no-layers-offloaded'}}};persistReport(storage,JSON.stringify(value));assert.deepEqual(readSavedDeviceTestReport(storage).modelGeneration.loadMetrics,value.modelGeneration.loadMetrics);
 });
 
 test('bounded CPU runtime thread and prompt counters survive saved performance reports',()=>{
