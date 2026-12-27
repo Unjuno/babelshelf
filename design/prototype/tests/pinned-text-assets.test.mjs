@@ -90,14 +90,56 @@ test('resumable downloads still identify a successful response without range sup
  const store=createPinnedAssetStore({...manifest,id:'lfm3-1.7b-qad-q4-0',files:[pin]},{directory:async()=>directory,fetch:async()=>new Response('not a range',{status:200})});
  await assert.rejects(store.prepare(true,new AbortController().signal),/requires range requests/);
 });
+test('quota before the first commit never promises a saved range',async()=>{
+ const quota=new DOMException('Full','QuotaExceededError');
+ const directory=async()=>({async getFileHandle(){throw quota;}});
+ const store=createPinnedAssetStore(manifest,{directory,fetch:()=>assert.fail('unexpected download')});
+ await assert.rejects(store.prepare(true,new AbortController().signal),error=>{
+  assert.equal(error.code,'storage-quota-exceeded');
+  assert.equal(error.cause,quota);
+  assert.equal(error.downloadedBytes,0);
+  assert.doesNotMatch(error.message,/completed download ranges remain/i);
+  assert.match(error.message,/free space/i);
+  return true;
+ });
+});
 test('storage quota failure is actionable and preserves completed model ranges',async()=>{
  const rangeBytes=16*1024*1024,all=new Uint8Array(rangeBytes+1),digest=createHash('sha256').update(all).digest('hex'),pin={path:'model.gguf',url:'https://huggingface.co/test/resolve/'+ 'a'.repeat(40)+'/model.gguf',bytes:all.length,sha256:digest},files=new Map();
  const quotaError=new DOMException('The operation failed because it would cause the application to exceed its storage quota.','QuotaExceededError');
  const handle={async getFile(){return files.get(digest)??new Blob([]);},async createWritable(){const existing=files.get(digest)??new Blob([]);if(existing.size>=rangeBytes)throw quotaError;let data=new Uint8Array(await existing.arrayBuffer()),position=0;return {async seek(value){position=value;},async truncate(value){data=data.slice(0,value);position=Math.min(position,value);},async write(value){const chunk=new Uint8Array(value),next=new Uint8Array(Math.max(data.length,position+chunk.length));next.set(data);next.set(chunk,position);data=next;position+=chunk.length;},async close(){files.set(digest,new Blob([data]));},async abort(){}};}};
  const directory={async getFileHandle(name,{create=false}={}){if(!create&&!files.has(name))throw new DOMException('missing','NotFoundError');if(create&&!files.has(name))files.set(name,new Blob([]));return handle;},async removeEntry(name){if(!files.delete(name))throw new DOMException('missing','NotFoundError');}};
  const store=createPinnedAssetStore({...manifest,id:'lfm3-1.7b-qad-q4-0',files:[pin]},{directory:async()=>directory,fetch:async(_url,options)=>{const match=/bytes=(\d+)-(\d+)/.exec(options.headers.Range),start=Number(match[1]),end=Number(match[2]),body=all.subarray(start,end+1);return new Response(body,{status:206,headers:{'content-range':`bytes ${start}-${end}/${all.length}`,'content-length':String(body.length)}});}});
- await assert.rejects(store.prepare(true,new AbortController().signal),error=>error.code==='storage-quota-exceeded'&&/effective storage limit can be lower than the estimate/i.test(error.message)&&/completed download ranges remain/i.test(error.message)&&error.downloadedBytes===rangeBytes);
+ await assert.rejects(store.prepare(true,new AbortController().signal),error=>error.code==='storage-quota-exceeded'&&/effective storage limit can be lower than the estimate/i.test(error.message)&&/completed download ranges remain/i.test(error.message)&&/16\.8 MB saved · 1 B left for this file/.test(error.message)&&error.downloadedBytes===rangeBytes);
  assert.equal(files.get(digest).size,rangeBytes,'the last fully committed range remains available for retry');
+});
+test('quota readback excludes a torn tail and never masks the original failure',async()=>{
+ const range=16*1024*1024,total=range*2+1;
+ const pin={...manifest.files[0],bytes:total};
+ for(const after of [range+4,0,null]){
+  let failed=false;
+  const quota=new DOMException('Full','QuotaExceededError');
+  const handle={async getFile(){
+   if(failed&&after===null)throw Error('Status unavailable');
+   return {size:failed?after:range};
+  }};
+  const store=createPinnedAssetStore({...manifest,files:[pin]},{
+   directory:async()=>({getFileHandle:async()=>handle}),
+   fetch:async()=>new Response(new Uint8Array(4),{status:206,headers:{'Content-Range':'bytes '+range+'-'+(total-2)+'/'+total}}),
+   async writeRange(_handle,start,_expected,reader,_signal,onBytes){
+    assert.equal(start,range);
+    onBytes((await reader.read()).value.length);
+    failed=true;
+    throw quota;
+   }
+  });
+  await assert.rejects(store.prepare(true,new AbortController().signal),error=>{
+   assert.equal(error.cause,quota);
+   assert.equal(error.downloadedBytes,4);
+   if(after)assert.match(error.message,/16\.8 MB saved · 16\.8 MB left for this file/);
+   else assert.doesNotMatch(error.message,/saved|ranges remain/i);
+   return true;
+  });
+ }
 });
 test('dedicated-worker OPFS writer resumes after a crash without rewriting aligned model ranges',async()=>{
  const rangeBytes=16*1024*1024,all=new Uint8Array(rangeBytes+37);for(let i=0;i<all.length;i++)all[i]=i%251;

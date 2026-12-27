@@ -1,6 +1,7 @@
 // App-owned manifests only. This store grants neither model execution nor tool authority.
 // @ts-expect-error Shared cancellable streaming verifier is JavaScript.
 import {hashLocalModel} from '../../../dist/local-models.js';
+import {storageBytes} from './device-storage.ts';
 import {createVerifiedOpfsSnapshotCache} from './verified-opfs-snapshot.ts';
 
 type Pin={path:string;url:string;bytes:number;sha256:string};
@@ -20,6 +21,11 @@ export function pinnedResumeOffset(size:number,expected:number,directWriter:bool
     !Number.isSafeInteger(size)||size<=0||size>=expected)return 0;
  const aligned=size-size%resumableRangeBytes;
  return directWriter||size===aligned?aligned:0;
+}
+function quotaFailure(cause:unknown,retained=0,expected=0){
+ const prefix='The browser stopped accepting model data. Its effective storage limit can be lower than the estimate.';
+ const detail=retained>0?' Completed download ranges remain · '+storageBytes(retained)+' saved · '+storageBytes(expected-retained)+' left for this file.':'';
+ return Object.assign(Error(prefix+detail+' Free space and retry preparation.'),{code:'storage-quota-exceeded',cause});
 }
 const localAssetLocks=new Map<string,Promise<void>>();
 async function withLocalAssetLock<T>(key:string,work:()=>Promise<T>):Promise<T>{
@@ -118,7 +124,7 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
       }
       progress(offset,pin.bytes,'downloading');
       downloadedAssets++;
-      while(offset<pin.bytes){
+      try{while(offset<pin.bytes){
        const start=offset,end=Math.min(pin.bytes-1,start+resumableRangeBytes-1),expected=end-start+1,range=`bytes ${start}-${end}/${pin.bytes}`;
        stopped(signal);const response=await io.fetch(pin.url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{Range:`bytes=${start}-${end}`}});stopped(signal);
        if(!response.ok){await response.body?.cancel().catch(()=>{});const failure=response.headers.get('x-babelshelf-failure');throw Error(failure==='network'?'Network request failed · retry model preparation':failure==='offline'?'Downloads are off':`Model download failed · HTTP ${response.status}`);}
@@ -141,6 +147,16 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
         await reader.cancel().catch(()=>{});reader.releaseLock();
        }
        if(!closed)throw Error('Model range was not committed');
+      }}catch(error){
+       if(!isQuotaExceeded(error))throw error;
+       // Read back under the asset lock after closing the writer. Received bytes
+       // can include an uncommitted range. Never claim more than the last commit.
+       let retained=0;
+       if(offset>0){
+        try{retained=Math.min(offset,pinnedResumeOffset((await handle.getFile()).size,pin.bytes,!!io.writeRange));}
+        catch{/* Storage may also refuse the status read. Keep the original failure. */}
+       }
+       throw quotaFailure(error,retained,pin.bytes);
       }
       stopped(signal);const complete=await handle.getFile();
        try{await verify(pin,complete,signal,progress);return;}catch(error){stopped(signal);if(!(error instanceof PinnedAssetVerificationError))throw error;await forgetSnapshot(pin);await truncate(handle,0,complete.size);throw error;}
@@ -176,7 +192,7 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
    }
    stopped(signal);
    return {downloadedBytes,downloadedAssets,assetCount:pins.files.length};
-   }catch(error){const failure=isQuotaExceeded(error)?Object.assign(Error('The browser stopped accepting model data. Its effective storage limit can be lower than the estimate. Completed download ranges remain on this device.'),{code:'storage-quota-exceeded',cause:error}):error;if(failure&&typeof failure==='object')try{Object.assign(failure,{downloadedBytes,downloadedAssets});}catch{}throw failure;}
+   }catch(error){const failure=isQuotaExceeded(error)?quotaFailure(error):error;if(failure&&typeof failure==='object')try{Object.assign(failure,{downloadedBytes,downloadedAssets});}catch{}throw failure;}
   }
  };
 }
