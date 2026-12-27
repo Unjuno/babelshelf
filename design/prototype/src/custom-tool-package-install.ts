@@ -1,6 +1,6 @@
+import {customToolPaths,type CustomToolSourceRecord} from './custom-tool-types.ts';
 import type {NoteView} from './knowledge-contract.ts';
 import {addToolToActiveProfile} from './harness-profile-review.ts';
-import type {CustomToolSourceRecord} from './custom-tool-types.ts';
 import type {ReviewedFileSaver} from './reviewed-file-save.ts';
 
 type InstallOptions={
@@ -16,11 +16,12 @@ type InstallOptions={
 
 /** Persist a validated package pair and activate it in the same local write. */
 export async function installCustomToolPackage(options:InstallOptions){
- const expected=new Set([`Tools/${options.id}/SKILL.md`,`Tools/${options.id}/tool.js`]);
+ const {directory:folder,skill,entry}=customToolPaths(options.id);
+ const expected=new Set([skill,entry]);
  if(options.files.length!==2||options.files.some(file=>!expected.delete(file.path))||expected.size)throw Error('Invalid tool package files');
  return options.saver.save(async()=>{
   await options.settleWrites();
-  const current=await options.refreshSnapshot(),folder=`Tools/${options.id}`,key=folder.toLowerCase(),folders=await options.readFolders();
+  const current=await options.refreshSnapshot(),key=folder.toLowerCase(),folders=await options.readFolders();
   const occupied=current.some(note=>note.path.toLowerCase()===key||note.path.toLowerCase().startsWith(key+'/'))||folders.some(path=>path.toLowerCase()===key||path.toLowerCase().startsWith(key+'/'));
   if(occupied)throw Error('Tool folder already exists · choose another ID');
   const created:NoteView[]=options.files.map(file=>({id:crypto.randomUUID(),path:file.path,body:file.body,version:1,history:[],kind:'original',sources:[]}));

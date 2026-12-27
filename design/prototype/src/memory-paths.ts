@@ -1,3 +1,4 @@
+import {parseCustomToolPath} from './custom-tool-types.ts';
 import { settings } from './app-settings.ts';
 export const MAX_FOLDER_DEPTH = settings.storage.maxFolderDepth;
 function segment(value:string){
@@ -8,7 +9,7 @@ function segment(value:string){
  if(/[. ]$/.test(name))throw Error('Names cannot end with a period or space');
  return name;
 }
-function customToolSourcePath(path:string){return /^Tools\/user\.[a-z][a-z0-9-]{0,47}\/tool\.js$/.test(path);}
+function customToolSourcePath(path:string){return parseCustomToolPath(path)?.file==='tool.js';}
 function folder(value:string){if(!value)return '';const parts=value.split('/').map(segment);if(parts.length>MAX_FOLDER_DEPTH)throw Error('Maximum 5 folder levels');return parts.join('/');}
 function available(path:string,occupied:string[]){if(occupied.some(p=>p.toLowerCase()===path.toLowerCase()))throw Error('Name already exists');return path;}
 export function folderPath(parent:string,name:string,occupied:string[]=[]){return available(folder([folder(parent),segment(name)].filter(Boolean).join('/')),occupied);}

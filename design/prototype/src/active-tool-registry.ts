@@ -1,9 +1,8 @@
+import {customToolPaths,parseCustomToolPath,type CustomToolPackage,type CustomToolSourceRecord} from './custom-tool-types.ts';
 import {MAX_CONFIGURED_AGENT_TOOLS} from './agent-limits.ts';
 import {builtinToolIds as SAFE_AGENT_TOOL_IDS} from './tools/builtin-tools.ts';
 import {createToolRegistry,type ToolPackage} from './tools/tool-registry.ts';
-import type {CustomToolPackage,CustomToolSourceRecord} from './custom-tool-types.ts';
 
-const customEntry=/^Tools\/(user\.[a-z][a-z0-9-]{0,47})\/(SKILL\.md|tool\.js)$/;
 
 /** Build one explicit profile's registry from protected app modules and paired Memory files. */
 export async function buildActiveToolRegistry(records:readonly CustomToolSourceRecord[],enabledIds:readonly string[],builtinPackages:readonly ToolPackage[]=[],register?:(pkg:CustomToolPackage)=>Promise<ToolPackage>){
@@ -12,9 +11,9 @@ export async function buildActiveToolRegistry(records:readonly CustomToolSourceR
  const chosenIds=new Set(chosen);
  const grouped=new Map<string,Map<string,string>>();
  for(const record of records){
-  const match=record&&typeof record.path==='string'?customEntry.exec(record.path):null;if(!match||!chosenIds.has(match[1]))continue;
+  const match=parseCustomToolPath(record?.path);if(!match||!chosenIds.has(match.id))continue;
   if(typeof record.body!=='string')throw Error('Invalid custom tool source');
-  const group=grouped.get(match[1])??new Map<string,string>();if(group.has(match[2]))throw Error('Duplicate custom tool source');group.set(match[2],record.body);grouped.set(match[1],group);
+  const group=grouped.get(match.id)??new Map<string,string>();if(group.has(match.file))throw Error('Duplicate custom tool source');group.set(match.file,record.body);grouped.set(match.id,group);
  }
  // The executable registry and the advertised catalog share the same profile
  // boundary; callers cannot run a disabled built-in by bypassing discovery.
@@ -23,7 +22,8 @@ export async function buildActiveToolRegistry(records:readonly CustomToolSourceR
  const customRegistrationModule=chosen.length&&!register?await import('./custom-tool-adapter.ts'):undefined;
  for(const id of chosen){
   const source=grouped.get(id);if(!source?.has('SKILL.md')||!source.has('tool.js'))throw Error(`Custom tool package is incomplete: ${id}`);
-  const pkg:CustomToolPackage=await customPackageModule!.inspectCustomToolPackage([{path:`Tools/${id}/SKILL.md`,body:source.get('SKILL.md')!},{path:`Tools/${id}/tool.js`,body:source.get('tool.js')!}]);
+  const {skill,entry}=customToolPaths(id);
+  const pkg:CustomToolPackage=await customPackageModule!.inspectCustomToolPackage([{path:skill,body:source.get('SKILL.md')!},{path:entry,body:source.get('tool.js')!}]);
   packages.push(await (register??customRegistrationModule!.customToolRegistration)(pkg));
  }
  const registry=createToolRegistry(packages),available=new Set(registry.capabilities().map(tool=>tool.id));
