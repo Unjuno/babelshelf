@@ -1,3 +1,4 @@
+import {customToolPaths} from './custom-tool-types.ts';
 import {inspectCustomToolPackage} from './custom-tool-package.ts';
 import {customToolRegistration,validateCustomToolArguments} from './custom-tool-adapter.ts';
 import type {ToolHost} from './tools/tool-host.ts';
@@ -5,7 +6,8 @@ import type {ToolHost} from './tools/tool-host.ts';
 export type ToolTestSource={id:string;path:string;version:number;body:string};
 export function toolTestSources(records:readonly ToolTestSource[],id:string):ToolTestSource[]{
  if(!/^user\.[a-z][a-z0-9-]{0,47}$/.test(id))throw Error('Invalid tool ID');
- return records.filter(record=>record.path===`Tools/${id}/SKILL.md`||record.path===`Tools/${id}/tool.js`).map(({id,path,version,body})=>({id,path,version,body})).sort((a,b)=>a.path.localeCompare(b.path));
+ const {skill,entry}=customToolPaths(id);
+ return records.filter(record=>record.path===skill||record.path===entry).map(({id,path,version,body})=>({id,path,version,body})).sort((a,b)=>a.path.localeCompare(b.path));
 }
 
 /** A deliberate read-only trial; never registers a profile, saves a receipt or writes Memory. */

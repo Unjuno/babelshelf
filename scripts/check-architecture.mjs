@@ -303,6 +303,15 @@ for(const marker of ['ports.settleWrites()','ports.reviewBackup(nextText)','port
 if(!prototypeSource.includes('useBackupRestoreWorkflow(')||!prototypeSource.includes('onRestoreBackup={backupWorkflow.chooseFile}')||!prototypeSource.includes('backupInputRef={backupWorkflow.inputRef}')||!prototypeSource.includes('onBackupFile={file=>void backupWorkflow.previewFile')||prototypeSource.includes('previewRestore(')||prototypeSource.includes('const restoreFile=useRef'))throw Error('Prototype must delegate backup selection, review and restore to use-backup-restore-workflow.ts and the Local files picker');
 const localFileActions=path.join(sourceRoot,'LocalFileActions.tsx'),localFileActionsSource=sourceByFile.get(localFileActions);
 if(!localFileActionsSource.includes('ref={backupInputRef}')||!localFileActionsSource.includes("input.addEventListener('cancel',onBackupCancel)"))throw Error('Local files must bind Restore backup to the visible file input and report chooser cancellation');
+// Built-in packages can have different layouts. Memory's user package pair has one path owner.
+const customToolPathsOwner=path.join(sourceRoot,'custom-tool-types.ts');
+for(const file of files){
+ if(file===customToolPathsOwner||file.startsWith(path.join(sourceRoot,'tools')+path.sep))continue;
+ const source=sourceByFile.get(file);
+ if(source.includes('`Tools/${')||source.includes('Tools\\/(user\\.')){
+  throw Error(`Use customToolPaths or parseCustomToolPath for user package paths in ${path.relative(sourceRoot,file)}`);
+ }
+}
 const customToolInstall=path.join(sourceRoot,'custom-tool-package-install.ts'),customToolInstallOwners=[];
 for(const file of files)for(const match of sourceByFile.get(file).matchAll(/\bexport\s+async\s+function\s+installCustomToolPackage\s*\(/g))customToolInstallOwners.push(file);
 if(customToolInstallOwners.length!==1||customToolInstallOwners[0]!==customToolInstall)throw Error('Validated custom-tool package persistence and active-profile registration must have one owner in custom-tool-package-install.ts');

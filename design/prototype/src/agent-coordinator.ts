@@ -1,3 +1,4 @@
+import {customToolPaths} from './custom-tool-types.ts';
 import {buildActiveToolRegistry} from './active-tool-registry.ts';
 import type {NoteView} from './knowledge-contract.ts';
 import {agentCalculationsFromCalls,agentClockReadingsFromCalls,agentCustomResultsFromCalls,explicitToolResultReply,agentToolInfoFromCalls,agentEvidenceFromCalls,beginCustomEvidence,projectAgentActivityInput,projectAgentActivityResult,projectAgentToolResult} from './agent-evidence.ts';
@@ -116,7 +117,8 @@ function independentLookupContext(lookup:ReturnType<typeof directToolReport>,too
  if(!pin)return independentDialogueContext();
  // A selected guide is already read by this exact lookup. Keep the file scope
  // and its citations, but do not pull unrelated turns into the tool prompt.
- if(!sources.some(file=>file.id===pin.noteId&&file.version===pin.revision&&file.path===`Tools/${lookup.tool}/SKILL.md`))return;
+ const {skill}=customToolPaths(lookup.tool);
+ if(!sources.some(file=>file.id===pin.noteId&&file.version===pin.revision&&file.path===skill))return;
  const refs=context.refs.filter(ref=>ref.noteId===pin.noteId&&ref.revision===pin.revision);
  return {...independentDialogueContext(),currentFile:pin,refs};
 }

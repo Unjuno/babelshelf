@@ -1,4 +1,4 @@
-import {type CustomInputField,type CustomInputSchema,type CustomToolCapability,type CustomToolPackage,type CustomToolSourceRecord,CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
+import {customToolPaths,type CustomInputField,type CustomInputSchema,type CustomToolCapability,type CustomToolPackage,type CustomToolSourceRecord,CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
 
 const utf8=new TextEncoder();
 const byteLength=(value:string)=>utf8.encode(value).byteLength;
@@ -42,8 +42,8 @@ export function validateCustomToolPackageSources(records:CustomToolSourceRecord[
  if(skills.length!==1||entries.length!==1||new Set(records.map(record=>record.path)).size!==2)throw Error('A tool package needs one SKILL.md and one tool.js');
  const skillFile=skills[0],entryFile=entries[0];
  if(byteLength(skillFile.body)>12_000||byteLength(entryFile.body)>32_000)throw Error('Tool package source too large');
- const metadata=metadataFrom(skillFile),directory=`Tools/${metadata.id}`;
- if(skillFile.path!==`${directory}/SKILL.md`||entryFile.path!==`${directory}/tool.js`)throw Error('Tool package paths do not match its ID');
+ const metadata=metadataFrom(skillFile),{skill,entry}=customToolPaths(metadata.id);
+ if(skillFile.path!==skill||entryFile.path!==entry)throw Error('Tool package paths do not match its ID');
  if(!safeText(entryFile.body,32_000))throw Error('Tool code is empty or too large');
  return {id:metadata.id,version:metadata.version,title:metadata.title,entry:entryFile.path,capabilities:Object.freeze(metadata.capabilities),inputSchema:metadata.inputSchema,skill:metadata.instructions,skillSource:skillFile.body,code:entryFile.body};
 }

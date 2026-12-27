@@ -1,5 +1,5 @@
 import {validateCustomToolPackageSources} from './custom-tool-validation.ts';
-import {type CustomToolCapability,type CustomToolPackage,type CustomToolSourceRecord,CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
+import {customToolPaths,type CustomToolCapability,type CustomToolPackage,type CustomToolSourceRecord,CUSTOM_TOOL_CAPABILITIES,isCustomToolCapability} from './custom-tool-types.ts';
 import {CUSTOM_TOOL_STARTER_CODE,CUSTOM_TOOL_STARTER_INPUT_SCHEMA} from './tool-package-authoring-contract.ts';
 export type {CustomInputField,CustomInputSchema,CustomToolPackage} from './custom-tool-types.ts';
 
@@ -12,7 +12,8 @@ export {CUSTOM_TOOL_STARTER_CODE,CUSTOM_TOOL_STARTER_INPUT_SCHEMA};
 export function createCustomToolPackageFiles(input:{id:string;title:string;instructions:string;code:string;capabilities:readonly CustomToolCapability[];inputSchema?:unknown}):CustomToolSourceRecord[]{
  if(!input||typeof input.id!=='string'||!/^user\.[a-z][a-z0-9-]{0,47}$/.test(input.id)||!safeText(input.title,120)||!safeText(input.instructions,8000)||typeof input.code!=='string'||!input.code.trim()||byteLength(input.code)>32_000||!Array.isArray(input.capabilities)||input.capabilities.length>CUSTOM_TOOL_CAPABILITIES.length||!input.capabilities.every(isCustomToolCapability)||new Set(input.capabilities).size!==input.capabilities.length)throw Error('Invalid tool package draft');
  const metadata={id:input.id,version:1,title:input.title.trim(),inputSchema:input.inputSchema??CUSTOM_TOOL_STARTER_INPUT_SCHEMA,capabilities:[...input.capabilities].sort()};
- const records=[{path:`Tools/${input.id}/SKILL.md`,body:`---\n${JSON.stringify(metadata)}\n---\n\n${input.instructions.trim()}\n`},{path:`Tools/${input.id}/tool.js`,body:input.code.trim()}];
+ const {skill,entry}=customToolPaths(input.id);
+ const records=[{path:skill,body:`---\n${JSON.stringify(metadata)}\n---\n\n${input.instructions.trim()}\n`},{path:entry,body:input.code.trim()}];
  validateCustomToolPackageSources(records);
  return records;
 }
@@ -35,7 +36,8 @@ export async function inspectImportedCustomToolFiles(files:readonly {name:string
  if(!header)throw Error('Invalid tool package metadata');
  let metadata:unknown;try{metadata=JSON.parse(header[1]);}catch{throw Error('Invalid tool package metadata');}
  if(!metadata||typeof metadata!=='object'||Array.isArray(metadata)||typeof (metadata as Record<string,unknown>).id!=='string'||!/^user\.[a-z][a-z0-9-]{0,47}$/.test((metadata as Record<string,string>).id))throw Error('Invalid tool package metadata');
- const records=[{path:`Tools/${(metadata as Record<string,string>).id}/SKILL.md`,body:skills[0].body},{path:`Tools/${(metadata as Record<string,string>).id}/tool.js`,body:entries[0].body}];
+ const {skill,entry}=customToolPaths((metadata as Record<string,string>).id);
+ const records=[{path:skill,body:skills[0].body},{path:entry,body:entries[0].body}];
  const inspected=await inspectCustomToolPackage(records);
  return Object.freeze({...inspected,files:Object.freeze(records.map(record=>Object.freeze({...record}))) as unknown as CustomToolSourceRecord[]});
 }

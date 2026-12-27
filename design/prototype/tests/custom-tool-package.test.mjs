@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {customToolPaths,parseCustomToolPath} from '../src/custom-tool-types.ts';
 import assert from 'node:assert/strict';
 import {inspectCustomToolPackage,inspectImportedCustomToolFiles,createCustomToolPackageFiles,CUSTOM_TOOL_STARTER_CODE} from '../src/custom-tool-package.ts';
 import {validateToolArguments} from '../src/tools/tool-input.ts';
@@ -75,4 +76,17 @@ test('refuses ambiguous, extra, malformed, or oversized imported tool files',asy
  await assert.rejects(inspectImportedCustomToolFiles([{name:'SKILL.md',body:skill.replace('user.weather','bad.id')},{name:'tool.js',body:code}]),/metadata|package/i);
  await assert.rejects(inspectImportedCustomToolFiles([{name:'SKILL.md',body:'x'.repeat(12_001)},{name:'tool.js',body:code}]),/too large/i);
  await assert.rejects(inspectImportedCustomToolFiles([{name:'SKILL.md',body:skill},{name:'tool.js',body:'x'.repeat(32_001)}]),/too large/i);
+});
+
+test('only exact stored package members round trip to an owning user tool',()=>{
+ for(const id of ['user.a','user.a-0','user.'+'x'.repeat(48)]){
+  const paths=customToolPaths(id);
+  assert.deepEqual(paths,{directory:'Tools/'+id,skill:'Tools/'+id+'/SKILL.md',entry:'Tools/'+id+'/tool.js'});
+  for(const [path,file] of [[paths.skill,'SKILL.md'],[paths.entry,'tool.js']]){
+   assert.deepEqual(parseCustomToolPath(path),{id,file,...paths});
+  }
+ }
+ for(const other of [null,{},'Tools/user.1/tool.js','Tools/user.a/skill.md','Tools/user.a/tool.js.md','Tools/user.a/extra/tool.js','Tools/user.a/../tool.js','Tools/user.a/tool.js/','Tools/user.'+'x'.repeat(49)+'/tool.js','Tools/math.calculate/SKILL.md']){
+  assert.equal(parseCustomToolPath(other),undefined);
+ }
 });

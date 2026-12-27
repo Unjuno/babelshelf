@@ -1,3 +1,4 @@
+import {customToolPaths} from './custom-tool-types.ts';
 import {AgentSourceCapacityError,sameCall,type AgentToolAttempt,type AgentToolResult} from './agent-loop.ts';
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import type {SourceRef} from './source-reference-contract.ts';
@@ -379,7 +380,7 @@ export function projectAgentActivityInput(tool:string,args:unknown,identity:unkn
  const argumentBytes=new TextEncoder().encode(serializeCustomToolResult(args)).byteLength;
  if(!identity||typeof identity!=='object'||Array.isArray(identity))throw Error('Invalid custom tool identity');
  const item=identity as Record<string,unknown>;
- if(item.package!==tool||!Number.isSafeInteger(item.packageVersion)||typeof item.packageSha256!=='string'||!/^([a-f0-9]{64})$/.test(item.packageSha256)||item.entry!==`Tools/${tool}/tool.js`)throw Error('Invalid custom tool identity');
+ if(item.package!==tool||!Number.isSafeInteger(item.packageVersion)||typeof item.packageSha256!=='string'||!/^([a-f0-9]{64})$/.test(item.packageSha256)||item.entry!==customToolPaths(tool).entry)throw Error('Invalid custom tool identity');
  return {kind:'custom_tool_call',argumentBytes,package:tool,packageVersion:item.packageVersion,packageSha256:item.packageSha256,entry:item.entry};
 }
 
