@@ -39,7 +39,7 @@ async function load(progress:(value:string)=>void){
  if(model&&processor&&loadedKey===key)return;
  if(model||processor)await unloadLoaded();
  if(!await ready())throw Error('Vision model not prepared');
- await requireVisionWebGPU((self.navigator as Navigator&{gpu?:{requestAdapter:(options?:{powerPreference?:'low-power'|'high-performance'})=>Promise<unknown|null>}}).gpu);progress('Loading local vision model');
+ await requireVisionWebGPU(self.navigator.gpu);progress('Loading local vision model');
  const options={revision:activeIdentity.revision,local_files_only:true,progress_callback:(value:any)=>progress(progressText(value))};
  let nextProcessor:any=null;
  try{

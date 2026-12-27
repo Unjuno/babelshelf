@@ -73,3 +73,40 @@ test('unavailable or non-configurable GPU objects remain usable and report no pa
  assert.equal(preferHighPerformanceAdapterRequests(gpu),false);
  assert.equal(typeof gpu.requestAdapter,'function');
 });
+
+test('a late null or rejection cannot start another adapter request after the probe deadline',async()=>{
+ const {probeDecisionWebGPU}=await import('../src/decision-webgpu.ts');
+ const {requireVisionWebGPU}=await import('../src/vision-webgpu.ts');
+ const calls=[];
+ for(const probe of [probeDecisionWebGPU,requireVisionWebGPU]){
+  for(const failed of [false,true]){
+   let finish;
+   const pending=probe({requestAdapter:options=>{
+    calls.push(options);
+    return new Promise((resolve,reject)=>{finish=()=>failed?reject(Error('GPU unavailable')):resolve(null);});
+   }},5);
+   if(probe===probeDecisionWebGPU)assert.equal(await pending,'timed-out');
+   else await assert.rejects(pending,/WebGPU check timed out/);
+   finish();
+   await new Promise(resolve=>setImmediate(resolve));
+  }
+ }
+ assert.deepEqual(calls,Array(4).fill({powerPreference:'high-performance'}));
+});
+
+test('Decision and Vision share the eight-second default without aborting the caller',async t=>{
+ const {probeDecisionWebGPU}=await import('../src/decision-webgpu.ts');
+ const {requireVisionWebGPU}=await import('../src/vision-webgpu.ts');
+ t.mock.timers.enable({apis:['setTimeout']});
+ const signal=new AbortController().signal,gpu={requestAdapter:()=>new Promise(()=>{})};
+ let settled=0;
+ const decision=probeDecisionWebGPU(gpu,undefined,signal).finally(()=>settled++);
+ const vision=assert.rejects(requireVisionWebGPU(gpu,undefined,signal),/WebGPU check timed out/).finally(()=>settled++);
+ t.mock.timers.tick(7999);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(settled,0);
+ t.mock.timers.tick(1);
+ assert.equal(await decision,'timed-out');
+ await vision;
+ assert.equal(signal.aborted,false);
+});

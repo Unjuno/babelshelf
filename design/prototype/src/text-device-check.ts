@@ -2,11 +2,10 @@ import {textResumeEstimate,type TextFileStatus} from './text-file-status.ts';
 import {megabytes,readDeviceStorage,type StoragePort} from './device-storage.ts';
 import {textModelFileSize} from './model-catalog-status.ts';
 import {textExecutionRoute} from './text-execution-route.ts';
-import {requestAdapterWithFallback} from './webgpu-preference.ts';
+import {probeWebGPU,type GpuPort} from './webgpu-preference.ts';
 import {textBackendPolicy} from './text-device-policy.ts';
 import type {CustomLocalModel} from './model-registry-contract.ts';
 
-type GpuPort={requestAdapter:(options?:{powerPreference?:'low-power'|'high-performance'})=>Promise<unknown>};
 export type TextDeviceCheck={modelId:string;modelBytes:number;remainingBytes:number;availableBytes:number|null;storage:'already-present'|'below-file-size'|'estimate-covers-file'|'unknown';backend:'webgpu'|'cpu-wasm';fallbackBackend?:'cpu-wasm';webgpu:'available'|'unavailable'|'unknown'|'not-needed'};
 
 export function describeTextDeviceCheck(check:TextDeviceCheck):string {
@@ -27,10 +26,10 @@ export async function checkTextDevice(modelId:string,customModels:readonly Custo
  const modelBytes=textModelFileSize(modelId,customModels);
  if(modelBytes===null)throw Error('Selected model size unavailable');
  const backend=route.backend;
- const gpu=ports.gpu??(globalThis.navigator as Navigator&{gpu?:GpuPort}|undefined)?.gpu;
+ const gpu=ports.gpu??globalThis.navigator?.gpu;
  const [space,webgpu]=await Promise.all([
   readDeviceStorage(ports.storage),
-  backend==='cpu-wasm'?Promise.resolve('not-needed' as const):gpu?.requestAdapter?adapterStatus(gpu):Promise.resolve('unavailable' as const),
+  backend==='cpu-wasm'?Promise.resolve('not-needed' as const):typeof gpu?.requestAdapter==='function'?adapterStatus(gpu):Promise.resolve('unavailable' as const),
  ]);
  const availableBytes=space.available;
  const filesPresent=asset?.filesPresent===true&&!asset.statusError;
@@ -40,10 +39,7 @@ export async function checkTextDevice(modelId:string,customModels:readonly Custo
  return {modelId,modelBytes,remainingBytes,availableBytes,storage,backend,...(fallbackAllowed?{fallbackBackend:'cpu-wasm' as const}:{}),webgpu};
 }
 
-async function adapterStatus(gpu:GpuPort):Promise<'available'|'unavailable'|'unknown'>{
- let timer:ReturnType<typeof setTimeout>|undefined;const controller=new AbortController();
- try{
-  const result=await Promise.race([requestAdapterWithFallback(gpu,undefined,controller.signal).then((adapter:unknown)=>adapter?'available' as const:'unavailable' as const),new Promise<'unknown'>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve('unknown');},8000);})]);
-  return result;
- }catch{return 'unknown';}finally{controller.abort();if(timer)clearTimeout(timer);}
+async function adapterStatus(gpu:GpuPort){
+ const status=await probeWebGPU(gpu);
+ return status==='timed-out'||status==='failed'?'unknown' as const:status;
 }

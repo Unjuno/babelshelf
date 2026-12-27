@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A479 | Share a bounded WebGPU adapter probe across Text, Vision and Decision | One eight-second deadline controls adapter discovery and closes the fallback window when the check ends. Each role owns the action taken on failure. | See ADR-A479 and the A479 [test results](TEST-RESULTS.txt). |
 | A478 | Give previews and measurements the same generation lifetime | One active generation identity gates timer, preview and progress callbacks across pinned engine views. A late completion keeps the validated cumulative evidence it actually reported. | See ADR-A478 and the A478 [test results](TEST-RESULTS.txt). |
 | A477 | Share runtime preparation with local diagnostic checks | A role owns one active operation. A local check with progress or cancellation joins it and accounts for no transfer of its own. | See ADR-A477 and the A477 [test results](TEST-RESULTS.txt). |
 | A476 | Record requested GGUF batch sizes beside runtime measurements | Record requested logical and physical batch limits from the actual load options, independently of the reported thread pool, processed tokens and observed layers. | See ADR-A476 and the A476 [test results](TEST-RESULTS.txt). |
@@ -261,6 +262,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A479 · Share a bounded WebGPU adapter probe across Text, Vision and Decision
+
+A deadline race stopped waiting without revoking permission to retry. A late null adapter or rejection then started another request even after the UI timed out. Keep the existing preferred-then-default adapter selection. Give each probe a private cancellation signal shared with that fallback and remove the external listener at settlement. Text reports uncertainty on an error, Decision can use WASM, and Vision still blocks acquisition without its required adapter. A capability check alone cannot establish provider placement or layer coverage.
 
 ## ADR-A478 · Give previews and measurements the same generation lifetime
 
