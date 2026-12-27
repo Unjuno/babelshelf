@@ -25,7 +25,7 @@ const runtimeIO={
  prepare:prepareProductRuntimeAssets,
  verify:verifyProductRuntimeAssets,
  checkVision:(signal:AbortSignal)=>requireVisionWebGPU(
-  (globalThis.navigator as Navigator&{gpu?:Parameters<typeof requireVisionWebGPU>[0]}|undefined)?.gpu,8000,signal),
+  globalThis.navigator?.gpu,undefined,signal),
 };
 const stopped=()=>Object.assign(Error('Stopped'),{code:'stopped'});
 
