@@ -31,8 +31,10 @@ export function chunkSemanticText(note:ProjectedNote,{maxChars=480,overlapChars=
   end=safeBoundary(body,end,'left');
   if(end<body.length){
    const floor=start+Math.floor(maxChars*0.55);
-   const breakAt=Math.max(body.lastIndexOf('\n',end-1),body.lastIndexOf(' ',end-1),body.lastIndexOf('\t',end-1));
-   if(breakAt>=floor)end=safeBoundary(body,breakAt,'right');
+   // Search only the permitted break window, even for long unbroken text.
+   const window=body.slice(floor,end);
+   const offset=Math.max(window.lastIndexOf('\n'),window.lastIndexOf(' '),window.lastIndexOf('\t'));
+   if(offset>=0)end=safeBoundary(body,floor+offset,'right');
   }
   if(end<=start)end=safeBoundary(body,Math.min(body.length,start+maxChars),'right');
   if(end<=start)throw Error('Unable to create semantic chunk');

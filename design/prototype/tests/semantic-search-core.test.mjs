@@ -84,3 +84,13 @@ test('semantic chunk configuration rejects unsafe bounds before reading text',()
  assert.throws(()=>chunkSemanticText(note,{maxChars:32,overlapChars:32}),/Invalid semantic chunk options/);
  assert.throws(()=>chunkSemanticText({...note,version:0}),/Invalid semantic note revision/);
 });
+
+test('semantic boundaries use only the last separator inside the allowed window',()=>{
+ const firstEnd=body=>chunkSemanticText({id:'n',revision:1,title:'Window',body},{maxChars:40,overlapChars:0})[0].end;
+ for(const separator of [' ','\t','\n']){
+  assert.equal(firstEnd('a'.repeat(21)+separator+'b'.repeat(50)),40);
+  assert.equal(firstEnd('a'.repeat(22)+separator+'b'.repeat(50)),22);
+  assert.equal(firstEnd('a'.repeat(22)+' '+'b'.repeat(16)+separator+'c'.repeat(50)),39);
+ }
+ assert.equal(firstEnd('a'.repeat(39)+'🌱'+'b'.repeat(50)),39);
+});
