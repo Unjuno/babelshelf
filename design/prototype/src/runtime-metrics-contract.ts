@@ -24,7 +24,7 @@ export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefin
 }
 
 const metricNames=['countMs','visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
-const integerMetricNames=['runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens','requestedThreads','runtimeThreads','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const;
+const integerMetricNames=['runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens','requestedThreads','runtimeThreads','requestedBatchTokens','requestedMicroBatchTokens','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const;
 const progressMetricNames=['runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens'] as const;
 const runtimeKeys=new Set<string>([...metricNames,...integerMetricNames,'runtimePromptCacheMode','executionBackend','gpuFallbackReason','memoryBefore','memoryAfter']);
 export type RuntimeGenerationMetrics=Partial<Record<typeof metricNames[number]|typeof integerMetricNames[number],number>>&{
@@ -71,7 +71,15 @@ export function safeRuntimeMetrics(value:unknown):RuntimeGenerationMetrics|undef
  if(!value||typeof value!=='object'||Array.isArray(value))return undefined;
  const source=value as Record<string,unknown>,result:RuntimeGenerationMetrics={};
  for(const key of metricNames){const number=source[key];if(typeof number==='number'&&Number.isFinite(number)&&number>=0&&number<=Number.MAX_SAFE_INTEGER)result[key]=number;}
- for(const key of integerMetricNames){const number=source[key],thread=key==='requestedThreads'||key==='runtimeThreads',gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';if(typeof number==='number'&&Number.isSafeInteger(number)&&number>=(thread?1:0)&&number<=(thread?64:gpu?1024:Number.MAX_SAFE_INTEGER))result[key]=number;}
+ for(const key of integerMetricNames){
+  const number=source[key];
+  if(typeof number!=='number'||!Number.isSafeInteger(number))continue;
+  const thread=key==='requestedThreads'||key==='runtimeThreads';
+  const batch=key==='requestedBatchTokens'||key==='requestedMicroBatchTokens';
+  const gpu=key==='runtimeObservedGpuLayers'||key==='runtimeObservedGpuTotalLayers';
+  const max=thread?64:batch?262144:gpu?1024:Number.MAX_SAFE_INTEGER;
+  if(number>=(thread||batch?1:0)&&number<=max)result[key]=number;
+ }
  if(isRuntimeExecutionBackend(source.executionBackend))result.executionBackend=source.executionBackend;
  if(isRuntimeGpuFallbackReason(source.gpuFallbackReason))result.gpuFallbackReason=source.gpuFallbackReason;
  if(isRuntimePromptCacheMode(source.runtimePromptCacheMode))result.runtimePromptCacheMode=source.runtimePromptCacheMode;

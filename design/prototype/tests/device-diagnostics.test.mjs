@@ -327,8 +327,8 @@ test('load phase counters survive local reports and malformed or private fields 
 });
 
 test('bounded CPU runtime thread and prompt counters survive saved performance reports',()=>{
- const storage=memoryStorage(),value={schema:1,createdAt:new Date().toISOString(),checks:[],modelGeneration:{status:'pass',model:'cpu',modelRevision:'rev',runtimeRevision:'runtime',testMode:'performance',runtimeMetrics:{requestedThreads:4,runtimeThreads:4,runtimePromptTokens:100,runtimeCachedTokens:0,runtimePrefillMs:10}}};
- persistReport(storage,JSON.stringify(value));assert.equal(readSavedDeviceTestReport(storage).modelGeneration.runtimeMetrics.runtimeThreads,4);
+ const storage=memoryStorage(),value={schema:1,createdAt:new Date().toISOString(),checks:[],modelGeneration:{status:'pass',model:'cpu',modelRevision:'rev',runtimeRevision:'runtime',testMode:'performance',runtimeMetrics:{requestedThreads:4,runtimeThreads:4,requestedBatchTokens:128,requestedMicroBatchTokens:64,runtimePromptTokens:100,runtimeCachedTokens:0,runtimePrefillMs:10}}};
+ persistReport(storage,JSON.stringify(value));assert.deepEqual(readSavedDeviceTestReport(storage).modelGeneration.runtimeMetrics,value.modelGeneration.runtimeMetrics);
 });
 
 test('verified execution route and GPU fallback survive saved model test reports',()=>{

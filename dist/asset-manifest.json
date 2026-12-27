@@ -93,8 +93,8 @@
     },
     {
       "path": "./lfm-adapter.js",
-      "bytes": 22031,
-      "sha256": "8ee95aadadffe626e41d5f055342327f0a00d47ce421d33c82d748d82a3d066a"
+      "bytes": 22156,
+      "sha256": "8370ff02b0b3294f3fba8950f7ff5ae77b9a0db0c6a76f60a6f01925e7040549"
     },
     {
       "path": "./lfm-model-manifest.json",
@@ -189,7 +189,7 @@
     {
       "path": "./sw.js",
       "bytes": 2124,
-      "sha256": "5efe7a8e4b3d73319908dc7971ccdb090a26fea9dc239c8ca73cc2d1a89c5c88"
+      "sha256": "18c1f3f4622af7e5b969adf5d35a0e1516aa8817607a6ef30e34b6e7a9173659"
     },
     {
       "path": "./ui.js",

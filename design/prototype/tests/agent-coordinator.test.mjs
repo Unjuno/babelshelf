@@ -485,7 +485,7 @@ test('JSON planners discover enabled custom tools and receive their schema only 
 test('planner receipt includes bounded token/timing evidence without changing the action',async()=>{
  const receipts=[];
  const {value}=input([],{
-  engine:{manifest:{contextTokens:32000},count:async()=>({prompt_tokens:123}),generate:async()=>({text:'{"action":"chat","query":""}',outputTokens:8,metrics:{visibleTextTtftMs:700,generationMs:1000,runtimePrefillMs:650,runtimePromptTokens:120,runtimeCachedTokens:0,requestedThreads:4,runtimeThreads:1.5,private:'not receipt data',runtimeDecodeMs:NaN}})},
+  engine:{manifest:{contextTokens:32000},count:async()=>({prompt_tokens:123}),generate:async()=>({text:'{"action":"chat","query":""}',outputTokens:8,metrics:{visibleTextTtftMs:700,generationMs:1000,runtimePrefillMs:650,runtimePromptTokens:120,runtimeCachedTokens:0,requestedThreads:4,runtimeThreads:1.5,requestedBatchTokens:128,requestedMicroBatchTokens:0,private:'not receipt data',runtimeDecodeMs:NaN}})},
   trace:async(tool,details,work,project)=>{const result=await work();receipts.push({tool,result:project?project(result):result});return result;}
  });
  const result=await coordinateAgentTurn(value);
@@ -493,7 +493,7 @@ test('planner receipt includes bounded token/timing evidence without changing th
  const timing=receipts[0].result.inference;
  assert.equal(timing.promptTokens,123);assert.equal(timing.outputTokens,8);assert.equal(timing.maxOutputTokens,32000-123);
  assert.equal(timing.visibleTextTtftMs,700);assert.equal(timing.generationMs,1000);
- assert.equal(timing.runtimePrefillMs,650);assert.equal(timing.runtimePromptTokens,120);assert.equal(timing.runtimeCachedTokens,0);assert.equal(timing.requestedThreads,4);assert.equal(timing.runtimeThreads,undefined);
+ assert.equal(timing.runtimePrefillMs,650);assert.equal(timing.runtimePromptTokens,120);assert.equal(timing.runtimeCachedTokens,0);assert.equal(timing.requestedThreads,4);assert.equal(timing.runtimeThreads,undefined);assert.equal(timing.requestedBatchTokens,128);assert.equal(timing.requestedMicroBatchTokens,undefined);
  assert.ok(Number.isFinite(timing.countMs));assert.ok(Number.isFinite(timing.generationWallMs));
  assert.equal(timing.private,undefined);assert.equal(timing.runtimeDecodeMs,undefined);
 });
