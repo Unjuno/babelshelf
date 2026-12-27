@@ -46,7 +46,8 @@ import {useTextDeviceCheck} from './use-text-device-check.ts';
 import {speechReady as preparedSpeech} from './speech-assets';
 import {ocrReady as preparedOcr,OCR_LANGUAGES,ocrLanguageLabel,type OcrLanguage} from './ocr-assets';
 import {InitialPreparationSheet} from './InitialPreparationSheet.tsx';
-import {initialPreparationPlan,preparationRoles,runInitialPreparation,assertPreparationSettings,textPreparationStatus,textResumeEstimate,type InitialPreparation} from './initial-preparation';
+import {textPreparationStatus,textResumeEstimate} from './text-file-status';
+import {initialPreparationPlan,preparationRoles,runInitialPreparation,assertPreparationSettings,type InitialPreparation} from './initial-preparation';
 import type {PreparationRole} from './preparation-role-contract.ts';
 import {textModelControls} from './text-model-controls';
 import {ModelLoadFeedback} from './ModelLoadFeedback';
@@ -329,7 +330,9 @@ export default function Prototype() {
  useEffect(()=>{if(!storageReady)return;void initializeOfflineShell(navigator.serviceWorker,downloads);},[storageReady,downloads]);
  useEffect(()=>{if(!storageReady||downloads)return;const container=navigator.serviceWorker,enforce=()=>{void enforceOfflineNetwork(container?.controller);};enforce();container?.addEventListener('controllerchange',enforce);return()=>container?.removeEventListener('controllerchange',enforce);},[storageReady,downloads]);
  useEffect(()=>setTextTestStatus(''),[model]);
- useEffect(()=>{textDeviceDiagnostic.invalidate();},[model]);  const selectedCustomDecision=modelPreferences.customDecisionModels.find(m=>m.id===decisionModel);
+ const selectedAssetState=model?bonsai.assets[model]:undefined;
+ useEffect(()=>{textDeviceDiagnostic.invalidate();},[model,selectedAssetState?.filesPresent,selectedAssetState?.statusError,selectedAssetState?.partialBytes]);
+ const selectedCustomDecision=modelPreferences.customDecisionModels.find(m=>m.id===decisionModel);
  const textModelChoosesActions=bonsai.protocolForModel(model)==='native-tool-calls';
  const decisionRuntime=runtimeAssets.status.decision;
  const decision=useDecision(decisionModel,modelPreferences.customDecisionModels,decisionRuntime==='ready');
@@ -538,7 +541,6 @@ export default function Prototype() {
  useEffect(()=>{if(metadataReady)folderWriter.current.save(extraFolders).catch(e=>toast(e.message));},[metadataReady,extraFolders]);
  useEffect(()=>{if(metadataReady)trashWriter.current.save(trash).catch(e=>toast(e.message));},[metadataReady,trash]);
  const appRefreshBlocked=()=>Boolean(toolPackageDirty||guidanceDraft.dirty||!!draftError&&draft.length>0||attachments.length>0||sending||bonsai.busy||decision.busy||vision.busy||speech.busy||ocr.busy||speechReading||recording||visionSaving||transcriptSaving||taskController.active||taskController.busy||storagePending||!storageReady||storageProtectionBusy||backupBusy||fileSaving||memoryFileEdit.saving||memoryFileEdit.editing||memoryWorkflow.busy||assetAction||deviceTestRunning||deviceModelTesting||connectionSaving||offlinePreparationBusy||sheet&&sheet!=='app-update');
- const selectedAssetState=model?bonsai.assets[model]:undefined;
  const resume=model?textResumeEstimate(model,selectedAssetState):undefined;
  const remainingDownload=resume?`${storageBytes(resume.retainedBytes)} of the selected model is saved on this device. About ${storageBytes(resume.remainingBytes)} remains to download.`:'';
  const appUpdateDetail=remainingDownload?remainingDownload+' Updating the app does not download the remaining model files.':(model&&selectedAssetState&&!selectedAssetState.filesPresent&&Number.isSafeInteger(selectedModelAssetBytes)?`Selected model files are currently missing (${(selectedModelAssetBytes!/1_000_000).toFixed(1)} MB). Updating the app does not fetch model files. Preparing this model later will ask before downloading them; the app runtime may also be needed.`:'Your local model files and runtimes are stored separately from the app update and are not deleted by this update.');
@@ -795,7 +797,7 @@ export default function Prototype() {
   }catch(e){if(tool==='vision.prepare')setVisionPreparationError(runtimeStatus((e as Error).message));toast((e as Error).message);}
  }
   function stopAssets(){const customOperation=!!customAbort.current,searchOperation=searchAssetPreparation.cancel(),runtimeOperation=runtimeAssets.cancel();hfAbort.current?.abort();customAbort.current?.abort();assetCancelled.current=true;if(searchOperation||runtimeOperation)return;if(assetAction?.startsWith('decision.')){if(!customOperation)decision.stop();}else if(assetAction==='ocr.prepare')ocr.stop();else if(assetAction==='vision.prepare')vision.stop();else if(assetAction==='speech.prepare')speech.stop();else bonsai.stop();}
- async function checkTextCandidate(candidate:string){await textDeviceDiagnostic.check(candidate,modelPreferences.customModels,!!bonsai.assets[candidate]?.filesPresent,toast);}
+ async function checkTextCandidate(candidate:string){await textDeviceDiagnostic.check(candidate,modelPreferences.customModels,bonsai.assets[candidate],toast);}
  function checkSelectedTextDevice(){return checkTextCandidate(model);}
  const initialPrepRole=useRef<PreparationRole|undefined>(undefined);
  async function openInitialPreparation(role?:PreparationRole){

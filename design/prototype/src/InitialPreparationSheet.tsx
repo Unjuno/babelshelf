@@ -1,6 +1,6 @@
 import {FileText} from '@phosphor-icons/react';
 import {preparationEstimateMayBeTooLarge,type InitialPreparation} from './initial-preparation.ts';
-import {storageBytes} from './device-storage.ts';
+import {megabytes,storageBytes} from './device-storage.ts';
 
 type Props={
  plan:InitialPreparation|null;
@@ -21,8 +21,6 @@ type Props={
  };
 };
 
-const megabytes=(bytes:number)=>(bytes/1e6).toFixed(1)+' MB';
-
 function AssetRows({step}:{step:InitialPreparation['steps'][number]}){
  if(step.modelBytes===undefined||step.runtimeBytes===undefined){
   return <div className="capability-row">
@@ -36,7 +34,7 @@ function AssetRows({step}:{step:InitialPreparation['steps'][number]}){
    <span className="capability-status">{step.modelReady?step.readyLabel:step.modelBytes?megabytes(step.modelBytes-(step.retainedBytes??0)):'Local files'}</span>
   </div>
   {step.retainedBytes!==undefined&&<div className="speech-runtime-status">
-   {megabytes(step.retainedBytes)} saved on this device. The estimate covers the remaining download. The full file will be verified before use.
+   {megabytes(step.retainedBytes)} saved on this device. The download size shown excludes saved ranges. The full file will be verified before use.
   </div>}
   <div className="capability-row">
    <span>{step.runtimeLabel}</span>

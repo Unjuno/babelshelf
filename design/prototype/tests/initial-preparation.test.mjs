@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {initialPreparationPlan,preparationEstimateMayBeTooLarge,runInitialPreparation,textPreparationStatus} from '../src/initial-preparation.ts';
+import {textPreparationStatus} from '../src/text-file-status.ts';
+import {initialPreparationPlan,preparationEstimateMayBeTooLarge,runInitialPreparation} from '../src/initial-preparation.ts';
 import {initialPreferenceNotes,readPreference} from '../src/preference-records.ts';
 const initial=()=>readPreference('models',structuredClone(initialPreferenceNotes));
 

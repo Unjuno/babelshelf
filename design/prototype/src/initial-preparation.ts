@@ -1,5 +1,6 @@
 import {getQwen3TextManifest} from './qwen3-text-manifest.ts';
 import {getLfm3TextManifest,lfm3RuntimeBytes} from './lfm3-text-manifest.ts';
+import type {TextResume} from './text-file-status.ts';
 import {pinnedResumeOffset} from './pinned-text-assets.ts';
 import {decisionManifest} from './decision-assets.ts';
 import {capabilityState} from './local-capabilities.ts';
@@ -24,24 +25,6 @@ export function preparationEstimateMayBeTooLarge(requiredBytes:number,availableB
 export function preparationRoles(value:ModelPreferences,onlyRole?:PreparationRole):PreparationRole[]{
  const selections=[['text','textModel'],['speech','transcriptionModel'],['ocr','ocrModel'],['decision','decisionModel'],['vision','visionModel'],['search','searchModel']] as const;
  return selections.filter(([role,key])=>(!onlyRole||role===onlyRole)&&!!value[key]).map(([role])=>role);
-}
-type TextFileStatus={filesPresent?:boolean;statusError?:boolean;incompleteAssets?:number;expectedBytes?:number;partialBytes?:number};
-type TextResume={model:string;retainedBytes:number;remainingBytes:number};
-/** Only the built-in LFM3 downloader uses a direct range writer here.
- * Other models can have multiple files, different writers or local-only weights. */
-export function textResumeEstimate(model:string,status?:TextFileStatus|null):TextResume|undefined{
- if(!status||status.filesPresent!==false||status.statusError||status.incompleteAssets!==1)return;
- const pin=getLfm3TextManifest(model);
- if(!pin||status.expectedBytes!==pin.file.bytes)return;
- const retainedBytes=pinnedResumeOffset(status.partialBytes??0,pin.file.bytes,true);
- if(retainedBytes)return {model,retainedBytes,remainingBytes:pin.file.bytes-retainedBytes};
-}
-export function textPreparationStatus(assets:Record<string,TextFileStatus|null>,model:string){
- // The owning worker returns an explicit null for a known model with no local
- // metadata yet. An absent key means its status was never checked.
- if(!Object.hasOwn(assets,model)||assets[model]===undefined)throw Error('Text file status unavailable · retry check in Models');
- const status=assets[model],resume=textResumeEstimate(model,status);
- return {...(resume?{textResume:resume}:{}),text:status?.filesPresent===true&&status?.statusError!==true,textStatusError:status?.statusError===true};
 }
 export function initialPreparationPlan(value:ModelPreferences,ready:Record<'text'|'speech'|'ocr',boolean>&{decision?:boolean;decisionFilesPresent?:boolean;decisionRuntime?:RuntimeSetupEstimate;vision?:boolean;search?:boolean;textRuntime?:RuntimeSetupEstimate;textStatusError?:boolean;textResume?:TextResume},onlyRole?:PreparationRole){
  const models=structuredClone(value),roles=preparationRoles(value,onlyRole),text=roles.includes('text')?combinedTextManifest(withLocalModels(textManifest,value.customModels),'',value.customModels).models.find((m:{id:string})=>m.id===value.textModel):undefined;
