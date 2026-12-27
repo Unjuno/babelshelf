@@ -5,6 +5,8 @@ import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
+import {requiresOfflineInstall} from '../product-worker.mjs';
+import {inspectShellAssets} from './shell-assets.mjs';
 import {createDevServer} from '../serve.mjs';
 import {closeQaContextOnAbort} from './process-signals.mjs';
 
@@ -65,14 +67,14 @@ export async function runOfflineProcessCheck(browserType,{profileDir,outputDir,u
    const build=await p.evaluate(()=>new Promise((resolve,reject)=>{const ch=new MessageChannel(),timer=setTimeout(()=>reject(Error('No worker build reply')),3000);ch.port1.onmessage=e=>{clearTimeout(timer);resolve(e.data);};navigator.serviceWorker.controller.postMessage('build',[ch.port2]);}));
     assert.equal(build.build,productBuild.build,'The controlling worker must match the tested artifact');
     const licenseArchives=[];
+    const installed=productBuild.files.filter(requiresOfflineInstall);
     if(offline){
+     const receipts=await p.evaluate(inspectShellAssets,{base:url,files:installed,transport:false});
+     const failures=receipts.filter(file=>!file.match);
+     assert.deepEqual(failures,[],'Offline shell mismatches: '+JSON.stringify(failures));
      for(const file of archives){
-      const receipt=await p.evaluate(async path=>{
-       const response=await fetch(new URL(path,location.href),{cache:'no-store'});
-       const bytes=await response.arrayBuffer();
-       const hash=await crypto.subtle.digest('SHA-256',bytes);
-       return {path,status:response.status,bytes:bytes.byteLength,sha256:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')};
-      },file.path);
+      const {path,status,bytes,sha256}=receipts.find(item=>item.path===file.path);
+      const receipt={path,status,bytes,sha256};
       assert.deepEqual(receipt,{path:file.path,status:200,bytes:file.bytes,sha256:file.sha256});
       licenseArchives.push(receipt);
      }
@@ -81,7 +83,7 @@ export async function runOfflineProcessCheck(browserType,{profileDir,outputDir,u
     try{const response=await probePage.goto(probeUrl,{timeout:5000});networkProbe={reachable:!!response?.ok(),status:response?.status()??0};}catch(error){networkProbe={reachable:false,error:error instanceof Error?error.message:'NetworkError'};}finally{await probePage.close();}
     const sha256Result=await p.evaluate(async path=>{const module=await import(new URL(path,location.href).href),create=module.default?.createSHA256??module.createSHA256;if(typeof create!=='function')throw Error('SHA-256 module export unavailable');const hash=await create();hash.update(new TextEncoder().encode('abc'));return hash.digest('hex');},hashAsset.path);
     assert.equal(sha256Result,'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    const entry={...(offline?{licenseArchives}:{}),...(pid?{pid}:{}),engine,offline,onlineSignal,networkProbe,...(installedPwa?{standalone:true,installation,launch}:{}),version:c.browser().version(),script:await p.locator('script[src]').getAttribute('src'),build,sha256Module:{path:hashAsset.path,bytes:hashAsset.bytes,verifiedDigest:sha256Result}};
+    const entry={...(offline?{licenseArchives,verifiedShellFiles:installed.length}:{}),...(pid?{pid}:{}),engine,offline,onlineSignal,networkProbe,...(installedPwa?{standalone:true,installation,launch}:{}),version:c.browser().version(),script:await p.locator('script[src]').getAttribute('src'),build,sha256Module:{path:hashAsset.path,bytes:hashAsset.bytes,verifiedDigest:sha256Result}};
     assert.equal(networkProbe.reachable,!offline,`Network probe mismatch: requested offline=${offline}, probe=${JSON.stringify(networkProbe)}`);if(evidence.phases.length)assert.deepEqual(build,evidence.phases[0].build);
    evidence.phases.push(entry);await work(p,entry);
   }catch(error){(evidence.failures??=[]).push({offline,events:[...events],error:String(error)});throw error;}finally{await c.close();if(activeContext===c)activeContext=undefined;}

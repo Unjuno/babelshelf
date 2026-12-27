@@ -1,12 +1,13 @@
 // Generated offline app worker; model/data stores are outside this module.
 import {readAppNetworkAccess} from '../dist/connection-policy.js';
 import {recoveryDocument,recoveryCSP} from './product-recovery.mjs';
+export const requiresOfflineInstall=file=>file.shell===true||!Array.isArray(file.roles)||file.roles.length===0;
 export function productWorker({build,files,remote,feedbackEndpoint=""}){return `const BUILD=${JSON.stringify(build)},CACHE='babelshelf-product-'+BUILD,FILES=${JSON.stringify(files)},REMOTE=${JSON.stringify(remote)};
 const FEEDBACK=${JSON.stringify(feedbackEndpoint)};
 const readAppNetworkAccess=${readAppNetworkAccess.toString()};
 const RECOVERY_DOCUMENT=${JSON.stringify(recoveryDocument)},RECOVERY_CSP=${JSON.stringify(recoveryCSP)};
 `+String.raw`
-const SHARED='babelshelf-product-assets-v1',META='./.babelshelf-app-manifest-v1',INSTALL_FILES=FILES.filter(file=>file.shell===true||!Array.isArray(file.roles)||file.roles.length===0);
+const SHARED='babelshelf-product-assets-v1',META='./.babelshelf-app-manifest-v1',INSTALL_FILES=FILES.filter(${requiresOfflineInstall.toString()});
 const hfGrants=new Map(),productAssetJobs=new Map(),activePartRefs=new Map();let shellRepair=null;
 const networkRequests=new Set();let networkEpoch=0;
 async function reportInstallFailure(stage,index,status,error){

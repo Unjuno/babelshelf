@@ -1,4 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import {createHash} from 'node:crypto';
+import {createServer} from 'node:http';
+import {inspectShellAssets} from '../scripts/qa/shell-assets.mjs';
 const root='design/prototype/dist/app/';
 test('the pinned LFM3 model license is included separately in the offline app',async()=>{
  const file='LFM3-1.7B-LICENSE.txt',expected='4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c';
@@ -13,6 +15,28 @@ test('bundled source archives use a content-addressed binary transport',async()=
  assert.ok(archive);assert.equal(archive.downloadPath,'./asset-'+archive.sha256+'.bin');
  const original=await fs.readFile(root+archive.path.slice(2)),transport=await fs.readFile(root+archive.downloadPath.slice(2));
  assert.deepEqual(transport,original);assert.equal(transport.length,archive.bytes);assert.equal(createHash('sha256').update(transport).digest('hex'),archive.sha256);
+});
+test('delivery checks distinguish transport and canonical bytes and continue after failures',async t=>{
+ const archive={path:'./license.tar.gz',downloadPath:'./license.bin',bytes:3,sha256:createHash('sha256').update('abc').digest('hex')};
+ const server=createServer((req,res)=>{
+  if(req.url==='/license.bin')return res.end('abc');
+  if(req.url==='/bad')return res.end('abd');
+  if(req.url==='/redirect'){res.writeHead(302,{Location:'/license.bin'});return res.end();}
+  res.writeHead(404);res.end();
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>server.close());
+ const base='http://127.0.0.1:'+server.address().port+'/';
+ const files=['./bad','./redirect',archive.downloadPath].map(downloadPath=>({...archive,downloadPath}));
+ const delivered=await inspectShellAssets({base,files,transport:true});
+ assert.deepEqual(delivered.map(item=>item.match),[false,false,true]);
+ assert.equal(delivered[0].bytes,3);
+ assert.equal(delivered[2].canonical,archive.path);
+ const [offline]=await inspectShellAssets({base,files:[archive],transport:false});
+ assert.equal(offline.status,404);
+ assert.equal(offline.match,false);
+ await assert.rejects(inspectShellAssets({base,files:[],transport:true}),/Empty shell/);
+ await assert.rejects(inspectShellAssets({base,files:[{...archive,path:'https://example.org/file'}],transport:false}),/Invalid shell/);
 });
 test('paged search worker is part of the verified offline shell',async()=>{
  const manifest=JSON.parse(await fs.readFile(root+'build.json','utf8'));
