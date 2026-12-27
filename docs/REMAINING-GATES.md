@@ -2,9 +2,9 @@
 
 General release remains **DO-NOT-SHIP**. The [public manifest](https://babelshelf.com/build.json) still reported `37c8e49d6dff0939` with 173 entries. Its license archive returned HTTP 404. A467–A468 verified the local candidate against the same distribution constraint, including an offline restart and a one-file repair. Public delivery remains open.
 
-The integration checkpoint is [#468](https://github.com/Unjuno/babelshelf/pull/468) at `357af878`. All 20 [PR workflow steps](https://github.com/Unjuno/babelshelf/actions/runs/52025484358) passed and the merged tree matched the tested candidate. See the [main workflow](https://github.com/Unjuno/babelshelf/actions/runs/52027312872) for the post-merge run and [open PRs](https://github.com/Unjuno/babelshelf/pulls) for work awaiting integration.
+The integration checkpoint is [#470](https://github.com/Unjuno/babelshelf/pull/470) at `fdc63602`. All 20 [PR workflow steps](https://github.com/Unjuno/babelshelf/actions/runs/52030322309) passed and the merged tree matched the tested candidate. See the [main workflow](https://github.com/Unjuno/babelshelf/actions/runs/52032460364) for the post-merge run and [open PRs](https://github.com/Unjuno/babelshelf/pulls) for work awaiting integration.
 
-Windows testing covered real Q4 answers, model switching, semantic retrieval, source conflicts, archive recovery and installed offline operation. See A433–A469 in [test results](TEST-RESULTS.txt) for distinct builds and environments. Public Repair, delivery of feedback, storage on constrained devices and installed physical iPhone and Android acceptance remain unverified. The active [release checklist](../NEXT-REQUIREMENTS.md) keeps those separate from local evidence.
+Windows testing covered real Q4 answers, model switching, semantic retrieval, source conflicts, archive recovery and installed offline operation. See A433–A473 in [test results](TEST-RESULTS.txt) for distinct builds and environments. Public Repair, delivery of feedback, storage on constrained devices and installed physical iPhone and Android acceptance remain unverified. The active [release checklist](../NEXT-REQUIREMENTS.md) keeps those separate from local evidence.
 
 ## Prior PWA completion status · 2026-12-26 JST
 
