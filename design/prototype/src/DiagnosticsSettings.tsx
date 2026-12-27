@@ -56,6 +56,8 @@ export function DiagnosticsSettings(props:Props){
   }}catch{/* A broken local report must not break Settings. */}
  if(deviceTestRunning||deviceModelTesting)modelStatus=testStage||'Testing…';
  const restartSteps=offlineRestartMarker?offlineRestartManualSteps(typeof navigator==='undefined'?'Unknown':navigator.platform,typeof navigator==='undefined'?'Unknown':navigator.userAgent,offlineRestartMarker.baseline.standalone):[];
+ const metrics=generation?.runtimeMetrics;
+ const batchInfo=[metrics?.requestedBatchTokens&&`${metrics.requestedBatchTokens} batch`,metrics?.requestedMicroBatchTokens&&`${metrics.requestedMicroBatchTokens} microbatch`].filter(Boolean).join(' · ');
  const threadInfo=[typeof generation?.runtimeMetrics?.requestedThreads==='number'?`${generation.runtimeMetrics.requestedThreads} requested`:'',typeof generation?.runtimeMetrics?.runtimeThreads==='number'?`${generation.runtimeMetrics.runtimeThreads} reported`:'' ].filter(Boolean).join(' · ');
  const observedGpuLayers=generation?.runtimeMetrics?.runtimeObservedGpuLayers,observedGpuTotal=generation?.runtimeMetrics?.runtimeObservedGpuTotalLayers;
  const executionStatus=generation?.loadMetrics?.executionBackend==='webgpu'?`WebGPU${typeof observedGpuLayers==='number'&&typeof observedGpuTotal==='number'?` · ${observedGpuLayers}/${observedGpuTotal} GPU layers`:''}`:generation?.loadMetrics?.executionBackend==='cpu-wasm'?'CPU · WASM':reportBackend==='webgpu'?'GPU not confirmed':reportBackend==='cpu-wasm'?'CPU · WASM route':'Not reported';
@@ -141,6 +143,7 @@ export function DiagnosticsSettings(props:Props){
      {reportGpuHint&&<div className="capability-row"><span>GPU hint · browser</span><span>{reportGpuHint}</span></div>}
      {typeof reportLogicalProcessors==='number'&&<div className="capability-row"><span>Logical processors · browser</span><span>{reportLogicalProcessors}</span></div>}
      {typeof reportMemoryEstimate==='number'&&<div className="capability-row"><span>Memory estimate · browser</span><span>{reportMemoryEstimate.toLocaleString('en',{maximumFractionDigits:2})} GiB</span></div>}
+     {batchInfo&&<div className="capability-row"><span>Requested batch · tokens</span><span>{batchInfo}</span></div>}
      {threadInfo&&<div className="capability-row"><span>Threads · runtime</span><span>{threadInfo}</span></div>}
      {typeof generation.runtimeMetrics?.runtimePrefillMs==='number'&&<div className="capability-row"><span>Prompt processing · runtime</span><span>{(generation.runtimeMetrics.runtimePrefillMs/1000).toFixed(2)} s</span></div>}
      {typeof generation.inputTokens==='number'&&<div className="capability-row"><span>Input</span><span>{generation.inputTokens} tokens</span></div>}

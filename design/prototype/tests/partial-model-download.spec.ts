@@ -26,6 +26,9 @@ test('partial pinned model download is visibly discarded only after confirmation
 
 test('a setup review budgets only committed ranges and leaves an interrupted file untouched',async({page})=>{
  const committed=16*1024*1024,size=committed+173;
+ await page.addInitScript(({quota,usage})=>{
+  Object.defineProperty(navigator.storage,'estimate',{value:async()=>({quota,usage})});
+ },{quota:pinned.file.bytes+1024,usage:size});
  await page.goto('/tests/runtime-fixture.html');
  await page.evaluate(async({digest,size})=>{
   const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-text-lfm3-v1',{create:true});
@@ -40,7 +43,7 @@ test('a setup review budgets only committed ranges and leaves an interrupted fil
  await expect(welcome).toContainText(kept+' of the selected model is saved');
  await welcome.getByRole('button',{name:'Review model setup'}).click();
  const review=page.getByRole('dialog',{name:'Initial preparation'});
- await expect(review).toContainText(kept+' saved on this device');
+ await expect(review).toContainText(kept+' saved on this device. The download size shown excludes saved ranges.');
  await expect(review.getByText(left,{exact:true})).toBeVisible();
  await expect(review).toContainText('The full file will be verified before use.');
  await expect(review.getByRole('switch',{name:'Allow model downloads'})).not.toBeChecked();
@@ -50,6 +53,13 @@ test('a setup review budgets only committed ranges and leaves an interrupted fil
  const update=page.getByRole('dialog',{name:'App update'});
  await expect(update).toContainText(kept+' of the selected model is saved');
  await update.getByRole('button',{name:'Cancel'}).click();
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Models',exact:true}).click();
+ const text=page.locator('[data-model-role="text"]');
+ await text.getByText('More text options',{exact:true}).click();
+ await text.getByRole('button',{name:'Check device',exact:true}).click();
+ await expect(text.getByRole('status').filter({hasText:'Browser storage estimate'})).toContainText('estimate covers the remaining '+left);
  expect(await page.evaluate(async digest=>{
   const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle('babelshelf-text-lfm3-v1');
   return (await (await directory.getFileHandle(digest)).getFile()).size;

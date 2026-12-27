@@ -206,8 +206,10 @@ test('performance does not label an unconfirmed WebGPU route as executed',async(
 });
 
 test('performance shows requested and runtime-reported thread counts separately',async({page})=>{
- await page.addInitScript(()=>localStorage.setItem('babelshelf.device-test.report.v1',JSON.stringify({schema:1,createdAt:'2026-10-20T01:02:03.000Z',appBuild:'fixture',checks:[],selectedModel:{id:'lfm3',revision:'m',engine:'wllama-lfm3',backend:'webgpu',runtimeRevision:'r',filesPresent:true,loaded:true},modelGeneration:{status:'pass',testMode:'performance',model:'lfm3',modelRevision:'m',runtimeRevision:'r',outputTokens:128,tokensPerSecond:7.42,loadMetrics:{executionBackend:'webgpu'},runtimeMetrics:{requestedThreads:4,runtimeThreads:3}}})));
+ await page.addInitScript(()=>localStorage.setItem('babelshelf.device-test.report.v1',JSON.stringify({schema:1,createdAt:'2026-10-20T01:02:03.000Z',appBuild:'fixture',checks:[],selectedModel:{id:'lfm3',revision:'m',engine:'wllama-lfm3',backend:'webgpu',runtimeRevision:'r',filesPresent:true,loaded:true},modelGeneration:{status:'pass',testMode:'performance',model:'lfm3',modelRevision:'m',runtimeRevision:'r',outputTokens:128,tokensPerSecond:7.42,loadMetrics:{executionBackend:'webgpu'},runtimeMetrics:{requestedThreads:4,runtimeThreads:3,requestedBatchTokens:256,requestedMicroBatchTokens:64}}})));
  await openApp(page);await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings'}).click();await openSettingsItem(page,'Developer');await page.getByText('Technical details',{exact:true}).click();await expect(page.getByText('Threads · runtime',{exact:true})).toBeVisible();await expect(page.getByText('4 requested · 3 reported',{exact:true})).toBeVisible();
+ await expect(page.getByText('Requested batch · tokens',{exact:true})).toBeVisible();
+ await expect(page.getByText('256 batch · 64 microbatch',{exact:true})).toBeVisible();
 });
 
 test('performance shows a bounded browser GPU hint without calling it the inference adapter',async({page})=>{

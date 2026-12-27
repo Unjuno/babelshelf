@@ -14,4 +14,5 @@ export async function requestStorageProtection(storage:StoragePort|undefined=glo
  if(typeof storage?.persist==='function'){try{outcome=await storage.persist()===true?'granted':'not-granted';}catch{outcome='not-granted';}}
  return {outcome,state:await readDeviceStorage(storage)};
 }
-export function storageBytes(value:number|null){if(value===null)return 'Unknown';if(value>=1e9)return (value/1e9).toFixed(1)+' GB';if(value>=1e6)return (value/1e6).toFixed(1)+' MB';if(value>=1000)return Math.round(value/1000)+' KB';return Math.round(value)+' B';}
+export const megabytes=(bytes:number)=>(bytes/1e6).toFixed(1)+' MB';
+export function storageBytes(value:number|null){if(value===null)return 'Unknown';if(value>=1e9)return (value/1e9).toFixed(1)+' GB';if(value>=1e6)return megabytes(value);if(value>=1000)return Math.round(value/1000)+' KB';return Math.round(value)+' B';}
