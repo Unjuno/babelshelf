@@ -10,8 +10,9 @@ test('bottom toast leaves the last Help action readable when scrolled to the end
  const prompt='QA long toast prompt that should wrap across a narrow phone screen and occupy more than one line';
  await page.getByRole('textbox',{name:'Schedule prompt'}).fill(prompt);
  await page.getByRole('button',{name:'Save',exact:true}).click();
- const title=prompt.slice(0,72);
- await page.getByRole('button',{name:`Schedule actions for ${title}`}).click();
+ const title='QA long toast prompt that should wrap across a narrow phone screen and…';
+ await expect(page.locator('.schedule-name')).toHaveText(title);
+ await page.getByRole('button',{name:`Schedule actions for ${title}`,exact:true}).click();
  await page.getByRole('button',{name:'Delete schedule'}).click();
  await page.getByRole('dialog',{name:'Delete?'}).getByRole('button',{name:'Delete',exact:true}).click();
  const toast=page.locator('.preview-toast');await expect(toast).toContainText('Deleted · '+title);await expect(toast.getByRole('button',{name:'Undo'})).toBeVisible();
