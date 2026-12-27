@@ -242,7 +242,7 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
        return withInputs(prepared);
       },
        builtinPackages:builtinToolPackages,
-      readToolSources:async()=>(await refreshSnapshot()).map(note=>({path:note.path,body:note.body})),
+      readToolSources:refreshSnapshot,
       // Tool discovery includes exact file metadata. Citable passages are
       // separately validated when evidence is selected for the final answer.
       search:(query,signal)=>knowledge.search(query,true,signal),...(modelPreferences.searchModel&&services.semanticSearch?{semanticSearch:services.semanticSearch}:{}),searchPage:(query,options,signal)=>knowledge.searchPage(query,options,signal),views:signal=>knowledge.views(signal),resolveById:async(id,signal)=>knowledge.viewById?knowledge.viewById(id,signal):null,records:signal=>knowledge.all(signal),listFolders:async()=>await knowledge.getState<string[]>('folders')??[],

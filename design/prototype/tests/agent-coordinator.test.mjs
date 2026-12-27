@@ -1307,3 +1307,31 @@ test('ambiguous or dependent lookups keep normal context preparation',async()=>{
   await assert.rejects(coordinateAgentTurn(value),/context required/,JSON.stringify(change));
  }
 });
+
+test('only the current revision of the named guide can retain its pin without fitting prior turns',async()=>{
+ const {createCustomToolPackageFiles}=await import('../src/custom-tool-package.ts');
+ const files=createCustomToolPackageFiles({id:'user.qa-colour',title:'Colour lookup',instructions:'Use the supplied query to look up a colour.',code:'({input})=>input',capabilities:[]})
+  .map(file=>({...file,id:file.path.endsWith('/SKILL.md')?'guide':'code',version:3}));
+ const question='Call user.qa-colour with {"query":"colour"} and report the result.';
+ for(const plannerProtocol of ['native-tool-calls','json']){
+  for(const [noteId,revision,dependent] of [['guide',3,false],['guide',2,true],['code',3,true],['other',3,true]]){
+   const retained={...context({noteId,revision}),summary:'PRIOR_HISTORY',turnCount:16};
+   const original=structuredClone(retained),prompts=[];
+   let preparations=0;
+   const {value,operations}=input([],{
+    question,context:retained,enabledTools:['user.qa-colour'],readToolSources:async()=>files,
+    prepareContext:async()=>{preparations++;return retained;},
+    engine:{plannerProtocol,manifest:{contextTokens:8192},
+     count:async messages=>{prompts.push(messages);return {prompt_tokens:400};},
+     generate:async(messages,_limit,format)=>{prompts.push([messages,format]);throw Error('Stopped');}}
+   });
+   await assert.rejects(coordinateAgentTurn(value),{message:'Stopped'});
+   assert.equal(preparations,Number(dependent),noteId+' v'+revision);
+   assert.deepEqual(retained,original);
+   if(!dependent)assert.doesNotMatch(JSON.stringify(prompts),/PRIOR_HISTORY/);
+   assert.match(JSON.stringify(prompts),/supplied query/);
+   assert.equal(operations.filter(r=>r.tool==='tools.read-skill').length,1);
+   assert.equal(operations.filter(r=>r.tool==='user.qa-colour').length,0);
+  }
+ }
+});
