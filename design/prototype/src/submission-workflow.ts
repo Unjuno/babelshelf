@@ -29,7 +29,7 @@ import {boundedPrefix} from './utf8-text.ts';
 import {coordinateAgentTurn,type AgentBudgetReason} from './agent-coordinator.ts';
 import {activityLabel,createTurnActivityTracer,persistTurnActivity,MAX_ACTIVITY_EVENTS_PER_TURN,RESERVED_AGENT_COMPLETION_EVENTS} from './harness-activity.ts';
 import {inspectDialogueText} from './text-transform.ts';
-import {resolveDialogueTarget,dialogueTargetInput} from './conversation.ts';
+import {resolveDialogueTarget,dialogueTargetInput,insufficientEvidenceTurn} from './conversation.ts';
 import type {Dialogue,DialogueTurn,DialogueContext} from './dialogue-contract.ts';
 import type {TextEngine,TextRuntime} from './text-inference-contract.ts';
 import {plannerContextFits} from './dialogue-planner.ts';
@@ -343,7 +343,7 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
      const parsed=await actions().answer({model,question:text,query:captureQuery,mode:'summary',context,check:checkSend,scope,toolEvidence,reply:request.reply,replyStyle:harnessPreferences.replyStyle,userGuidance:harnessPreferences.userGuidance},{mode:'capture',toolCalls:agentToolCalls.map(call=>call.tool),budgetReason:agentBudgetReason});
      checkSend();
      if(parsed.status==='insufficient_evidence'){
-      await finishTurn(id,{answer:parsed.answer,refs:[],...('conflictSources' in parsed&&parsed.conflictSources?{results:parsed.conflictSources}:{}),status:'conflictSources' in parsed&&parsed.conflictSources?'Sources disagree · review the excerpts':'Not enough evidence'},parsed.checkedSources,metadataGuards);
+      await finishTurn(id,insufficientEvidenceTurn(parsed),parsed.checkedSources,metadataGuards);
       return {kind:'needsInput',reason:'insufficient-evidence'};
      }
      view.showWebCitations?.(id,parsed.webSources??[]);request.body=parsed.answer+formatWebCitationAppendix(parsed.webSources??[],agentWebSnapshots);sources=parsed.sources.map(source=>({noteId:source.noteId,revision:source.revision,start:source.start,end:source.end,quote:source.quote,...(source.citedQuote?{citedQuote:source.citedQuote}:{})}));kind='generated';await finishTurn(id,{answer:parsed.answer,status:'Saving note',refs:sources},undefined,metadataGuards);
@@ -371,7 +371,7 @@ export async function executeSubmission(input:{text:string;attachments:Attachmen
    }
    if(text&&request){if(!deferredKnowledge&&!deferredFile)await ensureText();run.progress('','generating');if(request.action!=='answer'&&request.action!=='summary'&&request.action!=='chat')throw Error('Unresolved answer action');const answerQuery=groundingQuery(text,request.query,inputReadings.length>0),answerMode=request.action==='chat'&&agentToolCalls.some(call=>call.tool==='time.now')?'answer':request.action,parsed=await actions().answer({model:model,question:text,query:answerQuery,mode:answerMode,context:context,check:checkSend,scope:(workingFile?{kind:'file',file:workingFile}:(inputReadings.length?{kind:'attachments',readings:inputReadings}:(answerMode==='chat'?{kind:'conversation'}:{kind:'knowledge'}))),prepareContext:deferredContext,toolEvidence:toolEvidence,reply:request.reply,replyStyle:harnessPreferences.replyStyle,userGuidance:harnessPreferences.userGuidance},{toolCalls:agentToolCalls.map(call=>call.tool),budgetReason:agentBudgetReason});checkSend();
     if(parsed.status==='insufficient_evidence'){
-     await finishTurn(id,{answer:parsed.answer,refs:[],...('conflictSources' in parsed&&parsed.conflictSources?{results:parsed.conflictSources}:{}),status:'conflictSources' in parsed&&parsed.conflictSources?'Sources disagree · review the excerpts':'Not enough evidence'},parsed.checkedSources,metadataGuards);
+     await finishTurn(id,insufficientEvidenceTurn(parsed),parsed.checkedSources,metadataGuards);
      return {kind:'needsInput',reason:'insufficient-evidence'};
     }
     const guard=parsed.sources.length&&parsed.sources.every(ref=>ref.groundingEligible!==false)?parsed.sources:undefined;if(parsed.webSources?.length)view.showWebCitations?.(id,parsed.webSources);await finishTurn(id,{answer:parsed.answer,refs:parsed.sources,status:agentBudgetExhausted?'Partial · incomplete inspection':parsed.webSources?.length?'Web citation details are not saved':parsed.recovery==='verbatim-source'?'Source excerpt · partial answer':'answerBudget' in parsed&&parsed.answerBudget?'Limited answer space':request.action==='summary'?'Summary · selected excerpts':undefined},guard,metadataGuards);return {kind:'answered'};}

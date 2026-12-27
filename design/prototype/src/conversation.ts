@@ -38,6 +38,21 @@ export function groupRepeatedFailedTurns(turns:DialogueTurn[]):DialogueDisplayGr
  return groups;
 }
 export const INTERRUPTED_TURN_STATUS='Request interrupted · send again if unfinished';
+// These exact status strings also identify existing saved turns. Excerpts for
+// review must never enter the verified citation list.
+const conflictingSources='Sources disagree · review the excerpts';
+const insufficientSources='Not enough evidence';
+export function insufficientEvidenceTurn(result:{answer:string;conflictSources?:SourceRef[]}){
+ const sources=result.conflictSources;
+ return {answer:result.answer,refs:[],...(sources?.length?{results:sources,status:conflictingSources}:{status:insufficientSources})};
+}
+
+export function answerEvidenceWarning(turn:DialogueTurn){
+ if(turn.refs?.length)return;
+ if(turn.status===conflictingSources)return 'Sources disagree. This copy does not include verified citations.';
+ if(turn.status===insufficientSources)return 'Not enough evidence. This copy does not include verified citations.';
+}
+
 // Old completed turns can retain the pre-generation recovery marker. Project
 // an honest outcome without migrating their originals, refs or stored history.
 export function dialogueTurnStatus(turn:Pick<DialogueTurn,'id'|'answer'|'status'>&Partial<Pick<DialogueTurn,'activity'>>,activeTurnId?:string){

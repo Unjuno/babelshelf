@@ -2615,6 +2615,24 @@ test('native terminal replies expose conflicting original excerpts without regen
  reads=0;changeAt=2;await assert.rejects(groundedAnswer({store,engine},request),/Source changed/);
 });
 
+test('an unfinished explanation of conflicting values cannot become a verified answer',async()=>{
+ const notes=['QUOKKA','BLUEBERRY'].map((value,index)=>createNote({path:`Notes/conflict-${index}.md`,body:`The secret word is ${value}.`}));
+ const refs=notes.map(note=>({noteId:note.id,revision:1,start:0,end:note.revisions[0].body.length,quote:note.revisions[0].body}));
+ const draft="QUOKKA (from [1]: 'The secret word is QUOKKA.' and also BLUEBERRY from [2], but the question asks for the secret word in your saved notes; [1] explicitly states 'The secret word is QUOKKA.', while [2] says 'The secret word is BLUEBERRY.' Since there are two conflicting entries, I need to determine which applies. The excerpts list both as separate records. However, typically only one is the correct answer for";
+ const prompts=[];
+ const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},generate:async messages=>{
+  prompts.push(messages[0].content);
+  return {text:JSON.stringify({status:'answered',answer:draft,sources:['S1','S2']})};
+ }};
+ const result=await groundedAnswer({store:{all:async()=>notes,search:async()=>refs},engine:runtime},{model:'test',question:'What is the secret word in my saved notes?',query:'secret word',mode:'answer',scope:{kind:'knowledge'}});
+ assert.equal(result.status,'insufficient_evidence');
+ assert.deepEqual(result.conflictSources,refs);
+ assert.deepEqual(result.sources,[]);
+ assert.equal(prompts.length,2);
+ assert.match(prompts[0],/do not choose a winner/i);
+ assert.doesNotMatch(prompts[1],/numeric comparison across titled records/);
+});
+
 test('a short field question exposes both conflicting qualified source excerpts',async()=>{
  const notes=['QUOKKA','BLUEBERRY'].map((value,index)=>createNote({path:`Notes/word-${index}.md`,body:`The secret word for this test is ${value}.`}));
  const refs=notes.map(note=>({noteId:note.id,revision:1,start:0,end:note.revisions[0].body.length,quote:note.revisions[0].body}));let calls=0;
@@ -2681,4 +2699,19 @@ test('a single summary rewrite honors a smaller effective generation cap but acc
  const complete=await attempt('eos_token');
  assert.equal(complete.compaction.summary,'Keep RAVEN.');
  assert.deepEqual(prior,before);
+});
+
+test('a labelled refusal keeps checked passages without leaking its draft or retrying as a quote',async()=>{
+ const note=createNote({path:'Notes/optics.md',body:'A telescope magnifies distant objects.'});
+ const quote=note.revisions[0].body,ref={noteId:note.id,revision:1,start:0,end:quote.length,quote};
+ let calls=0,changed=false;
+ const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},generate:async()=>{
+  calls++;return {text:JSON.stringify({status:'insufficient_evidence',answer:'S1 does not specify an identifier.',sources:[]})};
+ }};
+ const ask=()=>groundedAnswer({store:{all:async()=>changed&&calls?[]:[note],search:async()=>[ref]},engine:runtime},{model:'test',question:'What is the telescope identifier?',query:'telescope',mode:'answer',scope:{kind:'knowledge'}});
+ const result=await ask();
+ assert.equal(calls,1);assert.equal(result.status,'insufficient_evidence');
+ assert.equal(result.answer,'');assert.deepEqual(result.sources,[]);assert.equal(result.checkedSources[0].quote,quote);
+ assert.equal(result.conflictSources,undefined);assert.equal(result.recovery,undefined);
+ changed=true;calls=0;await assert.rejects(ask(),/Source changed/);
 });

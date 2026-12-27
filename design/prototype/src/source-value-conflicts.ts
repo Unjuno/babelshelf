@@ -44,7 +44,14 @@ function acknowledges(answer:string,subject:string,values:Set<string>){
 
 function covers(field:Field,values:Set<string>,draft:Draft){
  const answer=normalized(draft.answer).toLocaleLowerCase();
- if(!acknowledges(answer,field.subject,values))return false;
+ // A schema-complete string can stop inside the parenthetical explanation.
+ // Do not accept both values plus a conflict cue inside an unfinished aside.
+ let depth=0;
+ for(const char of answer){
+  if(char==='(')depth++;
+  if(char===')'&&depth>0)depth--;
+ }
+ if(depth||!acknowledges(answer,field.subject,values))return false;
  for(const value of values){
   if(!new RegExp(wordStart+escaped(value)+wordEnd,'u').test(answer))return false;
   const cited=field.rows.some(row=>row.value===value&&draft.citations.some(ref=>

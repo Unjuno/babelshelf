@@ -33,7 +33,41 @@ function hasMatchingIndexedChunks(existing:readonly SemanticIndexMetadata[]|unde
  if(!existing||existing.length!==chunks.length)return false;
  const expectedKeys=new Set(chunks.map(chunk=>`${chunk.start}:${chunk.end}`));
  if(expectedKeys.size!==existing.length)return false;
- return existing.every(entry=>entry.revision===revision&&expectedKeys.has(`${entry.start}:${entry.end}`));
+ return existing.every(entry=>entry.revision===revision&&expectedKeys.delete(`${entry.start}:${entry.end}`));
+}
+
+function sourceChunks({id,revision,title,path,body}:SemanticSearchSource){
+ return chunkSemanticText({id,revision,title,path,body});
+}
+
+function groupMetadata(previous:readonly SemanticIndexMetadata[]){
+ const existingByNote=new Map<string,SemanticIndexMetadata[]>();
+ for(const entry of previous){const list=existingByNote.get(entry.noteId);if(list)list.push(entry);else existingByNote.set(entry.noteId,[entry]);}
+ return existingByNote;
+}
+
+// Status and incremental indexing must agree even when a current revision
+// has only some of its expected passages. Never load vectors for this probe.
+export function semanticIndexStatus(sources:readonly SemanticSearchSource[],records:readonly SemanticIndexMetadata[]){
+ if(!records.length)return {sources:0,chunks:0,needsUpdate:false};
+ const remaining=groupMetadata(records);
+ let indexed=0,chunks=0,needsUpdate=false;
+ for(const source of sources){
+  if(!isEligibleSemanticSource(source))continue;
+  const entries=remaining.get(source.id);
+  if(!entries){
+   if(source.body.trim())needsUpdate=true;
+   continue;
+  }
+  remaining.delete(source.id);
+  if(!hasMatchingIndexedChunks(entries,source.revision,sourceChunks(source))){
+   needsUpdate=true;
+   continue;
+  }
+  indexed++;
+  chunks+=entries.length;
+ }
+ return {sources:indexed,chunks,needsUpdate:needsUpdate||remaining.size>0};
 }
 
 /** Build revision-pinned derived vectors without writing to or revising canonical Memory. */
@@ -41,12 +75,13 @@ export async function indexSemanticSources(sources:readonly SemanticSearchSource
  validateOptions(options);if(!Array.isArray(sources))throw Error('Invalid semantic sources');check(options.signal);
  const current=new Map<string,SemanticSearchSource>();
  for(const source of sources){if(!source||!identity(source.id)||!Number.isSafeInteger(source.revision)||source.revision<1||typeof source.title!=='string'||typeof source.body!=='string'||current.has(source.id))throw Error('Invalid semantic source');current.set(source.id,source);}
- const targets=[...current.values()].filter(isEligibleSemanticSource),planned=targets.map(source=>({source,chunks:chunkSemanticText({id:source.id,version:source.revision,title:source.title,path:source.path,body:source.body})}));
+ const planned=[...current.values()].filter(isEligibleSemanticSource)
+  .map(source=>({source,chunks:sourceChunks(source)}))
+  .filter(item=>item.chunks.length>0);
  const total=planned.reduce((count,item)=>count+item.chunks.length,0);if(total>(options.maxChunks??10000))throw Error('Semantic indexing work limit reached');
  const previous:SemanticIndexMetadata[]=options.store.listMetadata?await options.store.listMetadata(options.modelRevision,options.signal):(await options.store.list(options.modelRevision,options.signal)).map(({noteId,revision,start,end})=>({noteId,revision,start,end}));
  check(options.signal);
- const existingByNote=new Map<string,SemanticIndexMetadata[]>();
- for(const entry of previous){const list=existingByNote.get(entry.noteId);if(list)list.push(entry);else existingByNote.set(entry.noteId,[entry]);}
+ const existingByNote=groupMetadata(previous);
  let completed=0,expectedDimensions:number|undefined;
  options.progress?.(completed,total);
  for(const {source,chunks} of planned){
@@ -65,8 +100,8 @@ export async function indexSemanticSources(sources:readonly SemanticSearchSource
   // or interrupted note keeps its previous derived index intact.
   await options.store.replaceNote(options.modelRevision,source.id,source.revision,records,options.signal);check(options.signal);
  }
- const indexedIds=new Set(targets.map(source=>source.id));
- // Derived vectors for withdrawn/protected/system/deleted sources are removed;
+ const indexedIds=new Set(planned.map(({source})=>source.id));
+ // Derived vectors for empty/withdrawn/protected/system/deleted sources are removed;
  // no canonical note or revision is touched.
  const staleIds=[...existingByNote.keys()].filter(id=>!indexedIds.has(id));
  if(staleIds.length){
@@ -74,7 +109,7 @@ export async function indexSemanticSources(sources:readonly SemanticSearchSource
   if(options.store.removeNotes)await options.store.removeNotes(options.modelRevision,staleIds,options.signal);
   else for(const id of staleIds){check(options.signal);await options.store.removeNote(options.modelRevision,id,options.signal);}
  }
- return {sources:targets.length,chunks:total,modelRevision:options.modelRevision};
+ return {sources:planned.length,chunks:total,modelRevision:options.modelRevision};
 }
 
 /** Query vectors are generated by the selected local adapter; hits are rebound to live canonical notes. */

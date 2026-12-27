@@ -6,6 +6,12 @@ The source-of-truth module/state map is in [ARCHITECTURE.md](ARCHITECTURE.md). T
 
 Use [main](https://github.com/Unjuno/babelshelf/commits/main/) and [Local PWA quality](https://github.com/Unjuno/babelshelf/actions/workflows/quality.yml) for live integration status. Each entry below describes its own tested revision.
 
+### Integration checkpoint after PR #467 · 2026-12-27 JST
+
+The verified merge tree at [#467](https://github.com/Unjuno/babelshelf/pull/467) includes the recovery, cancellation, tool, attachment, OCR, completion, diagnostic, scheduling and search changes in A441–A460. See [release gates](REMAINING-GATES.md) for the separate public and physical-device requirements.
+
+The reference snapshot `65afd49d` (#460) had 288 branches including main. A comparison of 459 main-target PRs (448 merged, 11 closed) found 274 published tips identical to an integrated PR head with a reachable merge and thirteen other tips. Nine matched closed heads and four had no exact PR-head match. The subsequent file and test review is recorded under “Historical branch review” in [test results](TEST-RESULTS.txt). This count includes old retained heads. It is not a count of pending changes. No historical branch was deleted. A445–A451 cover the remaining local-input, OCR, restore and record-handling issues found during the review.
+
 ### Historical integration checkpoint after PR #454 · 2026-12-11
 
 The A429 code change merged in PR [#453](https://github.com/Unjuno/babelshelf/pull/453) as `d8af562f092afa12bcc26b3183b3b501a71fc1ed`; the architecture-ledger closeout merged in PR [#454](https://github.com/Unjuno/babelshelf/pull/454) as `558016a187d93475bf4c9770cfab1f70b74092a7`. Exact-head Local PWA quality [48610865783](https://github.com/Unjuno/babelshelf/actions/runs/48610865783) passed on candidate `2e6578a54fef297acfd43fbd460023172b1b15dd`; PR #454 exact-head quality [48617743612](https://github.com/Unjuno/babelshelf/actions/runs/48617743612) passed on `2e928c61b78308cc674888eb6c83cfa64e9c08db`; post-merge main quality [48620784964](https://github.com/Unjuno/babelshelf/actions/runs/48620784964) passed on `558016a187d93475bf4c9770cfab1f70b74092a7`. All three workflows completed all 20 steps. Local A429 focus was 12/12; full `npm run test:quality` and `npm run test:markdown` passed. A429 shares exact-key validation with `record-shape.ts` without changing settings data, defaults or error policy. The current GitHub issue remains [#322](https://github.com/Unjuno/babelshelf/issues/322), covering further inference stability and measurement work. No Site deployment, physical-device acceptance or model-performance claim is made here.
@@ -25,6 +31,12 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A474 | Make shared multipart worker scheduling deterministic in CI | Two controlled fetch barriers exercise both completion orders without assuming which caller wins the network race. | See ADR-A474 and the A474 [test results](TEST-RESULTS.txt). |
+| A473 | Keep validated evidence refusals when their prose leaks a source label | The Memory binder discards the entire unsafe explanation and keeps only the validated insufficient-evidence outcome. Existing revision checks still run before display. | See ADR-A473 and the A473 [test results](TEST-RESULTS.txt). |
+| A472 | Count only searchable notes in the index build receipt | A note with no passages contributes neither a source nor a write. Previous derived rows are retired through the normal stale-record batch. | See ADR-A472 and the A472 [test results](TEST-RESULTS.txt). |
+| A471 | Use the same passage ranges for Search readiness and reuse | The Search service owns passage coverage for both indexing and the Settings probe. The runtime only reads source views and metadata. | See ADR-A471 and the A471 [test results](TEST-RESULTS.txt). |
+| A470 | Preserve evidence warnings during answer copy review | Both submission routes share one evidence outcome. Copy review keeps unresolved excerpts distinct from verified citations. | See ADR-A470 and the A470 [test results](TEST-RESULTS.txt). |
+| A469 | Validate a complete comparison of conflicting field values | Use the existing conflict detector during prompt budgeting and consistency review. A conflict marker inside an unfinished parenthetical explanation cannot make it a verified answer. | See ADR-A469 and the A469 [test results](TEST-RESULTS.txt). |
 | A468 | Verify offline license delivery in each restarted process | Require the controlling worker to match the intended build. Fetch each shipped source archive at its original URL offline and compare the content to the build manifest. | See ADR-A468 and the A468 [test results](TEST-RESULTS.txt). |
 | A467 | Keep app asset transport separate from its cached identity | Resolve the scoped transport once for shell and single-file runtime downloads. Replay verified HTML under the canonical path. Keep license bytes unchanged. | See ADR-A467 and the A467 [test results](TEST-RESULTS.txt). |
 | A466 | Keep 128/128 after the first batch comparison | A smaller microbatch moved the usable checkpoint for a changed question. No setting led across all three turns. | See ADR-A466 and the A466 [test results](TEST-RESULTS.txt). |
@@ -245,6 +257,30 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A474 · Make shared multipart worker scheduling deterministic in CI
+
+The former test held the second request but always awaited the speech job, which could itself be held. Assign each arrival before starting the next job, verify overlap and release one job at a time. Both orders must preserve the first part while in use, prepare both roles, and clean up after the last release. A bounded timeout and teardown prevent stalled jobs from consuming the workflow budget. No production scheduling changes.
+
+## ADR-A473 · Keep validated evidence refusals when their prose leaks a source label
+
+Retrying a refusal as a citation repair can trigger a verbatim quotation of unrelated material. Stripping individual labels can leave unsupported prose. Instead discard the whole draft for this exact typed failure after schema and label checks. The original draft remains available to schedule diagnostics. Only the host status is shown in the absence of safe prose. Answered claims, unknown references and malformed envelopes still go through strict validation.
+
+## ADR-A472 · Count only searchable notes in the index build receipt
+
+Building counted every eligible note even when the canonical body was blank. Settings then showed more indexed notes than existed on restart. Derive totals and retained IDs from the same nonempty passage plan. Avoid separate UI arithmetic and leave the original blank note intact.
+
+## ADR-A471 · Use the same passage ranges for Search readiness and reuse
+
+Checking a revision alone can report a partial index as ready. Compare every expected range once for each eligible source and flag unmatched records. Preserve the not-built state for an empty store. The probe reads no embeddings and writes no notes. Bound separator scans to the permissible suffix of each chunk to avoid rescanning long prefixes when checking coverage. Persisting a second completeness marker would create a new invalidation problem.
+
+## ADR-A470 · Preserve evidence warnings during answer copy review
+
+Keep the existing stored status and dialogue origin. Derive notices for the exact assistant quote from its turn, alongside partial and limited-space notices. A second persisted flag could drift from the source. Duplicating the checks in the picker and submission paths would scatter the same decision. Saving an editable copy remains explicit and never promotes review excerpts to verified citations.
+
+## ADR-A469 · Validate a complete comparison of conflicting field values
+
+A real draft cited both values but ended mid-thought. The generic numeric comparison retry was inappropriate for this disagreement. Add a conditional instruction to the same message builder used for counting and generation. Keep the original excerpt identities and the existing single repair limit. The comparison guard rejects an unclosed parenthetical before accepting a disagreement. This is a narrow check for supported field assignments, not a general grammar or truth detector. A complete comparison can still be cited. Unresolved conflicts offer excerpts and cannot become scheduled successes.
 
 ## ADR-A468 · Verify offline license delivery in each restarted process
 

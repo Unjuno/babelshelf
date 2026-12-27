@@ -67,7 +67,15 @@ export function bindEvidenceLabels(labels:unknown,evidence:readonly LabelledSour
  return selected.map(ref=>{const {noteId,revision,start,end,quote,title}=ref!;return {noteId,revision,start,end,quote,...(title?{title}:{})};});
 }
 export function bindSourceLabelAnswer(raw:unknown,evidence:readonly LabelledSource[],options:{userText?:string}={ }):SourceLabelAnswer{
- return bindMixedSourceLabelAnswer(raw,evidence,[],[],options);
+ try{return bindMixedSourceLabelAnswer(raw,evidence,[],[],options);}
+ catch(error){
+  // Only the schema-checked refusal status survives a label leak. Discard
+  // the prose and citations. groundedAnswer still rechecks every revision.
+  if(error instanceof InternalSourceLabelLeakError&&(raw as {status?:unknown}).status==='insufficient_evidence'){
+   return {status:'insufficient_evidence',answer:'',sources:[]};
+  }
+  throw error;
+ }
 }
 /** Display a repeated citation marker using its position in the verified source list. */
 export function bindRetriedSourceLabels(raw:unknown,evidence:readonly LabelledSource[],userText:string):SourceLabelAnswer{

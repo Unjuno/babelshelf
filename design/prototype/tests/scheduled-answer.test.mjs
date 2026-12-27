@@ -203,3 +203,16 @@ test('output formatting cannot bypass a personal or saved-source requirement',()
   'メモにあるフィンランドの首都は？ 都市名だけで。'
  ])assert.equal(isSourceFreeConversationRequest(prompt),false,prompt);
 });
+
+test('the schedule keeps a labelled refusal only in the rejected draft',async()=>{
+ const note=createNote({path:'Notes/optics.md',body:'A telescope magnifies distant objects.'});
+ const quote=note.revisions[0].body,ref={noteId:note.id,revision:1,start:0,end:quote.length,quote};
+ const text=JSON.stringify({status:'insufficient_evidence',answer:'S1 does not provide the telescope identifier.',sources:[]});
+ let calls=0;
+ const runtime={loaded:'selected',manifest:{contextTokens:8192,models:[],runtime:{}},count:async()=>({prompt_tokens:100}),generate:async()=>{calls++;return {text,finishReason:'stop',outputTokens:18};}};
+ await assert.rejects(executeScheduledAnswer({store:{all:async()=>[note],search:async()=>[ref]},models:{text:async()=>runtime}},{prompt:'According to my saved notes, what is the telescope identifier?',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''}),error=>{
+  assert.ok(error instanceof ScheduleAnswerError);assert.equal(error.message,'Not enough evidence');
+  assert.equal(error.diagnostic.candidate,text);assert.equal(error.diagnostic.inference.outputTokens,18);return true;
+ });
+ assert.equal(calls,1);
+});

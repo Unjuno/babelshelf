@@ -6,6 +6,7 @@ import {prepareOriginal} from '../src/original-assets.ts';
 import {imageHeader,rasterizeImage} from '../src/ocr-raster.ts';
 import {semanticEmbeddingManifest} from '../src/semantic-embedding-manifest.ts';
 import {createSemanticSearchRuntime} from '../src/semantic-search-runtime.ts';
+import {chunkSemanticText} from '../src/semantic-search-core.ts';
 import {createSemanticIndexStore} from '../src/semantic-index-store.ts';
 
 test('ocr-raster imageHeader rejects truncated 0xFF-padded JPEGs cleanly without RangeError',()=>{
@@ -105,4 +106,26 @@ test('SemanticSearchSettings aborts operation on unmount and PdfPreview forwards
  const pdfSrc=await readFile(new URL('../src/PdfPreview.tsx',import.meta.url),'utf8');
  assert.ok(pdfSrc.includes("verifyProductRuntimeAssets('pdf',{signal:controller.signal})"));
  assert.ok(pdfSrc.includes('const activePage=sourceChanged?initialPage:page'));
+});
+
+test('Search refuses to report an incomplete or shifted current revision as ready',async()=>{
+ const note={id:'range-check',path:'Notes/long.md',body:'mango '.repeat(400),version:3};
+ const runtime=createSemanticSearchRuntime({views:async()=>[note]},semanticEmbeddingManifest.id);
+ const store=createSemanticIndexStore();
+ const rows=chunkSemanticText({...note,title:'long'}).map(({start,end})=>({
+  modelRevision:runtime.modelRevision,noteId:note.id,revision:note.version,start,end,vector:new Float32Array([1,0])
+ }));
+ assert.ok(rows.length>1);
+ try{
+  for(const records of [rows.slice(1),[{...rows[0],end:rows[0].end-1},...rows.slice(1)]]){
+   await store.replaceNote(runtime.modelRevision,note.id,note.version,records);
+   assert.equal((await runtime.indexStatus()).needsUpdate,true);
+  }
+  await store.replaceNote(runtime.modelRevision,note.id,note.version,rows);
+  assert.deepEqual(await runtime.indexStatus(),{sources:1,chunks:rows.length,needsUpdate:false});
+ }finally{
+  await runtime.removeDerivedIndex();
+  await store.close();
+  await runtime.close();
+ }
 });

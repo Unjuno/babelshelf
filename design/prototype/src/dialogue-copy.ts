@@ -1,4 +1,4 @@
-import {resolveDialogueTarget,readDialogueTurn,dialogueTurnStatus,type DialogueTarget} from './conversation.ts';
+import {answerEvidenceWarning,resolveDialogueTarget,readDialogueTurn,dialogueTurnStatus,type DialogueTarget} from './conversation.ts';
 import type {Dialogue} from './dialogue-contract.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 
@@ -37,13 +37,29 @@ export function selectDialogueCopy(state:Dialogue,review:DialogueCopyReview,inde
  if(state.turns[index]?.id!==candidate.turnId)throw changed();
  return {candidates:structuredClone(review.candidates),source:structuredClone(readDialogueTurn(state,index,speaker))};
 }
-export function dialogueCopyIsPartial(state:Dialogue,source:{turnId:string;turnIndex:number;speaker:string}){
- const turn=state.turns[source.turnIndex];if(source.speaker!=='assistant'||turn?.id!==source.turnId)return false;
+type CopyOrigin={turnId:string;turnIndex:number;speaker:string};
+function copiedAnswer(state:Dialogue,source:CopyOrigin){
+ const turn=state.turns[source.turnIndex];
+ return source.speaker==='assistant'&&turn?.id===source.turnId?turn:undefined;
+}
+function partialAnswer(turn:Dialogue['turns'][number]){
  const status=dialogueTurnStatus(turn);return status==='Partial · incomplete inspection'||status==='Source excerpt · partial answer'||status?.startsWith('Partial · not verified ·')===true;
 }
-/** Display-only execution context; never changes copy coverage or saved text. */
-export function dialogueCopyHasLimitedSpace(state:Dialogue,source:{turnId:string;turnIndex:number;speaker:string}){
- const turn=state.turns[source.turnIndex];if(source.speaker!=='assistant'||turn?.id!==source.turnId)return false;
+export function dialogueCopyIsPartial(state:Dialogue,source:CopyOrigin){
+ const turn=copiedAnswer(state,source);
+ return !!turn&&partialAnswer(turn);
+}
+/** Display-only context. Warnings do not alter the saved text or copy coverage. */
+export function dialogueCopyNotices(state:Dialogue,source:CopyOrigin):string[]{
+ const turn=copiedAnswer(state,source);
+ if(!turn)return [];
+ const notices:string[]=[],warning=answerEvidenceWarning(turn);
+ if(warning)notices.push(warning);
+ if(partialAnswer(turn))notices.push('Partial answer');
+ if(hasLimitedSpace(turn))notices.push('Limited answer space');
+ return notices;
+}
+function hasLimitedSpace(turn:Dialogue['turns'][number]){
  const receipt=turn.activity?.slice().reverse().find(item=>item.tool==='knowledge.answer'&&item.status==='succeeded');
  const output=receipt?.output;if(!output||typeof output!=='object'||Array.isArray(output))return false;
  const budget=output.answerBudget;if(!budget||typeof budget!=='object'||Array.isArray(budget))return false;

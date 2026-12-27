@@ -90,7 +90,16 @@ export async function executeScheduledAnswer(dependencies:Dependencies,input:Req
   throw new ScheduleAnswerError(message,{stage:sourceLeak?'answer-validation':'generation',reason:message,...(candidate?{candidate}:{}),model:{id:model,revision:engine.manifest.models.find(item=>item.id===model)?.revision,runtime:engine.manifest.runtime.revision},...(inference?{inference}:{})});
  });
  const result=await answer({model,question,query:route.query,mode:route.mode,check,scope:{kind:'knowledge'},replyStyle,userGuidance});
- if(result.status==='insufficient_evidence')throw new ScheduleAnswerError('conflictSources' in result&&result.conflictSources?'Sources disagree · review saved notes':'Not enough evidence · '+result.answer,{stage:'answer-validation',reason:'conflictSources' in result&&result.conflictSources?'The selected sources disagree':'The saved sources do not support an answer',candidate:result.answer.slice(0,4000),model:{id:model,revision:engine.manifest.models.find(item=>item.id===model)?.revision,runtime:engine.manifest.runtime.revision},...(inference?{inference}:{})});
+ if(result.status==='insufficient_evidence'){
+  const conflict='conflictSources' in result&&result.conflictSources;
+  const message=conflict?'Sources disagree · review saved notes':result.answer?'Not enough evidence · '+result.answer:'Not enough evidence';
+  throw new ScheduleAnswerError(message,{
+   stage:'answer-validation',reason:conflict?'The selected sources disagree':'The saved sources do not support an answer',
+   candidate:result.answer.slice(0,4000)||candidate,
+   model:{id:model,revision:engine.manifest.models.find(item=>item.id===model)?.revision,runtime:engine.manifest.runtime.revision},
+   ...(inference?{inference}:{})
+  });
+ }
  // A verbatim-source recovery is useful in an interactive answer, where its
  // provenance is shown. A scheduled run exposes only the answer text; storing
  // that recovery as success would hide that the model's answer failed shape
