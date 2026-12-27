@@ -321,3 +321,14 @@ test('repeated citation markers use the selected source order and preserve origi
  assert.throws(()=>bindRetriedSourceLabels({...row,sources:['S1','S3']},evidence,''),/Invalid answer or sources/);
  const insufficient=bindRetriedSourceLabels({...row,status:'insufficient_evidence'},evidence,'');assert.equal(insufficient.status,'insufficient_evidence');assert.deepEqual(insufficient.sources,[]);
 });
+
+test('a refusal can discard leaked prose only after validating the entire source envelope',()=>{
+ const evidence=[{label:'S1',noteId:'optics',revision:1,start:0,end:6,quote:'Lenses'}];
+ const row={status:'insufficient_evidence',answer:'S1 gives no identifier.',sources:[]};
+ assert.deepEqual(bindSourceLabelAnswer(row,evidence),{status:'insufficient_evidence',answer:'',sources:[]});
+ for(const invalid of [{sources:['S2']},{sources:['S1','S1']},{sources:null},{extra:true},{status:'unknown'}]){
+  assert.throws(()=>bindSourceLabelAnswer({...row,...invalid},evidence),/Invalid answer or sources/);
+ }
+ assert.throws(()=>bindSourceLabelAnswer({...row,status:'answered',sources:['S1']},evidence),/internal source label/i);
+ assert.equal(bindSourceLabelAnswer(row,evidence,{userText:'Check S1'}).answer,row.answer);
+});
