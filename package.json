@@ -9,6 +9,7 @@
     "build:app": "node scripts/build-product.mjs",
     "dev:app": "node scripts/serve-product.mjs",
     "dev:app:https": "node scripts/serve-product-https.mjs",
+    "check:public-delivery": "node scripts/qa/public-delivery.mjs",
     "test:app": "node --test specs/product.acceptance.mjs",
     "test:editor:built": "npm --prefix design/prototype run test:editor:built",
     "test:startup:built": "npm --prefix design/prototype run test:startup:built",
