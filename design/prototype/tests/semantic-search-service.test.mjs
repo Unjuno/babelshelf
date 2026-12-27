@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createSemanticIndexStore} from '../src/semantic-index-store.ts';
-import {indexSemanticSources,searchSemanticSources} from '../src/semantic-search-service.ts';
+import {indexSemanticSources,searchSemanticSources,semanticIndexStatus} from '../src/semantic-search-service.ts';
 
 const vector=text=>text.includes('seed')||text.includes('芽')?[1,0]:[0,1];
 const embed=async texts=>texts.map(vector);
@@ -83,5 +83,23 @@ test('semantic indexing checks the work budget before embedding or replacing rec
  const name='semantic-service-budget-'+crypto.randomUUID(),store=createSemanticIndexStore({name}),large=source({body:'A seed needs light and water. '.repeat(80)});let calls=0;try{
   await assert.rejects(indexSemanticSources([large],{modelRevision:'embed-r1',store,embed:async texts=>{calls++;return texts.map(vector);},maxChunks:1}),/work limit/);
   assert.equal(calls,0);assert.deepEqual(await store.list('embed-r1'),[]);
+ }finally{await store.close();await removeDatabase(name);}
+});
+
+test('a build counts only notes with passages, matching the reopened index after a note is emptied',async()=>{
+ const name='semantic-count-'+crypto.randomUUID(),store=createSemanticIndexStore({name});
+ const options={modelRevision:'embed-r1',store,embed};
+ try{
+  const first=source(),second=source({id:'note-b'});
+  await indexSemanticSources([first,second],options);
+  for(const notes of [[first,source({id:'note-b',body:'   ',revision:2})],[source({body:'',revision:2})]]){
+   const built=await indexSemanticSources(notes,options);
+   const metadata=await store.listMetadata(options.modelRevision);
+   const reopened=semanticIndexStatus(notes,metadata);
+   assert.equal(built.sources,reopened.sources);
+   assert.equal(built.chunks,reopened.chunks);
+   assert.equal(reopened.needsUpdate,false);
+   assert.deepEqual(metadata.map(row=>row.noteId),notes.length===2?['note-a']:[]);
+  }
  }finally{await store.close();await removeDatabase(name);}
 });
