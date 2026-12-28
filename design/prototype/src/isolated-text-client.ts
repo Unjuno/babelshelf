@@ -1,6 +1,22 @@
 import {PlannerOutputError} from './planner-error.ts';
 import type {TextWorkerClient,TextWorkerCommand} from './text-worker-protocol.ts';
-import {safeRuntimeGenerationProgress} from './runtime-metrics-contract.ts';
+import {safeRuntimeGenerationProgress,type RuntimeGenerationProgress} from './runtime-metrics-contract.ts';
+// Metrics are sparse cumulative snapshots. Only new work counts as activity.
+// Timing and cache metadata still reach consumers even when the worker stalls.
+function generationWatchdog(renew:()=>void){
+ let processed=0,evaluated=0,generated=0;
+ return (progress:RuntimeGenerationProgress)=>{
+  const nextProcessed=progress.promptProcessedTokens??0;
+  const nextEvaluated=progress.runtimeMetrics?.runtimeEvaluatedTokens??0;
+  const nextGenerated=progress.runtimeMetrics?.outputTokens??0;
+  if(nextProcessed<=processed&&nextEvaluated<=evaluated&&nextGenerated<=generated)return;
+  processed=Math.max(processed,nextProcessed);
+  evaluated=Math.max(evaluated,nextEvaluated);
+  generated=Math.max(generated,nextGenerated);
+  renew();
+ };
+}
+
 // A dedicated client for hard-stoppable WASM inference. No automatic replay after Stop.
 // A responsive load may legitimately take longer on a large local model, but
 // a single foreground load should not leave users waiting for half an hour.
@@ -23,11 +39,11 @@ export function createIsolatedTextClient(worker:Worker,{disposeHandshake=false,i
  let disposeTimer:ReturnType<typeof setTimeout>|undefined,disposing=false,terminated=false;
  let finishDisposal:(()=>void)|undefined,rejectDisposal:((error:Error)=>void)|undefined,disposal:Promise<void>|undefined,cleanupConfirmed=true;
  const terminate=(confirmed=true)=>{if(disposeTimer)clearTimeout(disposeTimer);cleanupConfirmed&&=confirmed;if(!terminated){terminated=true;try{worker.terminate();}catch{cleanupConfirmed=false;}}if(cleanupConfirmed)finishDisposal?.();else rejectDisposal?.(Error('Worker cleanup not confirmed'));};
- type Pending={resolve:(value:any)=>void;reject:(reason:Error)=>void;events?:any;timer?:ReturnType<typeof setTimeout>;renew?:()=>void};
+ type Pending={resolve:(value:any)=>void;reject:(reason:Error)=>void;events?:any;timer?:ReturnType<typeof setTimeout>;renew?:()=>void;observe?:(progress:RuntimeGenerationProgress)=>void};
  const pending=new Map<number,Pending>();
  const clearPending=(item:{timer?:ReturnType<typeof setTimeout>})=>{if(item.timer!==undefined)clearTimeout(item.timer);};
  function fail(error:Error){fault=error;loaded=null;for(const item of pending.values()){clearPending(item);item.reject(error);}pending.clear();}
- worker.onmessage=({data})=>{if(!data||typeof data!=='object'){fail(Error('Text worker stopped'));terminate(!disposeHandshake);return;}if(disposing&&data.id===0&&data.type==='disposed'){terminate(data.cleanupFailed!==true);return;}const item=pending.get(data.id);if(!item)return;if(data.type==='done'||data.type==='error'){pending.delete(data.id);clearPending(item);if(data.type==='done')item.resolve(data.value);else{const d=data.diagnostic;let error:Error;if(d&&typeof d.raw==='string'&&d.raw.length<=8192&&typeof d.reason==='string'&&d.reason.length<=100&&typeof d.truncated==='boolean'){const planned=new PlannerOutputError(String(data.value),d.raw,d.reason);planned.diagnostic.truncated=d.truncated;error=planned;}else error=Error(data.value);if(Number.isSafeInteger(data.downloadedBytes)&&data.downloadedBytes>=0)Object.assign(error,{downloadedBytes:data.downloadedBytes});item.reject(error);}}else{if(data.type==='generation-progress'){const progress=safeRuntimeGenerationProgress(data.value);if(!progress)return;item.renew?.();item.events?.(data.type,progress);return;}if(['progress','answer-preview'].includes(data.type)&&typeof data.value==='string'&&data.value.length>0&&data.value.length<=32768)item.renew?.();item.events?.(data.type,data.value);}};
+ worker.onmessage=({data})=>{if(!data||typeof data!=='object'){fail(Error('Text worker stopped'));terminate(!disposeHandshake);return;}if(disposing&&data.id===0&&data.type==='disposed'){terminate(data.cleanupFailed!==true);return;}const item=pending.get(data.id);if(!item)return;if(data.type==='done'||data.type==='error'){pending.delete(data.id);clearPending(item);if(data.type==='done')item.resolve(data.value);else{const d=data.diagnostic;let error:Error;if(d&&typeof d.raw==='string'&&d.raw.length<=8192&&typeof d.reason==='string'&&d.reason.length<=100&&typeof d.truncated==='boolean'){const planned=new PlannerOutputError(String(data.value),d.raw,d.reason);planned.diagnostic.truncated=d.truncated;error=planned;}else error=Error(data.value);if(Number.isSafeInteger(data.downloadedBytes)&&data.downloadedBytes>=0)Object.assign(error,{downloadedBytes:data.downloadedBytes});item.reject(error);}}else{if(data.type==='generation-progress'){const progress=safeRuntimeGenerationProgress(data.value);if(!progress)return;item.observe?.(progress);item.events?.(data.type,progress);return;}if(['progress','answer-preview'].includes(data.type)&&typeof data.value==='string'&&data.value.length>0&&data.value.length<=32768)item.renew?.();item.events?.(data.type,data.value);}};
  worker.onerror=worker.onmessageerror=()=>{fail(Error('Text worker stopped'));terminate(!disposeHandshake);};
  const call=(cmd:TextWorkerCommand,args:any={},events?:any):Promise<any>=>{
   if(fault)return Promise.reject(fault);
@@ -36,7 +52,7 @@ export function createIsolatedTextClient(worker:Worker,{disposeHandshake=false,i
    if(cmd==='init')item.timer=setTimeout(()=>expire(`Text runtime initialization timed out after ${Math.ceil(initTimeoutMs/1000)} seconds · reload the app to retry`,'text_runtime_init_timeout'),initTimeoutMs);
    if(cmd==='count')item.timer=setTimeout(()=>{const seconds=Math.ceil(countTimeoutMs/1000);expire(`Text token count timed out after ${seconds} second${seconds===1?'':'s'} · reload the model to retry`,'text_model_count_timeout');},countTimeoutMs);
    if(cmd==='unload')item.timer=setTimeout(()=>{const seconds=Math.ceil(unloadTimeoutMs/1000);expire(`Text model unload timed out after ${seconds} second${seconds===1?'':'s'} · worker stopped`,'text_model_unload_timeout');},unloadTimeoutMs);
-   if(cmd==='generate'){item.renew=()=>{clearPending(item);item.timer=setTimeout(()=>expire(`No text-generation progress for ${Math.ceil(generationIdleTimeoutMs/1000)} seconds · model stopped; load it to retry`,'text_model_generation_stalled'),generationIdleTimeoutMs);};item.renew();}
+   if(cmd==='generate'){item.renew=()=>{clearPending(item);item.timer=setTimeout(()=>expire(`No text-generation progress for ${Math.ceil(generationIdleTimeoutMs/1000)} seconds · model stopped; load it to retry`,'text_model_generation_stalled'),generationIdleTimeoutMs);};item.observe=generationWatchdog(item.renew);item.renew();}
    try{worker.postMessage({id,cmd,args});}catch(error){pending.delete(id);clearPending(item);reject(error);}});
  };
  function abort(){if(disposal)return disposal;disposal=new Promise<void>((resolve,reject)=>{finishDisposal=resolve;rejectDisposal=reject;});void disposal.catch(()=>{});if(terminated){terminate(cleanupConfirmed);return disposal;}if(!fault)fail(Error('Stopped'));if(disposeHandshake){disposing=true;disposeTimer=setTimeout(()=>terminate(false),1000);try{worker.postMessage({id:0,cmd:'dispose'});}catch{terminate(false);}}else terminate();return disposal;}

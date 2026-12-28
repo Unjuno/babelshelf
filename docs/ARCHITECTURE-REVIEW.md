@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A486 | Distinguish generation inactivity from the configured time limit | Only advancing structured work counters renew the idle deadline. Keep partial-answer status consistent in the transcript and reviewed copies. | See ADR-A486 and [test results](TEST-RESULTS.txt). |
 | A485 | Keep stored notification titles stable while previewing whole words | Creation and validation share the historical title contract. Schedule and notification lists use a grapheme-aware preview. | See ADR-A485 and the A485 [test results](TEST-RESULTS.txt). |
 | A484 | Keep bounded public questions and number-only schedules out of Memory | The shared request parser accepts terminal reply formats and whole arithmetic requests while the schedule policy permits explicit geographic comparisons. | See ADR-A484 and the A484 [test results](TEST-RESULTS.txt). |
 | A483 | Verify deployed transport and installed shell separately | The public check bypasses the service worker. Offline acceptance reads every required canonical URL after restart. | See ADR-A483 and the A483 [test results](TEST-RESULTS.txt). |
@@ -268,6 +269,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A486 · Separate work progress from elapsed time
+
+The worker client tracks the highest processed, evaluated and generated token counts per request. Repeated or regressing structured snapshots and timing-only updates remain visible to diagnostics without indefinitely renewing an idle request. Keep legacy phase events for runtimes that signal ongoing work with the same label. The profile's total generation budget still applies even with continuous progress. Raising it silently would change the user's settings. Preserve raw failures in storage and share the partial marker between submission, display and copy review.
 
 ## ADR-A485 · Keep stored notification titles stable while previewing whole words
 

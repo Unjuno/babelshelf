@@ -1,5 +1,5 @@
 import {answerEvidenceWarning,resolveDialogueTarget,readDialogueTurn,dialogueTurnStatus,type DialogueTarget} from './conversation.ts';
-import type {Dialogue} from './dialogue-contract.ts';
+import {UNVERIFIED_ANSWER_PREFIX,type Dialogue} from './dialogue-contract.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 
 export type DialogueCopy={schema:1;noteRevision:1;turnId:string;turnIndex:number;speaker:'user'|'assistant';quote:string;refs:SourceRef[];edited:boolean};
@@ -43,7 +43,7 @@ function copiedAnswer(state:Dialogue,source:CopyOrigin){
  return source.speaker==='assistant'&&turn?.id===source.turnId?turn:undefined;
 }
 function partialAnswer(turn:Dialogue['turns'][number]){
- const status=dialogueTurnStatus(turn);return status==='Partial · incomplete inspection'||status==='Source excerpt · partial answer'||status?.startsWith('Partial · not verified ·')===true;
+ const status=dialogueTurnStatus(turn);return status==='Partial · incomplete inspection'||status==='Source excerpt · partial answer'||status?.startsWith(UNVERIFIED_ANSWER_PREFIX)===true;
 }
 export function dialogueCopyIsPartial(state:Dialogue,source:CopyOrigin){
  const turn=copiedAnswer(state,source);

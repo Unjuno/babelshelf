@@ -173,7 +173,12 @@ test('GPU failure display stays short while original operation diagnostics remai
  assert.equal(runtimeStatus(raw),'GPU unavailable');assert.equal(runtimeStatus('GPU disconnected: device removed'),'GPU unavailable');assert.equal(receipt.error.message,raw);assert.deepEqual(receipt,before);
  for(const value of ['Invalid model JSON','Invalid model JSON · retry','Invalid model action'])assert.equal(runtimeStatus(value),'Could not understand · try again');
  assert.equal(runtimeStatus('No text-generation progress for 300 seconds · model stopped; load it to retry'),'Text generation stalled · any partial answer is unverified');
- assert.equal(runtimeStatus('Text generation timed out after 300 seconds'),'Text generation timed out · shortened the request or try again');
+ for(const reason of ['Generation time budget reached','Text generation timed out after 300 seconds']){
+  assert.equal(runtimeStatus(reason),'Generation time limit reached · try a shorter request');
+  assert.equal(runtimeStatus('Partial · not verified · '+reason),'Partial · not verified · Generation time limit reached · try a shorter request');
+ }
+ assert.equal(runtimeStatus('Partial · not verified · No text-generation progress for 300 seconds · model stopped; load it to retry'),'Partial · not verified · Text generation stalled · reload the model to retry');
+ assert.equal(runtimeStatus('Partial · not verified · Source changed'),'Partial · not verified · Source changed');
  for(const value of ['Invalid candidate source','Invalid candidate source shape','Invalid candidate source index','Invalid candidate source unit','Candidate quote not found','Candidate quote must be unique','Invalid calculation candidate'])assert.equal(runtimeStatus(value),'Could not prepare calculation · check values');
  assert.equal(runtimeStatus('Invalid model JSON','What is in my note? Delete it.'),'Could not understand · try one request at a time');
  assert.equal(runtimeStatus('Invalid model JSON','What is in my note?'),'Could not understand · try again');
