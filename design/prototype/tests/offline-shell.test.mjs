@@ -231,8 +231,8 @@ test('first install reports only bounded failure details from the observed worke
  const first=new Worker('installing'),next=new Worker('installing');
  registration.installing=first;
  container.getRegistration=async()=>registration;
- const fail=(source,stage,status=200)=>container.dispatchEvent(Object.assign(new Event('message'),{
-  source,data:{type:'app-update-install-failed',stage,status,errorName:'PRIVATE_ERROR',url:'PRIVATE_URL'}
+ const fail=(source,stage,status=200,errorName='PRIVATE_ERROR')=>container.dispatchEvent(Object.assign(new Event('message'),{
+  source,data:{type:'app-update-install-failed',stage,status,errorName,url:'PRIVATE_URL'}
  }));
  await initializeOfflineShell(container,true);
  fail(next,'store-asset');
@@ -241,6 +241,10 @@ test('first install reports only bounded failure details from the observed worke
  fail(first,'store-asset');
  assert.match(offlineShellSnapshot().detail,/storage/i);
  assert.doesNotMatch(offlineShellSnapshot().detail,/PRIVATE|200/);
+ fail(first,'store-asset',200,'CacheReadbackError');
+ assert.match(offlineShellSnapshot().detail,/read back/);
+ fail(first,'write-manifest',200,'QuotaExceededError');
+ assert.match(offlineShellSnapshot().detail,/Not enough browser storage/);
  registration.installing=next;registration.dispatchEvent(new Event('updatefound'));
  assert.equal(offlineShellSnapshot().detail,undefined);
  fail(first,'store-asset');

@@ -6,6 +6,7 @@ import test from 'node:test';
 import {chromium,webkit} from '../../design/prototype/node_modules/playwright-core/index.mjs';
 import {requiresOfflineInstall} from '../product-worker.mjs';
 import {createStaticHandler} from '../serve.mjs';
+import {waitForShellController} from './offline-process.mjs';
 import {inspectShellAssets} from './shell-assets.mjs';
 
 async function shell(page,type){
@@ -52,6 +53,7 @@ for(const engine of [chromium,webkit])test(engine.name()+' retries a failed inst
  await page.goto(base);
  await page.getByRole('button',{name:'Offline · Tap to switch Online',exact:true}).click();
  const failure=page.getByRole('status').filter({hasText:'App file unavailable (HTTP 404)'});
+ await assert.rejects(waitForShellController(page,60000),/Offline app installation failed: App file unavailable \(HTTP 404\)/);
  await failure.waitFor();
  assert.ok(requests.includes(transport));
  assert.ok(!requests.includes(canonical));

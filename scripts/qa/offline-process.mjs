@@ -10,6 +10,18 @@ import {inspectShellAssets} from './shell-assets.mjs';
 import {createDevServer} from '../serve.mjs';
 import {closeQaContextOnAbort} from './process-signals.mjs';
 
+// A terminal first-install failure cannot acquire a controller without a retry.
+export async function waitForShellController(page,timeout=180000){
+ const result=await page.waitForFunction(()=>{
+  if(navigator.serviceWorker?.controller)return true;
+  return document.querySelector('[data-offline-install-failure]')?.textContent || false;
+ },null,{timeout});
+ try{
+  const outcome=await result.jsonValue();
+  if(outcome!==true)throw Error('Offline app installation failed: '+outcome);
+ }finally{await result.dispose();}
+}
+
 // Pass a Playwright BrowserType from the caller. No bundled browser/dependency,
 // inference stub, database access, process kill or existing profile reuse.
 export async function runOfflineProcessCheck(browserType,{profileDir,outputDir,url='http://127.0.0.1:4180/',channel,installedPwa=false,onPwaInstallAttempt,afterBootstrap,signal}){
@@ -61,8 +73,8 @@ export async function runOfflineProcessCheck(browserType,{profileDir,outputDir,u
   const c=await browserType.launchPersistentContext(profileDir,{channel,headless:true,offline,viewport:{width:360,height:780},acceptDownloads:true});activeContext=c;
   const events=[];c.on('close',()=>events.push({event:'context-close'}));c.browser().on('disconnected',()=>events.push({event:'browser-disconnected'}));c.on('page',page=>observe(page));function observe(page){page.on('crash',()=>events.push({event:'page-crash'}));page.on('pageerror',error=>events.push({event:'pageerror',message:String(error)}));}for(const page of c.pages())observe(page);
   try{if(signal?.aborted)throw signal.reason??Error('QA interrupted');await c.setOffline(offline);c.setDefaultTimeout(7000);let p=c.pages()[0]??await c.newPage();const session=engine==='chromium'?await c.browser().newBrowserCDPSession():null;let installation,launch;
-   if(!installedPwa||!offline){await p.goto(url,{timeout:15000});if(!offline){await p.getByRole('button',{name:'Offline · Tap to switch Online',exact:true}).click();}await p.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:180000});if(!offline){await p.getByRole('button',{name:'Online · Tap to switch Offline',exact:true}).click();}}
-   if(installedPwa){if(!offline){onPwaInstallAttempt?.();installation=await session.send('PWA.install',{manifestId:url,installUrlOrBundleUrl:url});await session.send('PWA.changeAppUserSettings',{manifestId:url,displayMode:'standalone'});}const result=await Promise.all([c.waitForEvent('page',{timeout:30000}),session.send('PWA.launch',{manifestId:url})]);p=result[0];launch=result[1];await p.waitForFunction(()=>!!navigator.serviceWorker?.controller,null,{timeout:180000});const display=await p.evaluate(()=>({url:location.href,standalone:matchMedia('(display-mode: standalone)').matches,browser:matchMedia('(display-mode: browser)').matches}));(evidence.launchAttempts??=[]).push({offline,installation,launch,display});assert.equal(display.standalone,true,'Expected actual standalone display mode');}
+   if(!installedPwa||!offline){await p.goto(url,{timeout:15000});if(!offline){await p.getByRole('button',{name:'Offline · Tap to switch Online',exact:true}).click();}await waitForShellController(p);if(!offline){await p.getByRole('button',{name:'Online · Tap to switch Offline',exact:true}).click();}}
+   if(installedPwa){if(!offline){onPwaInstallAttempt?.();installation=await session.send('PWA.install',{manifestId:url,installUrlOrBundleUrl:url});await session.send('PWA.changeAppUserSettings',{manifestId:url,displayMode:'standalone'});}const result=await Promise.all([c.waitForEvent('page',{timeout:30000}),session.send('PWA.launch',{manifestId:url})]);p=result[0];launch=result[1];await waitForShellController(p);const display=await p.evaluate(()=>({url:location.href,standalone:matchMedia('(display-mode: standalone)').matches,browser:matchMedia('(display-mode: browser)').matches}));(evidence.launchAttempts??=[]).push({offline,installation,launch,display});assert.equal(display.standalone,true,'Expected actual standalone display mode');}
    let pid;if(session){const info=await session.send('SystemInfo.getProcessInfo');await session.detach();pid=info.processInfo.find(v=>v.type==='browser')?.id;assert.ok(pid);assert.ok(evidence.phases.every(v=>v.pid!==pid),'Each phase uses a different browser process');}
    const build=await p.evaluate(()=>new Promise((resolve,reject)=>{const ch=new MessageChannel(),timer=setTimeout(()=>reject(Error('No worker build reply')),3000);ch.port1.onmessage=e=>{clearTimeout(timer);resolve(e.data);};navigator.serviceWorker.controller.postMessage('build',[ch.port2]);}));
     assert.equal(build.build,productBuild.build,'The controlling worker must match the tested artifact');

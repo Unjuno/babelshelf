@@ -91,13 +91,22 @@ async function verified(response,file,onBytes){return !!(await readVerifiedBytes
 async function deleteUnusedParts(pool,parts){
  for(const part of parts??[]){const key=poolKey(part);if(!(activePartRefs.get(key)>0))await pool.delete(key);}
 }
-async function putVerified(cache,key,response,file){
- try{await cache.put(key,response);}catch(error){if(await verified(await cache.match(key),file))return;throw error;}
- if(!await verified(await cache.match(key),file))throw Error('App asset storage verification failed');
+async function putChecked(cache,key,response,matches){
+ // A rejected write can still leave an exact copy from another installer.
+ try{await cache.put(key,response);}catch(error){
+  if(await matches(await cache.match(key)))return;
+  throw error;
+ }
+ if(!await matches(await cache.match(key))){
+  throw Object.assign(Error('App asset storage verification failed'),{name:'CacheReadbackError'});
+ }
 }
-async function putManifest(cache,key,manifest){
- try{await cache.put(key,new Response(manifest,{headers:{'Content-Type':'application/json'}}));}catch(error){const saved=await cache.match(key);if(saved?.ok&&await saved.text()===manifest)return;throw error;}
- const saved=await cache.match(key);if(!saved?.ok||await saved.text()!==manifest)throw Error('App asset storage verification failed');
+function putVerified(cache,key,response,file){
+ return putChecked(cache,key,response,saved=>verified(saved,file));
+}
+function putManifest(cache,key,manifest){
+ const response=new Response(manifest,{headers:{'Content-Type':'application/json'}});
+ return putChecked(cache,key,response,async saved=>saved?.ok&&await saved.text()===manifest);
 }
 async function historicalManifest(cache,name){
  try{const response=await cache.match(absolute(META));if(!response)return null;const value=await response.json();
