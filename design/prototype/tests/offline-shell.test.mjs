@@ -252,3 +252,32 @@ test('first install reports only bounded failure details from the observed worke
  fail(next,'store-asset');
  assert.deepEqual(offlineShellSnapshot(),{status:'Installed'});
 });
+
+test('only the observed installer can retain the two shell caches for a valid build',async t=>{
+ const opened=[],container=new EventTarget(),registration=new EventTarget();
+ const worker=new Worker('installing'),other=new Worker('installing');
+ registration.installing=worker;
+ container.getRegistration=async()=>registration;
+ const original=Object.getOwnPropertyDescriptor(globalThis,'caches');
+ Object.defineProperty(globalThis,'caches',{configurable:true,value:{open:async name=>{opened.push(name);return {};}}});
+ t.after(async()=>{
+  if(original)Object.defineProperty(globalThis,'caches',original);else delete globalThis.caches;
+  await initializeOfflineShell(undefined);
+ });
+ const send=(source,build)=>container.dispatchEvent(Object.assign(new Event('message'),{
+  source,data:{type:'app-install-caches',build}
+ }));
+ await initializeOfflineShell(container,true);
+ const build='abcdef1234567890';
+ send(other,build);
+ send(worker,'invalid');
+ assert.deepEqual(opened,[]);
+ send(worker,build);
+ send(worker,build);
+ assert.deepEqual(opened,['babelshelf-product-'+build,'babelshelf-product-assets-v1']);
+ registration.installing=null;
+ registration.active=worker;
+ worker.set('activated');
+ send(worker,build);
+ assert.equal(opened.length,2);
+});

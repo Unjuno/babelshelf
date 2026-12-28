@@ -19,7 +19,7 @@ async function shell(page,type){
 
 // WebKit's simulated network outage can reject navigation before worker
 // interception. Stop the actual origin and require a worker-served document.
-for(const engine of [chromium,webkit])test(engine.name()+' repairs one missing license archive and keeps the draft with the origin stopped',async t=>{
+for(const engine of [chromium,webkit])test(engine.name()+' retries a failed install in place, repairs one missing license archive and keeps the draft with the origin stopped',async t=>{
  const root=resolve('design/prototype/dist/app');
  const {files,build}=JSON.parse(await readFile(join(root,'build.json'),'utf8'));
  const installed=files.filter(requiresOfflineInstall);
@@ -46,35 +46,23 @@ for(const engine of [chromium,webkit])test(engine.name()+' repairs one missing l
  const browser=await engine.launch();
  t.after(()=>browser.close());
  const errors=[];
- async function start(){
-  const page=await browser.newPage({viewport:{width:390,height:844}});
-  page.setDefaultTimeout(60000);
-  page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(base);
-  await page.getByRole('button',{name:'Offline · Tap to switch Online',exact:true}).click();
-  return page;
- }
- let page=await start();
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ page.setDefaultTimeout(60000);
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.goto(base);
+ await page.getByRole('button',{name:'Offline · Tap to switch Online',exact:true}).click();
  const failure=page.getByRole('status').filter({hasText:'App file unavailable (HTTP 404)'});
  await failure.waitFor();
  assert.ok(requests.includes(transport));
  assert.ok(!requests.includes(canonical));
  blockTransport=false;
  requests.length=0;
- if(engine===chromium){
-  await page.getByRole('button',{name:'Prepare offline app',exact:true}).click();
-  await page.getByRole('button',{name:'Prepare offline app',exact:true}).click();
-  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-  await failure.waitFor({state:'hidden'});
-  await page.getByRole('button',{name:'Input',exact:true}).click();
-  await page.getByRole('button',{name:'Input',exact:true}).click();
- }else{
-  // Windows WebKit loses CacheStorage readback after a failed install.
-  // Independently test repair of an installed shell in a fresh context.
-  await page.close();
-  page=await start();
-  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
- }
+ await page.getByRole('button',{name:'Prepare offline app',exact:true}).click();
+ await page.getByRole('button',{name:'Prepare offline app',exact:true}).click();
+ await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+ await failure.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:'Input',exact:true}).click();
+ await page.getByRole('button',{name:'Input',exact:true}).click();
  const ready={status:'ready',build};
  assert.deepEqual(await shell(page,'check-app-shell'),ready);
  assert.equal(requests.filter(path=>path===transport).length,1);
