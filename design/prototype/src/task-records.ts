@@ -64,8 +64,33 @@ export function noticeBody(value:NoticeData){return '# Notification\n\n```json\n
 export function noticeView(note:any):NoticeData{
  if(note.ui?.recordType!=='notification')throw Error('Not a notification');const m=latest(note).body.match(/^# Notification\n\n```json\n([\s\S]*)\n```\n$/);if(!m)throw Error('Invalid notification');return JSON.parse(m[1]);
 }
+// Backup links compare exact historical UTF-16 prefixes. Presentation must
+// never rewrite the stored title or depend on the current (possibly edited) task.
+const notificationPrefix=(status:RunData['status'])=>status[0].toUpperCase()+status.slice(1)+' · ';
+function storedNotificationTitle(status:RunData['status'],prompt:string){
+ return notificationPrefix(status)+prompt.trim().split('\n',1)[0].slice(0,64);
+}
+const segments=new Intl.Segmenter(undefined,{granularity:'grapheme'});
+export function schedulePreview(prompt:string,limit=72){
+ const line=prompt.trim().split('\n',1)[0];
+ if(line.length<=limit)return line;
+ let preview='';
+ for(const {segment} of segments.segment(line)){
+  if(preview.length+segment.length>=limit)break;
+  preview+=segment;
+ }
+ const boundary=preview.search(/\s+\S*$/u);
+ if(boundary>0&&/\S/u.test(line[preview.length]))preview=preview.slice(0,boundary);
+ return preview.trimEnd()+'…';
+}
+export function notificationPreview(notice:NoticeData,run?:(RunData&{id:string})){
+ if(!run||typeof run.prompt!=='string'||typeof run.status!=='string'||!run.status||notice.attempt===undefined||
+    run.id!==notice.runId||run.taskId!==notice.taskId||run.taskRevision!==notice.taskRevision||
+    run.attempt!==notice.attempt||notice.title!==storedNotificationTitle(run.status,run.prompt))return notice.title;
+ return notificationPrefix(run.status)+schedulePreview(run.prompt,64);
+}
 export function taskNotice(task:any,run:any){const data=taskRunView(run),original=task.revisions?.find((r:any)=>r.version===data.taskRevision);if(task.id!==data.taskId||!original)throw Error('Notification task revision unavailable');const definition=parseTask(original.body);if(!definition.notify||!parseTask(latest(task).body).notify)return null;
- const title=data.status[0].toUpperCase()+data.status.slice(1)+' · '+definition.prompt.trim().split('\n')[0].slice(0,64);
+ const title=storedNotificationTitle(data.status,definition.prompt);
  const value:NoticeData={taskId:task.id,taskRevision:data.taskRevision,runId:run.id,runRevision:latest(run).version,attempt:data.attempt,title,body:data.answer??data.error??'Execution needs attention',createdAt:new Date().toISOString(),read:false};
  return typedRecord('notification','Notifications/'+localDate()+'-'+crypto.randomUUID()+'.md',noticeBody(value));
 }
@@ -148,6 +173,6 @@ export function validateNoticeLinks(records:any[],note:any){
  const revision=run.revisions?.find((r:any)=>r.version===notice.runRevision);if(!revision)throw Error('Notification result revision unavailable');
  const data=taskRunView({...run,revisions:[revision]}),source=task.revisions?.find((r:any)=>r.version===notice.taskRevision);
  if(!source||data.status==='running'||data.taskId!==task.id||data.taskRevision!==notice.taskRevision||data.attempt!==notice.attempt||notice.body!==(data.answer??data.error??'Execution needs attention'))throw Error('Invalid notification result link');
- const definition=parseTask(source.body),title=data.status[0].toUpperCase()+data.status.slice(1)+' · '+definition.prompt.trim().split('\n')[0].slice(0,64);
+ const definition=parseTask(source.body),title=storedNotificationTitle(data.status,definition.prompt);
  if(notice.title!==title||data.prompt!==definition.prompt||data.definition!==taskDefinition(definition))throw Error('Invalid notification task link');
 }
