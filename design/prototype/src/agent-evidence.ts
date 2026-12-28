@@ -1,5 +1,5 @@
 import {customToolPaths} from './custom-tool-types.ts';
-import {AgentSourceCapacityError,sameCall,type AgentToolAttempt,type AgentToolResult} from './agent-loop.ts';
+import {AgentSourceCapacityError,sameCall,sameSuccessfulOutcome,type AgentToolAttempt,type AgentToolResult} from './agent-loop.ts';
 import {AgentToolResultTooLargeError} from './agent-tool-errors.ts';
 import type {SourceRef} from './source-reference-contract.ts';
 import {bindWebCitationLabels,type WebCitation,type WebSnapshot} from './web-evidence.ts';
@@ -221,9 +221,16 @@ export function agentCustomResultsFromCalls(calls:readonly {tool:string;argument
  * audited call matches the user's JSON. This cannot dispatch a tool. Keep
  * complex output, additional operations and source work on the planner path. */
 export function explicitToolResultReply(question:string,request:ReturnType<typeof directToolReport>,history:readonly AgentToolAttempt[]):SourceLabelAnswer|undefined{
- if(!request||history.length!==2)return;
- const [guide,call]=history;
+ if(!request||(history.length!==2&&history.length!==3))return;
+ const guide=history[0],call=history[history.length-1];
  if(guide.tool!==DEFERRED_TOOL_READ_SKILL_ID||guide.error||guide.batchId||guide.arguments.id!==call.tool||call.error||call.batchId)return;
+ // The loop permits a second unchanged guide observation. Preserve both
+ // receipts and their budget cost, but never collapse another tool execution.
+ if(history.length===3){
+  const repeat=history[1];
+  if(repeat.batchId||!sameSuccessfulOutcome({kind:'tool',tool:guide.tool,arguments:guide.arguments},guide.result,repeat))return;
+  try{if(agentToolInfoFromCalls([guide,repeat]).length!==2)return;}catch{return;}
+ }
  if(!sameCall({kind:'tool',...request},{kind:'tool',tool:call.tool,arguments:call.arguments}))return;
  const [observed]=agentCustomResultsFromCalls([call]);
  if(!observed)return;

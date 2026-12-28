@@ -1131,29 +1131,33 @@ test('a native literal report needs a matching audited scalar result before skip
  const {createCustomToolPackageFiles}=await import('../src/custom-tool-package.ts');
  const files=createCustomToolPackageFiles({id:'user.lookup',title:'Lookup',instructions:'Look up the given query.',capabilities:[],code:'({input})=>({value:input.query})'});
  const question='Call user.lookup with {"query":"cobalt"} and report the result.';
- for(const [query,overrides,direct] of [
+ for(const [query,overrides,direct,repeat=false] of [
   ['cobalt',{},true],
+  ['cobalt',{},true,true],
+  ['other',{},false,true],
   ['other',{},false],
   ['cobalt',{userGuidance:'Explain your answer.'},false],
   ['cobalt',{question:question+' Then explain it.'},false],
   ['cobalt',{context:context({noteId:'other',revision:2})},false],
  ]){
-  const {value}=input([JSON.stringify({action:'tool',query:'user.lookup',body:JSON.stringify({query})})],{
+  const plans=[JSON.stringify({action:'tool',query:'user.lookup',body:JSON.stringify({query})})];
+  if(repeat)plans.unshift(JSON.stringify({action:'tool',query:'tools.read-skill',body:JSON.stringify({id:'user.lookup'})}));
+  const {value}=input(plans,{
    question,enabledTools:['user.lookup'],builtinPackages:[],readToolSources:async()=>files,...overrides
   });
   value.engine.plannerProtocol='native-tool-calls';
   const generate=value.engine.generate;
   let calls=0;
   value.engine.generate=async(...args)=>{
-   if(++calls>1)throw Error('Planner continued');
+   if(++calls>plans.length)throw Error('Planner continued');
    return generate(...args);
   };
   if(direct){
    const result=await coordinateAgentTurn(value);
-   assert.deepEqual(result.calls.map(c=>c.tool),['tools.read-skill','user.lookup']);
+   assert.deepEqual(result.calls.map(c=>c.tool),repeat?['tools.read-skill','tools.read-skill','user.lookup']:['tools.read-skill','user.lookup']);
    assert.deepEqual(result.final.reply,{answer:'Tool result · value = "cobalt"',sources:[]});
   }else await assert.rejects(coordinateAgentTurn(value),/Planner continued/);
-  assert.equal(calls,direct?1:2);
+  assert.equal(calls,plans.length+Number(!direct));
  }
 }));
 

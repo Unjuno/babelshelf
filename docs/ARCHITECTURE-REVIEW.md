@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A490 | Keep the same verified output when a guide is read twice | Match the loop's existing successful-outcome rule and validate both guides before formatting. Preserve both receipts. | See ADR-A490 and [test results](TEST-RESULTS.txt). |
 | A489 | Avoid regenerating a verified single tool value | Reuse the receipt formatter only after an exact, self-contained native lookup. Retain the normal catalog and evidence path. | See ADR-A489 and [test results](TEST-RESULTS.txt). |
 | A488 | Separate cold prefill cost from warm checkpoint reuse | Retain batch 128 pending mixed workloads, resource and cancellation checks. Evaluate checkpoint placement independently of throughput. | See ADR-A488 and [test results](TEST-RESULTS.txt). |
 | A487 | Preserve observed inference work on successful schedule runs | Share route, fallback and reuse wording with chat. Keep retry evidence with its original attempt. | See ADR-A487 and [test results](TEST-RESULTS.txt). |
@@ -272,6 +273,12 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A490 · Repeated metadata and repeated execution have different consequences
+
+A489 returned a quoted receipt for a literal lookup but regenerated free text after an identical second guide read. The read-only loop allows two matching observations. Use its existing stable argument and result comparison together with the guide projection's identity checks. Both guide reads still consume work and remain in the trace. Only the final formatting decision changes. Changed guides, failures, batches, a third read or multiple package executions stay on the planner path.
+
+Removing a guide from the native catalog would alter the available operations. Discarding a receipt from history would also affect budgets and diagnostics. Neither is required for output consistency. The expensive pre-execution planning step remains open. A single observed replay cannot establish a performance gain.
 
 ## ADR-A489 · Complete a single verified lookup from its receipt
 
