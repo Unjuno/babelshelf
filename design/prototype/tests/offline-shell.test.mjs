@@ -224,3 +224,31 @@ test('diagnostics report the controlling worker build without assuming server fr
  assert.equal(await activeAppBuild({controller:null},100),'Unavailable');
  assert.equal(await activeAppBuild({controller:{postMessage:()=>{}}},5),'Unknown');
 });
+
+test('first install reports only bounded failure details from the observed worker and resets on retry',async()=>{
+ const {offlineShellSnapshot}=await import('../src/offline-shell.ts');
+ const container=new EventTarget(),registration=new EventTarget();
+ const first=new Worker('installing'),next=new Worker('installing');
+ registration.installing=first;
+ container.getRegistration=async()=>registration;
+ const fail=(source,stage,status=200)=>container.dispatchEvent(Object.assign(new Event('message'),{
+  source,data:{type:'app-update-install-failed',stage,status,errorName:'PRIVATE_ERROR',url:'PRIVATE_URL'}
+ }));
+ await initializeOfflineShell(container,true);
+ fail(next,'store-asset');
+ first.set('redundant');
+ assert.equal(offlineShellSnapshot().detail,undefined);
+ fail(first,'store-asset');
+ assert.match(offlineShellSnapshot().detail,/storage/i);
+ assert.doesNotMatch(offlineShellSnapshot().detail,/PRIVATE|200/);
+ registration.installing=next;registration.dispatchEvent(new Event('updatefound'));
+ assert.equal(offlineShellSnapshot().detail,undefined);
+ fail(first,'store-asset');
+ fail(next,'http-response',404);
+ next.set('redundant');
+ assert.match(offlineShellSnapshot().detail,/HTTP 404/);
+ registration.installing=null;registration.active=new Worker('activated');
+ await initializeOfflineShell(container,false);
+ fail(next,'store-asset');
+ assert.deepEqual(offlineShellSnapshot(),{status:'Installed'});
+});
