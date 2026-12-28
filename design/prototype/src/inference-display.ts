@@ -22,7 +22,8 @@ export function inferenceLabels(metrics:RuntimeExecutionTotals&RuntimeWorkTotals
  const {executionBackend:backend,gpuFallbackReason:reason,runtimePromptCacheMode:mode,runtimeObservedGpuLayers:layers,runtimeObservedGpuTotalLayers:total}=metrics;
  const route=backend==='webgpu'?'WebGPU'+(layers!=null&&total!=null?' · '+layers+'/'+total+' GPU layers':'')
   :backend==='cpu-wasm'?'CPU · WASM':backend==='mixed'?'Mixed · multiple routes':undefined;
- const fallback=backend==='cpu-wasm'&&reason&&Object.hasOwn(fallbackLabels,reason)?fallbackLabels[reason]+' · CPU/WASM used':undefined;
+ const cpuUse=backend==='mixed'?'CPU/WASM used for part of this run':backend==='cpu-wasm'?'CPU/WASM used':undefined;
+ const fallback=cpuUse&&typeof reason==='string'&&Object.hasOwn(fallbackLabels,reason)?fallbackLabels[reason]+' · '+cpuUse:undefined;
  const reuse=mode&&Object.hasOwn(cacheLabels,mode)?cacheLabels[mode]:undefined;
  return {route,fallback,reuse};
 }

@@ -24,7 +24,7 @@ test('turn activity tracer preserves mixed executionBackend and gpuFallbackReaso
  assert.deepEqual(finished?.output?.leaked?.gpuFallbackReason,{textBytes:13});
  const summary=summarizeTurnWork(activities);
  assert.equal(summary?.executionBackend,'mixed');
- assert.equal(summary?.gpuFallbackReason,undefined);
+ assert.equal(summary?.gpuFallbackReason,'mixed');
 });
 
 test('prompt policy survives a real tracer round trip only for bounded receipt labels',async()=>{
