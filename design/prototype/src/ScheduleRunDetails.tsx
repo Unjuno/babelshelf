@@ -1,3 +1,4 @@
+import {inferenceLabels} from './inference-display.ts';
 import {taskRunView} from './task-records';
 import type {RunAttemptReceipt,RunData,RunDiagnostic} from './task-run-contract';
 
@@ -24,6 +25,10 @@ function metricSummary(metrics:RunDiagnostic['inference']){
  if(metrics.runtimePrefillMs!==undefined)rows.push(`Input processing ${formatMs(metrics.runtimePrefillMs)}`);
  if(metrics.runtimeDecodeMs!==undefined)rows.push(`Text generation ${formatMs(metrics.runtimeDecodeMs)}`);
  else if(metrics.generationWallMs!==undefined)rows.push(`Generation ${formatMs(metrics.generationWallMs)}`);
+ const {route,fallback,reuse}=inferenceLabels(metrics);
+ if(route)rows.push('Text route · '+route);
+ if(fallback)rows.push('GPU fallback · '+fallback);
+ if(reuse)rows.push('Prompt reuse · '+reuse);
  return rows;
 }
 
@@ -52,7 +57,7 @@ function reasonLabel(reason:string){
 }
 
 function AttemptDetails({attempt,title}:{attempt:RunAttemptReceipt;title:string}){
- const metrics=metricSummary(attempt.diagnostic?.inference);
+ const metrics=metricSummary(attempt.inference??attempt.diagnostic?.inference);
  return <details className="schedule-run-attempt"><summary>{title} · {attempt.status}{attempt.error?` · ${attempt.error}`:''}</summary>
   {attempt.answer&&<div><strong>Answer</strong><div className="file-body">{attempt.answer}</div></div>}
   {attempt.diagnostic&&<div><strong>Check</strong><p>{stageLabel(attempt.diagnostic.stage)} · {reasonLabel(attempt.diagnostic.reason)}</p>{attempt.diagnostic.candidate!==undefined&&<><strong>Rejected draft</strong><div className="file-body">{attempt.diagnostic.candidate||'No candidate text was returned.'}</div></>}</div>}
@@ -64,7 +69,7 @@ function AttemptDetails({attempt,title}:{attempt:RunAttemptReceipt;title:string}
 export function ScheduleRunDetails({body}:{body:string}){
  const run=readRun(body);
  if(!run)return <div className="file-body">{body}</div>;
- const timing=elapsed(run.startedAt,run.finishedAt),metrics=metricSummary(run.diagnostic?.inference),model=run.model??run.diagnostic?.model;
+ const timing=elapsed(run.startedAt,run.finishedAt),metrics=metricSummary(run.inference??run.diagnostic?.inference),model=run.model??run.diagnostic?.model;
  return <section className="schedule-run-details" aria-label="Schedule run details">
   <p><strong>{run.status==='succeeded'?'Completed':run.status==='failed'?'Failed':run.status==='stopped'?'Stopped':run.status==='running'?'Running':run.status}</strong> · Attempt {run.attempt}{timing?` · ${timing}`:''}</p>
   {model&&<p>Model · {model.id}{model.runtime?` · ${model.runtime}`:''}</p>}

@@ -1,21 +1,13 @@
 import type {ActivityRecord} from './activity-contract.ts';
-import type {RuntimePromptCacheMode} from './runtime-metrics-contract.ts';
+import {inferenceLabels} from './inference-display.ts';
 import {summarizeTurnWork} from './turn-work-summary.ts';
-
-const cacheLabels:Record<RuntimePromptCacheMode|'mixed',string>={
- disabled:'Off for this runtime',
- 'context-window':'Off for LFM3 above 8K',
- cold:'No previous generation',
- invalidated:'Checkpoint cleared',
- requested:'Reuse requested',
- mixed:'Varied across calls'
-};
 
 function duration(value:number){return value<1000?`${Math.round(value)} ms`:`${(value/1000).toFixed(1)} s`;}
 
 export default function TurnWorkSummary({activities}:{activities:readonly ActivityRecord[]}){
  const summary=summarizeTurnWork(activities);
  if(!summary)return null;
+ const {route,fallback,reuse}=inferenceLabels(summary);
  return <section aria-label="Turn work summary" className="turn-work-summary">
   <p className="source-revision">Recorded phases only · not total turn time</p>
   <div className="capability-row"><span>Text model attempts</span><span>{summary.measuredModelCalls}</span></div>
@@ -39,12 +31,12 @@ export default function TurnWorkSummary({activities}:{activities:readonly Activi
   {summary.outputTokens!==undefined&&<div className="capability-row"><span>Generated tokens · observed</span><span>{summary.outputTokens.toLocaleString()}</span></div>}
   {summary.runtimePrefillMs!==undefined&&<div className="capability-row"><span>Runtime prefill · reported</span><span>{duration(summary.runtimePrefillMs)}</span></div>}
   {summary.runtimeDecodeMs!==undefined&&<div className="capability-row"><span>Runtime decode · reported</span><span>{duration(summary.runtimeDecodeMs)}</span></div>}
-  {summary.runtimePromptCacheMode&&<div className="capability-row"><span>Prompt reuse</span><span>{cacheLabels[summary.runtimePromptCacheMode]}</span></div>}
+  {reuse&&<div className="capability-row"><span>Prompt reuse</span><span>{reuse}</span></div>}
   {summary.runtimeEvaluatedTokens!==undefined&&<div className="capability-row"><span>New input tokens · reported</span><span>{summary.runtimeEvaluatedTokens.toLocaleString()}</span></div>}
   {summary.runtimeCachedTokens!==undefined&&<div className="capability-row"><span>Prompt cache tokens · reported</span><span>{summary.runtimeCachedTokens.toLocaleString()}</span></div>}
   {(summary.runtimePrefillMs!==undefined||summary.runtimeDecodeMs!==undefined||summary.runtimeEvaluatedTokens!==undefined||summary.runtimeCachedTokens!==undefined)&&<p className="source-revision">Runtime totals include only measurements the model returned. Missing phases are not counted as zero.</p>}
-  {summary.executionBackend&&<div className="capability-row"><span>Text route · observed</span><span>{summary.executionBackend==='webgpu'?`WebGPU${summary.runtimeObservedGpuLayers!==undefined&&summary.runtimeObservedGpuTotalLayers!==undefined?` · ${summary.runtimeObservedGpuLayers}/${summary.runtimeObservedGpuTotalLayers} GPU layers`:''}`:summary.executionBackend==='cpu-wasm'?'CPU · WASM':'Mixed · multiple routes'}</span></div>}
-  {summary.gpuFallbackReason&&summary.executionBackend==='cpu-wasm'&&<div className="capability-row"><span>GPU fallback</span><span>{summary.gpuFallbackReason==='mixed'?'Multiple fallback causes':summary.gpuFallbackReason==='webgpu-unavailable'?'WebGPU unavailable':summary.gpuFallbackReason==='webgpu-no-layers-offloaded'?'GPU ran no model layers':'WebGPU model load failed'} · CPU/WASM used</span></div>}
+  {route&&<div className="capability-row"><span>Text route · observed</span><span>{route}</span></div>}
+  {fallback&&<div className="capability-row"><span>GPU fallback</span><span>{fallback}</span></div>}
   {summary.tokenCountMs!==undefined&&<div className="capability-row"><span>Token counting</span><span>{duration(summary.tokenCountMs)}</span></div>}
   {summary.generationMs!==undefined&&<div className="capability-row"><span>Text generation</span><span>{duration(summary.generationMs)}</span></div>}
   {summary.measuredToolCalls>0&&<div className="capability-row"><span>Tool calls · receipt time</span><span>{summary.measuredToolCalls}{summary.toolElapsedMs!==undefined?` · ${duration(summary.toolElapsedMs)}`:''}</span></div>}

@@ -43,7 +43,9 @@ test('finishing a run checks its owner, retains task bytes, and consumes a one-o
  const {run}=claimTaskRun([note],note.id,'owner',now);
  const sources=[{noteId:note.id,revision:1,start:0,end:1,quote:'#'}];
  assert.throws(()=>finishTaskRun([note,run],run.id,'other',{status:'succeeded',answer:'actual result',sources},now),/owner/);
- const result=finishTaskRun([note,run],run.id,'owner',{status:'succeeded',answer:'actual result',sources},now);
+ const inference={measuredModelCalls:1,runtimePromptCacheMode:'requested',runtimeCachedTokens:173,runtimeEvaluatedTokens:128};
+ const result=finishTaskRun([note,run],run.id,'owner',{status:'succeeded',answer:'actual result',sources,inference},now);
+ assert.deepEqual(taskRunView(result.run).inference,inference);
  assert.equal(result.task.taskCursor.nextAt,null);
  assert.equal(latest(result.task).body,latest(note).body);
  assert.equal(taskRunView(result.run).answer,'actual result');
