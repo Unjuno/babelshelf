@@ -1112,7 +1112,7 @@ test('an omitted oversized search does not authorize reading its hidden matches'
  assert.equal(views,0);
 });
 
-test('real QuickJS custom tool failure discards observed evidence and a changed retry succeeds',async()=>{
+async function withQuickJSWorker(work){
  const {Worker:NodeWorker}=await import('node:worker_threads');
  const prior=globalThis.Worker;
  class BrowserWorkerShim {
@@ -1124,7 +1124,40 @@ test('real QuickJS custom tool failure discards observed evidence and a changed 
   postMessage(value){this.worker.postMessage(value);}terminate(){void this.worker.terminate();}
  }
  globalThis.Worker=BrowserWorkerShim;
- try{
+ try{await work();}finally{if(prior===undefined)delete globalThis.Worker;else globalThis.Worker=prior;}
+}
+
+test('a native literal report needs a matching audited scalar result before skipping the next generation',()=>withQuickJSWorker(async()=>{
+ const {createCustomToolPackageFiles}=await import('../src/custom-tool-package.ts');
+ const files=createCustomToolPackageFiles({id:'user.lookup',title:'Lookup',instructions:'Look up the given query.',capabilities:[],code:'({input})=>({value:input.query})'});
+ const question='Call user.lookup with {"query":"cobalt"} and report the result.';
+ for(const [query,overrides,direct] of [
+  ['cobalt',{},true],
+  ['other',{},false],
+  ['cobalt',{userGuidance:'Explain your answer.'},false],
+  ['cobalt',{question:question+' Then explain it.'},false],
+  ['cobalt',{context:context({noteId:'other',revision:2})},false],
+ ]){
+  const {value}=input([JSON.stringify({action:'tool',query:'user.lookup',body:JSON.stringify({query})})],{
+   question,enabledTools:['user.lookup'],builtinPackages:[],readToolSources:async()=>files,...overrides
+  });
+  value.engine.plannerProtocol='native-tool-calls';
+  const generate=value.engine.generate;
+  let calls=0;
+  value.engine.generate=async(...args)=>{
+   if(++calls>1)throw Error('Planner continued');
+   return generate(...args);
+  };
+  if(direct){
+   const result=await coordinateAgentTurn(value);
+   assert.deepEqual(result.calls.map(c=>c.tool),['tools.read-skill','user.lookup']);
+   assert.deepEqual(result.final.reply,{answer:'Tool result · value = "cobalt"',sources:[]});
+  }else await assert.rejects(coordinateAgentTurn(value),/Planner continued/);
+  assert.equal(calls,direct?1:2);
+ }
+}));
+
+test('real QuickJS custom tool failure discards observed evidence and a changed retry succeeds',()=>withQuickJSWorker(async()=>{
   const {createCustomToolPackageFiles}=await import('../src/custom-tool-package.ts');
   const files=createCustomToolPackageFiles({id:'user.lookup',title:'Lookup',instructions:'Look up a local record.',capabilities:['memory.read'],code:'({input,capabilities})=>{const value=capabilities.memoryRead(input.query==="fail"?"note-fail":"note-ok")[0].body;if(input.query==="fail")throw Error("controlled");return {value};}'});
   const action=(tool,args)=>JSON.stringify({action:'tool',query:tool,body:JSON.stringify(args)});
@@ -1155,8 +1188,7 @@ test('real QuickJS custom tool failure discards observed evidence and a changed 
   assert.deepEqual(observation.originals.map(ref=>({noteId:ref.noteId,source:ref.source})),[{noteId:'note-ok',source:'S1'}]);
   assert.doesNotMatch(JSON.stringify(finalPrompt.messages),/Failed observation/);
   assert.deepEqual(finalPrompt.format.tools.find(tool=>tool.function.name==='finish_answer').function.parameters.properties.reply.properties.sources.items.enum,['S1']);
- }finally{if(prior===undefined)delete globalThis.Worker;else globalThis.Worker=prior;}
-});
+}));
 
 
 test('mixed native finish calls receive one precise host-authored repair without executing their payload',async()=>{

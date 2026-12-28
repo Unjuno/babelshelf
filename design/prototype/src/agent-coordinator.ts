@@ -194,7 +194,11 @@ export async function coordinateAgentTurn(input:{
  let latestExplicitReadIds:string[]=[];
  let namedFileResultsCompleteForSynthesis=false;
  const readSkillIds=new Set<string>();
- const report=input.context.currentFile||input.engine.plannerProtocol==='native-tool-calls'?undefined:lookup;
+ const native=input.engine.plannerProtocol==='native-tool-calls';
+ const report=input.context.currentFile||native?undefined:lookup;
+ // Native calls retain the arguments selected by the model. Only a matching
+ // audited result for a self-contained literal request can end the turn here.
+ const receipt=native&&independent&&!input.context.currentFile&&!input.snapshot.response.userGuidance?.trim()?lookup:report;
  const namedGuides=(report?[report.tool]:explicitDeferredToolIds(input.question,registeredTools)).slice(0,maxToolCalls??registeredTools.length);
  const loop=await planDialogueAgent({
   onPreview:input.onPreview,engine:input.engine,question:input.question,context,attachments:input.attachments,
@@ -234,13 +238,12 @@ export async function coordinateAgentTurn(input:{
     const calls=namedGuides.map(id=>({tool:DEFERRED_TOOL_READ_SKILL_ID,arguments:{id}}));
     return calls.length===1?{action:'tool',...calls[0]}:{action:'tool_batch',calls};
    }
-   // Native function models own their continuation. Legacy intent shortcuts
-   // must not replace a requested skill workflow after a model-selected search.
-   if(input.engine.plannerProtocol==='native-tool-calls')return null;
-   if(report&&!customEvidence.length){
-    const reply=explicitToolResultReply(input.question,report,history);
+   if(receipt&&!customEvidence.length){
+    const reply=explicitToolResultReply(input.question,receipt,history);
     if(reply)return {action:'answer',query:input.question,reply};
    }
+   // All other native workflows continue through the model.
+   if(native)return null;
    const latest=history.at(-1);
    // A request to search and answer implies reading the sole matching source.
    // Do not ask a small planner to remember an unstated internal step, and do
