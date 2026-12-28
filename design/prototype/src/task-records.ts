@@ -95,9 +95,9 @@ export function taskNotice(task:any,run:any){const data=taskRunView(run),origina
  return typedRecord('notification','Notifications/'+localDate()+'-'+crypto.randomUUID()+'.md',noticeBody(value));
 }
 function retryRun(old:any,owner:string,now:Date){
- const data=taskRunView(old),previous:RunAttemptReceipt={attempt:data.attempt,status:data.status,startedAt:data.startedAt,...(data.finishedAt?{finishedAt:data.finishedAt}:{}),...(data.answer?{answer:data.answer}:{}),...(data.error?{error:data.error}:{}),...(data.diagnostic?{diagnostic:data.diagnostic}:{}),...(data.model?{model:data.model}:{}),...(data.sources?{sources:data.sources}:{}),...(data.calculation?{calculation:data.calculation}:{})};
+ const data=taskRunView(old),previous:RunAttemptReceipt={attempt:data.attempt,status:data.status,startedAt:data.startedAt,...(data.finishedAt?{finishedAt:data.finishedAt}:{}),...(data.answer?{answer:data.answer}:{}),...(data.error?{error:data.error}:{}),...(data.inference?{inference:data.inference}:{}),...(data.diagnostic?{diagnostic:data.diagnostic}:{}),...(data.model?{model:data.model}:{}),...(data.sources?{sources:data.sources}:{}),...(data.calculation?{calculation:data.calculation}:{})};
  const retried:RunData={...data,owner,status:'running',attempt:data.attempt+1,attemptHistory:[...(data.attemptHistory??[]),previous],startedAt:now.toISOString(),leaseUntil:new Date(+now+90000).toISOString()};
- delete retried.finishedAt;delete retried.answer;delete retried.error;delete retried.sources;delete retried.calculation;delete retried.model;delete retried.diagnostic;
+ delete retried.finishedAt;delete retried.answer;delete retried.error;delete retried.sources;delete retried.calculation;delete retried.model;delete retried.diagnostic;delete retried.inference;
  const run=reviseNote(old,{body:runBody(retried)},latest(old).version);delete run.runLease;return run;
 }
 export function claimTaskRun(records:any[],taskId:string,owner:string,now=new Date(),options:{retry?:boolean;manual?:boolean}={}){
@@ -149,8 +149,8 @@ export function finishTaskRun(records:any[],runId:string,owner:string,result:Run
  else if(result.status==='succeeded'&&(!result.answer?.trim()||!Array.isArray(result.sources)||!result.sources.length&&scheduledPromptRoute(data.prompt).kind!=='conversation'||result.sources.length>0&&!validateGroundingRefs(records,result.sources).ok))throw Error('Source changed or missing result');
  const task=records.find(n=>n.id===data.taskId);if(!task)throw Error('Task unavailable');
  if(result.calculation!==undefined){const revision=task.revisions.find((v:any)=>v.version===data.taskRevision);if(!revision||parseTask(revision.body).prompt!==data.prompt||taskDefinition(parseTask(revision.body))!==data.definition)throw Error('Invalid scheduled calculation target');}
- const {inference:_inference,...persistedResult}=result;
- const completed={...data,...persistedResult,finishedAt:now.toISOString()};delete (completed as any).recovery;const run=reviseNote(old,{body:runBody(completed)},latest(old).version);delete run.runLease;
+ const {inference,...persistedResult}=result;
+ const completed={...data,...persistedResult,...(result.status==='succeeded'&&inference?{inference}:{}),finishedAt:now.toISOString()};delete (completed as any).recovery;const run=reviseNote(old,{body:runBody(completed)},latest(old).version);delete run.runLease;
  const definition=parseTask(latest(task).body);let updated=task;
  if(['succeeded','skipped'].includes(result.status)&&task.taskCursor?.definition===data.definition&&task.taskCursor.nextAt===data.dueAt){
   if(definition.repeat!=='once'&&definition.timezone!==Intl.DateTimeFormat().resolvedOptions().timeZone){
