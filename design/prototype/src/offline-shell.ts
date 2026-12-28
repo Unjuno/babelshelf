@@ -37,6 +37,18 @@ export async function repairOfflineAppShell(worker:Pick<ServiceWorker,'postMessa
 export function subscribeOfflineShell(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};}
 function report(status:OfflineShellStatus,detail?:string){snapshot=detail?{status,detail}:{status};for(const listener of [...listeners])try{listener();}catch{}}
 let initialization=0,stopObserving:(()=>void)|null=null;
+// WebKit can lose CacheStorage readback when the first installer exits.
+// Retain only the current shell handles across retries, never model data.
+let retryCaches:{build:string;handles:Promise<Cache[]>}|undefined;
+function retainInstallCaches(build:unknown){
+ if(typeof build!=='string'||!/^[a-f0-9]{16}$/.test(build))return;
+ try{
+  if(retryCaches?.build===build)return;
+  const handles=Promise.all([caches.open('babelshelf-product-'+build),caches.open('babelshelf-product-assets-v1')]);
+  retryCaches={build,handles};
+  handles.catch(()=>{if(retryCaches?.handles===handles)retryCaches=undefined;});
+ }catch{/* Storage failure is reported by the worker. */}
+}
 // Keep browser errors, URLs and response content out of the UI.
 function installFailureDetail(data:unknown){
  if(!data||typeof data!=='object'||!('type' in data)||data.type!=='app-update-install-failed'||!('stage' in data))return;
@@ -57,6 +69,7 @@ export function observeOfflineRegistration(registration:ServiceWorkerRegistratio
  let installing:ServiceWorker|undefined,detail:string|undefined;
  const failure=(event:MessageEvent)=>{
   if(stopped||!installing||event.source!==installing)return;
+  if(event.data?.type==='app-install-caches'){retainInstallCaches(event.data.build);return;}
   const message=installFailureDetail(event.data);
   if(message){detail=message;refresh();}
  };
@@ -73,6 +86,7 @@ export function observeOfflineRegistration(registration:ServiceWorkerRegistratio
   const handoff=[...observed].find(candidate=>candidate.state==='activated'||candidate.state==='activating'||candidate.state==='installed');
   const failedInstall=(!active||active.state==='redundant')&&[...observed].some(candidate=>candidate.state==='redundant');
   const state=active?.state==='activated'||handoff?.state==='activated'?'Installed':worker&&worker.state!=='redundant'||handoff||active?.state==='activating'?'Installing':worker?.state==='redundant'||active?.state==='redundant'||failedInstall?'Preparation failed':'Checking';
+  if(state==='Installed')retryCaches=undefined;
   if(state==='Installed'&&installing){
    container?.removeEventListener?.('message',failure);
    installing=undefined;

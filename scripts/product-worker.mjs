@@ -10,8 +10,15 @@ const RECOVERY_DOCUMENT=${JSON.stringify(recoveryDocument)},RECOVERY_CSP=${JSON.
 const SHARED='babelshelf-product-assets-v1',META='./.babelshelf-app-manifest-v1',INSTALL_FILES=FILES.filter(${requiresOfflineInstall.toString()});
 const hfGrants=new Map(),productAssetJobs=new Map(),activePartRefs=new Map();let shellRepair=null;
 const networkRequests=new Set();let networkEpoch=0;
+async function notifyInstallClients(detail){
+ try{
+  const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  for(const client of clients)if(client.url.startsWith(self.registration.scope))try{client.postMessage(detail);}catch{}
+ }catch{}
+}
 async function reportInstallFailure(stage,index,status,error){
- try{const clients=await self.clients.matchAll({type:'window',includeUncontrolled:true});const errorName=typeof error?.name==='string'&&/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(error.name)?error.name:'Error';const detail={type:'app-update-install-failed',build:BUILD,stage,index,errorName,...(Number.isInteger(status)&&status>=100&&status<=599?{status}:{})};for(const client of clients){if(client.url.startsWith(self.registration.scope))try{client.postMessage(detail);}catch{}}}catch{}
+ const errorName=typeof error?.name==='string'&&/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(error.name)?error.name:'Error';const detail={type:'app-update-install-failed',build:BUILD,stage,index,errorName,...(Number.isInteger(status)&&status>=100&&status<=599?{status}:{})};
+ await notifyInstallClients(detail);
 }
 const disabledNetwork=()=>new Response('App is offline',{status:503,headers:{'Content-Type':'text/plain','Cache-Control':'no-store','X-BabelShelf-Failure':'offline'}});
 const failedNetwork=()=>new Response('Network request failed',{status:503,headers:{'Content-Type':'text/plain','Cache-Control':'no-store','X-BabelShelf-Failure':'network'}});
@@ -164,6 +171,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
  let stage='open-build-cache',index=-1,status;
  try{
   const cache=await caches.open(CACHE);stage='open-shared-cache';const pool=await caches.open(SHARED),assets=[];
+  if(!self.registration.active)await notifyInstallClients({type:'app-install-caches',build:BUILD});
   for(index=0;index<INSTALL_FILES.length;index++){
    const file=INSTALL_FILES[index];status=undefined;
    if(immutable(file.path)){const saved=await pool.match(poolKey(file));if(saved&&await verified(saved,file)){assets.push(file);continue;}}
