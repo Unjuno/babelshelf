@@ -153,6 +153,26 @@ test('a direct result request binds one audited invocation to its literal input 
  const run=(question=request,options={},history=[guide,{...call,...options}])=>explicitToolResultReply(question,directToolReport(question,[{id:tool,effect:'read',network:'none'}]),history);
  const reply=run();
  assert.deepEqual(reply,{answer:'Tool result · metal = "copper"',sources:[]});
+ const read={...guide,result:{id:tool,title:'example',instructions:'Read a number.'}};
+ const repeat={...read,result:{instructions:'Read a number.',title:'example',id:tool}};
+ assert.deepEqual(run(request,{},[read,repeat,call]),reply);
+ for(const other of [
+  {...repeat,error:{code:'tool_execution'}},{...repeat,batchId:'batch'},
+  {...repeat,arguments:{id:'user.other'}},{...repeat,arguments:{id:tool,extra:true}},
+  {...repeat,result:{...repeat.result,instructions:'Changed'}},
+  {...repeat,tool:'tools.search'},{...repeat,result:null},
+ ]){
+  assert.equal(run(request,{},[read,other,call]),undefined);
+  assert.equal(run(request,{},[other,read,call]),undefined);
+ }
+ const wrongId={...read,result:{...read.result,id:'user.other'}};
+ const malformed={...read,result:{...read.result,instructions:42}};
+ for(const history of [[wrongId,wrongId,call],[malformed,malformed,call],[read,repeat,read,call],[read,call,repeat],[read,repeat,{...call,batchId:'batch'}],
+  [guide,guide,call],[{...read,result:null},{...read,result:null},call],
+  [read,repeat,{...call,arguments:{index:5,q:'a'}}],[read,repeat,{...call,error:{code:'tool_execution'}}],
+  [read,repeat,{...call,result:{a:1,b:2}}],[read,repeat,call,call]]){
+  assert.equal(run(request,{},history),undefined);
+ }
  assert.deepEqual(run('user.example を {"index":4,"q":"a"} で実行して、結果を教えてください。'),reply);
  for(const result of [0,false,'blue'])assert.equal(run(request,{result}).answer,'Tool result · '+JSON.stringify(result));
  for(const question of [

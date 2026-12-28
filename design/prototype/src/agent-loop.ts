@@ -52,7 +52,7 @@ function stableJson(value:unknown):string|undefined{
 export function sameCall(left:AgentToolCall,right:AgentToolCall){
  try{return left.tool===right.tool&&stableJson(left.arguments)===stableJson(right.arguments);}catch{return false;}
 }
-function sameSuccessfulOutcome(call:AgentToolCall,result:unknown,item:AgentToolAttempt){
+export function sameSuccessfulOutcome(call:AgentToolCall,result:unknown,item:AgentToolAttempt){
  if(item.error||!sameCall(call,{kind:'tool',tool:item.tool,arguments:item.arguments}))return false;
  // Distinct queries can legitimately have identical or empty results. Only
  // an unchanged call with an unchanged outcome is evidence of repetition.
