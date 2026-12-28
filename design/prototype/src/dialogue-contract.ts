@@ -1,3 +1,6 @@
+// Persisted turn marker shared by submission, display and reviewed copies.
+export const UNVERIFIED_ANSWER_PREFIX='Partial · not verified ·';
+
 import type {FileResult} from './file-result-contract.ts';
 import type {ActivityRecord} from './activity-contract.ts';
 import type {InputReadingRef} from './input-reading-contract.ts';
