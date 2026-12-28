@@ -428,7 +428,8 @@ test('installation refuses silently lost shell, shared and manifest writes witho
   const caches=storage(),files=[pinned('./index.html','INDEX'),pinned('./assets/main-NEWabc12.js','NEW')],body=url=>String(url).endsWith('index.html')?'INDEX':'NEW';
   const old=await harness('OLD',{caches,files:[pinned('./index.html','OLD')]});await install(old);
   const open=caches.open;caches.open=async name=>{const cache=await open(name);return {...cache,put:async(key,response)=>{const path=String(key),drop=target==='shell'?name==='babelshelf-product-3333333333333333'&&path.endsWith('/index.html'):target==='shared'?name==='babelshelf-product-assets-v1':name==='babelshelf-product-3333333333333333'&&path.endsWith('.babelshelf-app-manifest-v1');if(!drop)return cache.put(key,response);}};};
-  const next=await harness(body,{caches,files,build:'3333333333333333'});await assert.rejects(install(next),/App asset storage verification failed/,target);
+  const next=await harness(body,{caches,files,build:'3333333333333333'});await assert.rejects(install(next),{name:'CacheReadbackError',message:'App asset storage verification failed'},target);
+  assert.equal(next.installMessages.at(-1).errorName,'CacheReadbackError',target);
   assert.equal(await(await old.request('/','navigate')).text(),'OLD');
  }
 });

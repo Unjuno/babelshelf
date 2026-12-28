@@ -54,6 +54,10 @@ function installFailureDetail(data:unknown){
  if(!data||typeof data!=='object'||!('type' in data)||data.type!=='app-update-install-failed'||!('stage' in data))return;
  switch(data.stage){
   case 'open-build-cache':case 'open-shared-cache':case 'store-asset':case 'write-manifest':
+   if('errorName' in data){
+    if(data.errorName==='CacheReadbackError')return 'The browser could not read back the saved app files correctly. Check site storage settings or try another browser.';
+    if(data.errorName==='QuotaExceededError')return 'Not enough browser storage for the offline app. Free up device space and retry.';
+   }
    return 'Offline storage could not be verified. Check available space and site storage permissions, then retry.';
   case 'http-response':
    if('status' in data&&typeof data.status==='number'&&Number.isInteger(data.status)&&data.status>=400&&data.status<=599)
