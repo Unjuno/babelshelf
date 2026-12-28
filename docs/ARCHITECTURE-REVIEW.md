@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A491 | Explain first-install failures and verify one-file offline repair | Keep storage readback after a failed WebKit installation open for device comparison. | See ADR-A491 and [test results](TEST-RESULTS.txt). |
 | A490 | Keep the same verified output when a guide is read twice | Match the loop's existing successful-outcome rule and validate both guides before formatting. Preserve both receipts. | See ADR-A490 and [test results](TEST-RESULTS.txt). |
 | A489 | Avoid regenerating a verified single tool value | Reuse the receipt formatter only after an exact, self-contained native lookup. Retain the normal catalog and evidence path. | See ADR-A489 and [test results](TEST-RESULTS.txt). |
 | A488 | Separate cold prefill cost from warm checkpoint reuse | Retain batch 128 pending mixed workloads, resource and cancellation checks. Evaluate checkpoint placement independently of throughput. | See ADR-A488 and [test results](TEST-RESULTS.txt). |
@@ -273,6 +274,12 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A491 · First-install diagnostics belong to the registration observer
+
+The registration observer tracks the identity and lifetime of the first installing worker. Publish a stable status snapshot with a bounded explanation for home, connection settings and explicit preparation. Per-view message listeners would duplicate the identity check and could mix an update failure into a working installation. Discard stale details on retry. Never expose response content or URLs.
+
+Exercise installed-shell repair against a stopped origin, since simulated offline navigation can fail before WebKit reaches its worker. Keep first-install retry and persistent profile acceptance separate. Reusing same-build cache entries did not fix Windows WebKit readback and was discarded.
 
 ## ADR-A490 · Repeated metadata and repeated execution have different consequences
 

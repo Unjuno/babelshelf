@@ -1,6 +1,8 @@
 export type OfflineShellStatus='Not prepared'|'Checking'|'Installing'|'Installed'|'Preparation failed'|'Unavailable';
-let status:OfflineShellStatus='Not prepared';const listeners=new Set<()=>void>();
-export const offlineShellStatus=()=>status;
+let snapshot:Readonly<{status:OfflineShellStatus;detail?:string}>={status:'Not prepared'};
+const listeners=new Set<()=>void>();
+export const offlineShellSnapshot=()=>snapshot;
+export const offlineShellStatus=()=>snapshot.status;
 /** Verify the active worker's cached shell without fetching or changing data. */
 export async function checkOfflineAppShell(worker:Pick<ServiceWorker,'postMessage'>|null|undefined,timeoutMs=15000):Promise<'ready'|'missing'|'unknown'>{
  if(!worker||typeof MessageChannel==='undefined')return 'unknown';
@@ -33,22 +35,52 @@ export async function repairOfflineAppShell(worker:Pick<ServiceWorker,'postMessa
  });
 }
 export function subscribeOfflineShell(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};}
-function report(next:OfflineShellStatus){status=next;for(const listener of [...listeners])try{listener();}catch{}}
+function report(status:OfflineShellStatus,detail?:string){snapshot=detail?{status,detail}:{status};for(const listener of [...listeners])try{listener();}catch{}}
 let initialization=0,stopObserving:(()=>void)|null=null;
+// Keep browser errors, URLs and response content out of the UI.
+function installFailureDetail(data:unknown){
+ if(!data||typeof data!=='object'||!('type' in data)||data.type!=='app-update-install-failed'||!('stage' in data))return;
+ switch(data.stage){
+  case 'open-build-cache':case 'open-shared-cache':case 'store-asset':case 'write-manifest':
+   return 'Offline storage could not be verified. Check available space and site storage permissions, then retry.';
+  case 'http-response':
+   if('status' in data&&typeof data.status==='number'&&Number.isInteger(data.status)&&data.status>=400&&data.status<=599)
+    return 'App file unavailable (HTTP '+data.status+'). Retry when the site is available.';
+   return;
+  case 'verify-response':return 'App file verification failed. Retry the download.';
+ }
+}
 // Installed describes worker lifecycle only, never model readiness or durable
 // offline certification. Failed updates do not invalidate an existing worker.
-export function observeOfflineRegistration(registration:ServiceWorkerRegistration,publish:(status:OfflineShellStatus)=>void){
+export function observeOfflineRegistration(registration:ServiceWorkerRegistration,publish:(status:OfflineShellStatus,detail?:string)=>void,container?:ServiceWorkerContainer){
  const observed=new Set<ServiceWorker>();let stopped=false;
+ let installing:ServiceWorker|undefined,detail:string|undefined;
+ const failure=(event:MessageEvent)=>{
+  if(stopped||!installing||event.source!==installing)return;
+  const message=installFailureDetail(event.data);
+  if(message){detail=message;refresh();}
+ };
  const refresh=()=>{if(stopped)return;const worker=registration.installing??registration.waiting,active=registration.active;
+  if(worker&&worker!==installing&&!active){
+   installing=worker;
+   detail=undefined;
+   container?.addEventListener?.('message',failure);
+  }
   for(const candidate of [registration.installing,registration.waiting,active])if(candidate&&typeof candidate.addEventListener==='function'&&!observed.has(candidate)){observed.add(candidate);candidate.addEventListener('statechange',refresh);}
   // During skipWaiting, browsers may clear waiting before assigning active.
   // Keep observing the same new worker instead of treating that handoff as a
   // failed first install.
   const handoff=[...observed].find(candidate=>candidate.state==='activated'||candidate.state==='activating'||candidate.state==='installed');
   const failedInstall=(!active||active.state==='redundant')&&[...observed].some(candidate=>candidate.state==='redundant');
-  publish(active?.state==='activated'||handoff?.state==='activated'?'Installed':worker&&worker.state!=='redundant'||handoff||active?.state==='activating'?'Installing':worker?.state==='redundant'||active?.state==='redundant'||failedInstall?'Preparation failed':'Checking');
+  const state=active?.state==='activated'||handoff?.state==='activated'?'Installed':worker&&worker.state!=='redundant'||handoff||active?.state==='activating'?'Installing':worker?.state==='redundant'||active?.state==='redundant'||failedInstall?'Preparation failed':'Checking';
+  if(state==='Installed'&&installing){
+   container?.removeEventListener?.('message',failure);
+   installing=undefined;
+   detail=undefined;
+  }
+  publish(state,state==='Preparation failed'?detail:undefined);
  };
- registration.addEventListener('updatefound',refresh);refresh();return()=>{stopped=true;registration.removeEventListener('updatefound',refresh);for(const worker of observed)worker.removeEventListener?.('statechange',refresh);};
+ registration.addEventListener('updatefound',refresh);refresh();return()=>{stopped=true;container?.removeEventListener?.('message',failure);registration.removeEventListener('updatefound',refresh);for(const worker of observed)worker.removeEventListener?.('statechange',refresh);};
 }
 // Also embedded in the asset-independent recovery page. Keep this function self-contained.
 export function createWorkerDeadline(timeoutMs:number,message:string){
@@ -84,7 +116,7 @@ export async function initializeOfflineShell(container:ServiceWorkerContainer|un
   // merely observing the same redundant registration would fail immediately.
   const failedFirstInstall=!!existing&&!existing.active&&!existing.installing&&!existing.waiting;
   const registration=allowRegister&&(!existing||failedFirstInstall)?await deadline.call(()=>container.register('./sw.js')):existing;
-  if(current!==initialization)return;if(!registration){report('Not prepared');return;}stopObserving=observeOfflineRegistration(registration,report);
+  if(current!==initialization)return;if(!registration){report('Not prepared');return;}stopObserving=observeOfflineRegistration(registration,report,container);
  }catch{if(current===initialization)report('Preparation failed');}
 }
 /** Explicitly prepare the app shell while connected, without changing model-download mode. */
@@ -109,7 +141,7 @@ function waitForOfflineShellInstallation(timeoutMs:number):Promise<void>{
  return new Promise((resolve,reject)=>{
   let done=false,stop=()=>{};const timer=setTimeout(()=>finish(Error('App preparation timed out · retry')),Math.max(0,timeoutMs));
   const finish=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);stop();error?reject(error):resolve();};
-  const check=()=>{const current=offlineShellStatus();if(current==='Installed')finish();else if(current==='Preparation failed'||current==='Unavailable')finish(Error('App preparation failed · retry'));};
+  const check=()=>{const current=offlineShellStatus();if(current==='Installed')finish();else if(current==='Preparation failed'||current==='Unavailable')finish(Error(snapshot.detail??'App preparation failed · retry'));};
   stop=subscribeOfflineShell(check);check();
  });
 }
