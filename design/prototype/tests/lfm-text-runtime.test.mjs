@@ -12,11 +12,15 @@ test('a full configured tool catalog and scoped final actions cross the runtime 
  const entry=index=>({type:'function',function:{name:'user.tool'+index,description:'Registered local tool',parameters:{type:'object'}}});
  const tools=[...Array.from({length:MAX_CONFIGURED_AGENT_TOOLS},(_,index)=>entry(index)),...nativeFinalPlanTools({inputs:false,file:true,current:true,historyCount:1,assistantIndices:[0]})];
  assert.ok(tools.length>65);assert.ok(tools.length<=MAX_NATIVE_TOOL_DEFINITIONS);
- const seen=[];f.adapter.count=async(_messages,options)=>{seen.push(options.tools);return 21;};f.adapter.generate=async(_messages,options)=>{seen.push(options.tools);return {text:'',toolCalls:[{name:'finish_capturetext',arguments:{reply:{status:'answered',answer:'A new note.',sources:[]}}}]};};
+ const seen=[];f.adapter.count=async(_messages,options)=>{seen.push([options.tools,options.skipThinking]);return 21;};f.adapter.generate=async(_messages,options)=>{seen.push([options.tools,options.skipThinking]);return {text:'',toolCalls:[{name:'finish_capturetext',arguments:{reply:{status:'answered',answer:'A new note.',sources:[]}}}]};};
  const format={type:'native-tool-plan',tools};
  assert.equal((await f.runtime.count([],format)).prompt_tokens,21);
  assert.equal(JSON.parse((await f.runtime.generate([],128,format)).text).reply.answer,'A new note.');
- assert.deepEqual(seen,[tools,tools]);
+ assert.deepEqual(seen,[[tools,undefined],[tools,undefined]]);
+ const direct={...format,skipThinking:true};
+ await f.runtime.count([],direct);
+ await f.runtime.generate([],128,direct);
+ assert.deepEqual(seen.slice(2),[[tools,true],[tools,true]]);
  assert.equal(tools.some(tool=>tool.function.name==='finish_calculate'),false,'native operations must not escape through a second terminal calculator');
  assert.match(tools.find(tool=>tool.function.name==='finish_answer').function.description,/final answer.*results of successful tools/);
  assert.equal(tools.find(tool=>tool.function.name==='finish_answer').function.parameters.properties.reply.properties.sources.maxItems,0,'operations cannot invent an original source label');
@@ -24,7 +28,7 @@ test('a full configured tool catalog and scoped final actions cross the runtime 
  const excessive={type:'native-tool-plan',tools:Array.from({length:MAX_NATIVE_TOOL_DEFINITIONS+1},(_,index)=>entry(index))};
  await assert.rejects(f.runtime.count([],excessive),/Invalid native tool plan/);
  await assert.rejects(f.runtime.generate([],128,excessive),/Invalid native tool plan/);
- assert.equal(seen.length,2);await f.runtime.unload();
+ assert.equal(seen.length,4,'invalid tool catalogs never reach count or generation');await f.runtime.unload();
 });
 test('direct native final actions preserve scoped capture selectors and cannot mix writes with read calls',async()=>{
  const {nativeFinalPlanTools}=await import('../src/native-output-format.ts');

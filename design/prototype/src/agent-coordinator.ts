@@ -201,6 +201,7 @@ export async function coordinateAgentTurn(input:{
  const receipt=native&&independent&&!input.context.currentFile&&!input.snapshot.response.userGuidance?.trim()?lookup:report;
  const namedGuides=(report?[report.tool]:explicitDeferredToolIds(input.question,registeredTools)).slice(0,maxToolCalls??registeredTools.length);
  const loop=await planDialogueAgent({
+  literalLookupTool:native&&receipt?.literal?receipt.tool:undefined,
   onPreview:input.onPreview,engine:input.engine,question:input.question,context,attachments:input.attachments,
   allowedTools,maxToolCalls,maxResultChars:input.snapshot.harness.maxResultChars,userGuidance:input.snapshot.response.userGuidance,replyStyle:input.snapshot.response.style,check:input.check,
   readObservedSources:()=>customSourcesByAttempt,

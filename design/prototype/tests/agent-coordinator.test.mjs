@@ -1149,6 +1149,7 @@ test('a native literal report needs a matching audited scalar result before skip
   const generate=value.engine.generate;
   let calls=0;
   value.engine.generate=async(...args)=>{
+   assert.equal(args[2]?.skipThinking,calls===0&&!Object.keys(overrides).length?true:undefined);
    if(++calls>plans.length)throw Error('Planner continued');
    return generate(...args);
   };

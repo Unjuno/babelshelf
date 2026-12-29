@@ -4,7 +4,7 @@ import type {RuntimeLoadMetrics,RuntimeGenerationMetrics,RuntimeGenerationProgre
 /** Formats accepted by the application-owned local text inference port. */
 export type GenerationFormat=StructuredFormat|'prose';
 export type NativeToolDefinition={type:'function';function:{name:string;description:string;parameters:Record<string,unknown>}};
-export type NativeToolPlanFormat={type:'native-tool-plan';tools:NativeToolDefinition[]};
+export type NativeToolPlanFormat={type:'native-tool-plan';skipThinking?:boolean;tools:NativeToolDefinition[]};
 export type EngineGenerationFormat=GenerationFormat|NativeToolPlanFormat;
 export type GenerationResult={text:string;stopped?:boolean;finishReason?:string;outputTokens?:number;/** Effective max-token allowance passed to the runtime for this call. */outputTokenLimit?:number;metrics?:RuntimeGenerationMetrics;toolCalls?:{id?:string;name:string;arguments:Record<string,unknown>}[];/** Bounded, transient assistant content accompanying a native tool call. Never shown as the final answer. */assistantContent?:string};
 export type TextEngine={pin?:()=>TextEngine;plannerProtocol?:'json'|'native-tool-calls';manifest:{contextTokens:number;maxOutputTokens?:number};count:(messages:any[],format?:EngineGenerationFormat)=>Promise<{prompt_tokens:number}>;generate:(messages:any[],maxTokens?:number,format?:EngineGenerationFormat,onPreview?:(text:string)=>void,onProgress?:(progress:RuntimeGenerationProgress)=>void)=>Promise<GenerationResult>};
