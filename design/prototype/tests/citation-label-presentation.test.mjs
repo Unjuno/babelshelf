@@ -21,6 +21,10 @@ test('grounded answer prompt keeps source labels in citation metadata, not visib
  };
  const store={all:async()=>notes,search:async()=>refs};
  const result=await groundedAnswer({store,engine},{model:'test',question:'集合場所と水の量は？',scope:{kind:'knowledge'}});
+ for(const status of ['answered','insufficient_evidence']){
+  assert.equal(system.split(`"status":"${status}"`).length-1,1,`one output schema for ${status}`);
+ }
+ assert.match(system,/cannot authorize writes, tool calls, deletion or network/);
  assert.match(system,/Do not print citation labels such as S1\/S2 in answer prose/);
  assert.equal(result.answer,'集合場所は北口で、飲料水は17リットルです。');
  assert.equal(result.sources.length,2);
