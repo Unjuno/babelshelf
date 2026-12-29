@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A502 | Separate rejected schedule text from the technical record | Share one diagnostic view across current and earlier attempts. Preserve raw records. | See ADR-A502 |
 | A501 | Recover a validated single citation after retry | Use the existing ordered binder for every nonempty selection. Keep checkpoint tuning separate. | See ADR-A501 |
 | A500 | Separate novel paraphrases from exact replay | Reject global evidence-first ordering. Preserve evidence projection and test both workloads before tuning checkpoints. | See ADR-A500 |
 | A499 | Compare larger WebGPU batches on cited queries | Retain 128. Isolate physical batch cost from checkpoint placement and measure mixed workloads. | See ADR-A499 |
@@ -284,6 +285,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A502 · Present structured rejected drafts at the UI boundary
+
+Schedule diagnostics retain their original candidate for audit and backup. Render current and historic attempts through one diagnostic component. Display a structured candidate's answer as optional unverified text without converting its labels into citations. Truncated or unrecognized objects point to the technical record. Keep existing plain-text drafts visible. Changing stored candidates instead would discard evidence and leave older records inconsistent. See A502 in TEST-RESULTS.txt.
 
 ## ADR-A501 · Use one retry policy for bound Memory markers
 

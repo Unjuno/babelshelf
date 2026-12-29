@@ -68,3 +68,16 @@ test('malformed schedule execution records remain readable as their original tex
  assert.match(markup,/record unavailable/);
  assert.doesNotMatch(markup,/Schedule run details/);
 });
+
+test('structured rejected drafts stay separate from verified answers on current and previous attempts',()=>{
+ const diagnostic={stage:'answer-validation',reason:'The selected sources disagree',candidate:JSON.stringify({answer:'S1: <b>QUOKKA</b>. S2: BLUEBERRY.',sources:['S1','S2']})};
+ const run={status:'failed',attempt:2,startedAt:'2026-12-29T00:01:00Z',diagnostic,attemptHistory:[{attempt:1,status:'failed',startedAt:'2026-12-29T00:00:00Z',diagnostic:{...diagnostic,candidate:'{"answer":"truncated'}}]};
+ const markup=renderToStaticMarkup(React.createElement(ScheduleRunDetails,{body:body(run)}));
+ const [report,record]=markup.split('<summary>Technical record</summary>');
+ assert.equal(report.match(/<details><summary>Rejected draft<\/summary>/g)?.length,2);
+ assert.match(report,/Unverified model text/);
+ assert.match(report,/S1: &lt;b&gt;QUOKKA&lt;\/b&gt;. S2: BLUEBERRY/);
+ assert.match(report,/No readable answer/);
+ assert.doesNotMatch(report,/truncated|&quot;sources&quot;|<strong>Answer<\/strong>|<b>/);
+ assert.match(record,/truncated/);
+});
