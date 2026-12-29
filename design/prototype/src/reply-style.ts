@@ -21,9 +21,10 @@ const oneSentenceRequest=new RegExp(String.raw`\b${englishOneSentenceFormat}\b|(
 export function requestsExtendedReply(question:string){return explicitLongRequest.test(question)||analyticalRequest.test(question);}
 
 /** Fixed presentation guidance only; no free-form setting can alter harness policy. */
-export function replyStyleInstruction(value:unknown='balanced'){
+export function replyStyleInstruction(value:unknown='balanced',scope:'general'|'dialogue'='general'){
  if(typeof value!=='string'||!REPLY_STYLES.includes(value as ReplyStyle))throw Error('Unsupported reply style');
- return 'Default response style: '+guidance[value as ReplyStyle]+' The user\'s explicit request for language, length or format takes precedence. This preference does not change evidence, citations, permissions, tools or task scope.';
+ const factGuidance=scope==='dialogue'&&value==='balanced'?' For a single fact, answer in one plain sentence without repetition or extra background unless asked. Respect explicit sentence counts exactly.':'';
+ return 'Default response style: '+guidance[value as ReplyStyle]+' The user\'s explicit request for language, length or format takes precedence. This preference does not change evidence, citations, permissions, tools or task scope.'+factGuidance;
 }
 
 /** Bounded dialogue generation allowance; explicit length requests outrank preferences. */

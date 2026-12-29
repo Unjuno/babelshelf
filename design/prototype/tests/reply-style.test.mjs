@@ -14,6 +14,16 @@ test('reply style is a finite presentation preference and never overrides a dire
  assert.match(messages[0].content,/Do not expose internal tool names, record IDs, schema fields or diagnostic labels/);
 });
 
+test('balanced dialogue gives single facts once without overriding explicit requests or changing evidence prompts',()=>{
+ const question='What are the capitals of France and Greece?';
+ const messages=dialogueAnswerMessages(question);
+ assert.match(messages[0].content,/For a single fact, answer in one plain sentence without repetition or extra background unless asked/);
+ assert.match(messages[0].content,/explicit request for language, length or format takes precedence/);
+ assert.equal(messages.at(-1).content,question);
+ assert.doesNotMatch(replyStyleInstruction('balanced'),/For a single fact/);
+ for(const style of ['concise','detailed'])assert.doesNotMatch(dialogueAnswerMessages(question,undefined,style)[0].content,/For a single fact/);
+});
+
 test('dialogue output budgets allow complete answers by default and obey explicit length within available context',()=>{
  assert.deepEqual(dialogueOutputLimits('concise','What time is it?',4096),{total:256,segment:256});
  assert.deepEqual(dialogueOutputLimits('balanced','What time is it?',8192),{total:8192,segment:8192},'ordinary replies may request the full remaining context; the runtime applies its model-specific cap');
