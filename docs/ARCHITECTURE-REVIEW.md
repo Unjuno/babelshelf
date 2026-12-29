@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A505 | Keep long planner reuse and correct duration carry | Reject global step 128 after tool replay regression. Keep rounding local to the schedule report. | See ADR-A505 |
 | A504 | Scope single-fact guidance to balanced dialogue | Preserve explicit requests and evidence prompts. Check mixed checkpoint effects separately. | See ADR-A504 |
 | A503 | Report LFM3 checkpoint settings from the load options | Retain 512 pending mixed workload, memory and device trials. See paired 128 pilot. | See ADR-A503 |
 | A502 | Separate rejected schedule text from the technical record | Share one diagnostic view across current and earlier attempts. Preserve raw records. | See ADR-A502 |
@@ -287,6 +288,12 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A505 · Keep checkpoint spacing 512 for mixed use
+
+A503 and A504 favored 128 on changed excerpts. With long tool inputs the same change reduced reused tokens and increased processing time, which reversed after restoring 512. Keep the existing setting. A future cache policy must protect both patterns without reloading models per request. The observed counters do not identify a specific eviction cause. See A505 in TEST-RESULTS.txt.
+
+Schedule measurements round once before decomposing milliseconds into display units. Keep stored metrics untouched and preserve the distinct precision of elapsed wall time and chat summaries.
 
 ## ADR-A504 · Keep factual brevity in the response style policy
 

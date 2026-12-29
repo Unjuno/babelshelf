@@ -35,7 +35,8 @@ function metricSummary(metrics:RunDiagnostic['inference']){
 function formatMs(value:number){
  if(!Number.isFinite(value))return 'Unknown duration';
  if(value<0)return '0ms';
- const seconds=Math.floor(value/1000),milliseconds=Math.round(value%1000);
+ const rounded=Math.round(value);
+ const seconds=Math.floor(rounded/1000),milliseconds=rounded%1000;
  if(seconds>=60)return `${Math.floor(seconds/60)}m ${seconds%60}s`;
  return seconds?`${seconds}.${String(milliseconds).padStart(3,'0')}s`:`${milliseconds}ms`;
 }
