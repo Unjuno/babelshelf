@@ -1,3 +1,4 @@
+import {LFM3_REUSE_LIMIT} from './local-engines.js';
 import {createNativeAnswerPreview} from './native-answer-preview.js';
 import {hashLocalModel,localTextContextOptions} from './local-models.js';
 import {inferenceThreadCount} from './inference-threads.js';
@@ -35,7 +36,7 @@ export class PreparedGgufAdapter {
   if(this.busy||this.runtime)throw Error('Unload model first');const model=this.models.find(m=>m.id===id);if(!model)throw Error('Unknown GGUF model');this.busy=true;const loadStart=this.clock(),epoch=this.epoch,check=()=>{signal?.throwIfAborted();if(epoch!==this.epoch)throw Error('Stopped');};let runtime;
   try{check();if(preflighted!==true)await this.preflightBackend(backend,signal);check();this.promptCheckpoint='cold';const maxContext=model.localModel?.inspection?.contextLength??model.contextTokens;if(!localTextContextOptions(maxContext,model.engine).includes(model.contextTokens))throw Error('Unsupported model context window');
     // Full SWA storage enables the measured LFM3 checkpoint-reuse path, but scales with the configured context instead of its 256-token SWA window. Keep the verified 8K optimization; use bounded SWA storage for larger contexts without lowering the selected context.
-    this.promptCacheEnabled=this.reusePrompt&&(this.architecture!=='lfm3'||model.contextTokens<=8192);
+    this.promptCacheEnabled=this.reusePrompt&&(this.architecture!=='lfm3'||model.contextTokens<=LFM3_REUSE_LIMIT);
     let verificationStarted=false,lastPercent=-1;const progress=(bytes,total)=>{if(!verificationStarted){verificationStarted=true;this.onProgress('Verifying model');}const percent=Math.floor(bytes/total*100);if(percent!==lastPercent){lastPercent=percent;this.onProgress(`Verifying model · ${percent}%`);}};if(file.size!==model.file.bytes)throw Error('Model integrity mismatch');
    // File/Blob contents are immutable snapshots. Reuse a successful digest only
    // for the exact same File object and expected pin; a new snapshot is hashed.

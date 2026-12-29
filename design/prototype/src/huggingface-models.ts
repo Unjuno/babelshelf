@@ -1,6 +1,5 @@
 // @ts-expect-error Shared bounded GGUF parser is JavaScript.
 import {inspectGGUF} from '../../../dist/gguf-inspect.js';
-// @ts-expect-error App-owned engine eligibility is JavaScript.
 import {eligibleTextEngine} from '../../../dist/local-engines.js';
 import {fetchHuggingFace} from './huggingface-network.ts';
 import {rememberFailedStaging,forgetFailedStaging,acquireStagingLease,forgetStagingLease} from './staging-cleanup.ts';

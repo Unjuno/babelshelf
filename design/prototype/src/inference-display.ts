@@ -1,9 +1,10 @@
+import {LFM3_REUSE_LIMIT} from '../../../dist/local-engines.js';
 import type {RuntimePromptCacheMode,RuntimeGpuFallbackReason} from './runtime-metrics-contract.ts';
 import type {RuntimeExecutionTotals,RuntimeWorkTotals} from './inference-measurements-contract.ts';
 
 const cacheLabels:Record<RuntimePromptCacheMode|'mixed',string>={
  disabled:'Off for this runtime',
- 'context-window':'Off for LFM3 above 8K',
+ 'context-window':'Off for LFM3 above '+LFM3_REUSE_LIMIT/1024+'K',
  cold:'No previous generation',
  invalidated:'Checkpoint cleared',
  requested:'Reuse requested',

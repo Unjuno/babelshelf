@@ -1,3 +1,4 @@
+import {PINNED_LFM3_CONTEXTS} from '../../../dist/local-engines.js';
 import source from './lfm3-manifest.json' with {type:'json'};
 import q8Source from './lfm3-q8-manifest.json' with {type:'json'};
 import iq3mSource from './lfm3-iq3m-manifest.json' with {type:'json'};
@@ -21,7 +22,7 @@ export const customLfm3TextModels=(custom:readonly CustomLocalModel[]=[],testCon
 export const getLfm3TextManifest=(id:string,custom:readonly CustomLocalModel[]=[])=>[...lfm3TextModels,...customLfm3TextModels(custom)].find(model=>model.id===id);
 export const isLfm3Text=(id:string,custom:readonly CustomLocalModel[]=[])=>!!getLfm3TextManifest(id,custom);
 export const describeLfm3Text=(custom:readonly CustomLocalModel[]=[],activeId='',pinnedContextTokens=source.contextTokens,testContextTokens?:number)=>{
- if(![8192,16384,32768,65536,131072,262144].includes(pinnedContextTokens))throw Error('Unsupported LFM3 context window');
+ if(!PINNED_LFM3_CONTEXTS.includes(pinnedContextTokens))throw Error('Unsupported LFM3 context window');
  if(testContextTokens!==undefined&&!boundedTestContexts.includes(testContextTokens as typeof boundedTestContexts[number]))throw Error('Unsupported LFM3 test context');
  const effectivePinnedContext=testContextTokens===undefined?pinnedContextTokens:Math.min(pinnedContextTokens,testContextTokens);
  const models=[...lfm3TextModels.map(model=>({...model,contextTokens:effectivePinnedContext,maxReplyTokens:effectivePinnedContext})),...customLfm3TextModels(custom,testContextTokens)],selected=models.find(model=>model.id===activeId);

@@ -1,3 +1,4 @@
+import {textContextOptions} from '../../../dist/local-engines.js';
 import {createTextInference} from './text-inference.ts';
 import type {TextRuntime,EngineGenerationFormat,NativeToolPlanFormat} from './text-inference-contract.ts';
 import {createStructuredGrammar,createStructuredSchema} from './structured-grammar.ts';
@@ -50,7 +51,7 @@ function normalizeNativeCompletion(output:Awaited<ReturnType<Adapter['generate']
 // Prepared-file provider and adapter factory are app code, never model-supplied code.
 export function createLfmTextRuntime({adapter,manifest,readFile,readAssets,backend='cpu',onProgress}:{adapter:Adapter;manifest:Manifest;readFile:(id:string)=>Promise<Blob>;readAssets:()=>TextRuntime['assets'];backend?:'cpu'|'webgpu'|'auto';onProgress?:(value:string)=>void}):TextRuntime&{unload:()=>Promise<void>}{
  const fixed=structuredClone(manifest);
- const standardContexts=[2048,4096,8192,16384,32768],lfm3Contexts=[...standardContexts,65536,131072,262144],supports=(engine:string|undefined,size:number)=>(engine==='wllama-lfm3'?lfm3Contexts:standardContexts).includes(size);
+ const supports=(engine:string|undefined,size:number)=>textContextOptions(engine).includes(size);
  const topContextSupported=supports(undefined,fixed.contextTokens)||fixed.models.some(m=>m.engine==='wllama-lfm3'&&m.contextTokens===fixed.contextTokens);
  if(!topContextSupported||!fixed.runtime.revision||!fixed.models.length||new Set(fixed.models.map(m=>m.id)).size!==fixed.models.length||fixed.models.some(m=>!m.id||!m.revision||!supports(m.engine,m.contextTokens)||m.maxReplyTokens!==undefined&&(!Number.isSafeInteger(m.maxReplyTokens)||m.maxReplyTokens<1||m.maxReplyTokens>m.contextTokens)||!m.file.name||!Number.isSafeInteger(m.file.bytes)||m.file.bytes<1)||!Number.isSafeInteger(adapter.maxReplyTokens)||adapter.maxReplyTokens<1||adapter.maxReplyTokens>262144)throw Error('Invalid LFM text runtime manifest');
  let epoch=0,busy=false,loadedExecutionBackend:RuntimeExecutionBackend|undefined,loadedRuntimeVariant:'standard'|'compatibility'|undefined,loadedGpuFallbackReason:RuntimeGpuFallbackReason|undefined;

@@ -93,8 +93,8 @@
     },
     {
       "path": "./lfm-adapter.js",
-      "bytes": 22156,
-      "sha256": "8370ff02b0b3294f3fba8950f7ff5ae77b9a0db0c6a76f60a6f01925e7040549"
+      "bytes": 22221,
+      "sha256": "ba8ade4145d93c281fffd95c856f8419542283c4842f8cb126f8f4981651aaf5"
     },
     {
       "path": "./lfm-model-manifest.json",
@@ -103,8 +103,8 @@
     },
     {
       "path": "./local-engines.js",
-      "bytes": 2634,
-      "sha256": "289e3ac4f90e279f2b7ad49cd24e0fd5e2d21c1ddf13e0464a0319df1a9392d5"
+      "bytes": 3157,
+      "sha256": "aa72cab167fec0dcdc94c4f3ccbf1d8363baf1ca9e80d0e7d510e04bdc6f331d"
     },
     {
       "path": "./local-model-manifest.js",
@@ -113,8 +113,8 @@
     },
     {
       "path": "./local-models.js",
-      "bytes": 10777,
-      "sha256": "b5c66d71db8bd0f418d72e012a5ccfa61e95ddb757d80717249227baee28ff58"
+      "bytes": 10618,
+      "sha256": "a725170e73e8c093858d110956f324419a428fd9c8f3a3eb3695a02059abf044"
     },
     {
       "path": "./manifest.webmanifest",
@@ -189,7 +189,7 @@
     {
       "path": "./sw.js",
       "bytes": 2124,
-      "sha256": "18c1f3f4622af7e5b969adf5d35a0e1516aa8817607a6ef30e34b6e7a9173659"
+      "sha256": "bbc2c852d34cecc62058dffa08a6bc90b93623abd58982c6e4d26498b04a45a9"
     },
     {
       "path": "./ui.js",

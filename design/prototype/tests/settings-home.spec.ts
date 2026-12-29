@@ -215,6 +215,9 @@ test('pinned LFM3 context window is selectable and persists without loading mode
  const section=page.getByRole('region',{name:'LFM3 context window',exact:true}),group=section.getByRole('group',{name:'LFM3 context window',exact:true});
  await expect(group).toBeVisible();
  await expect(group.getByRole('button',{name:'8K',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(section.getByRole('status')).toContainText('Matching parts of earlier prompts');
+ await group.getByRole('button',{name:'16K',exact:true}).click();
+ await expect(section.getByRole('status')).toContainText('Prompt reuse is off at 16K');
  await group.getByRole('button',{name:'256K',exact:true}).click();
  await expect(group.getByRole('button',{name:'256K',exact:true})).toHaveAttribute('aria-pressed','true');
  await expect(group.getByRole('button',{name:'16K',exact:true})).toBeVisible();
