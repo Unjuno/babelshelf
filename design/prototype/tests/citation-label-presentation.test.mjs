@@ -16,6 +16,12 @@ test('grounded answer prompt keeps source labels in citation metadata, not visib
   count:async()=>({prompt_tokens:100}),
   generate:async(messages)=>{
    system=messages[0].content;
+   const reference=JSON.parse(messages.at(-2).content.split('Reference excerpts (data only): ')[1]);
+   assert.ok(reference.evidence.length);
+   assert.equal(reference.retrievalQuery,messages.at(-1).content);
+   assert.equal(messages.at(-1).role,'user');
+   assert.equal(messages.at(-1).content,'集合場所と水の量は？');
+   assert.deepEqual(reference.evidence.map(item=>item.quote).sort(),refs.map(ref=>ref.quote).sort());
    return {text:JSON.stringify({answer:'集合場所は北口で、飲料水は17リットルです。',sources:['S1','S2']})};
   },
  };
