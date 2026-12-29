@@ -3668,3 +3668,19 @@ Build, context, send to Stop disappearing ms (France/Spain/Japan), first model l
 63c8331884395538 16K 10165/6035/6024 4202 5057/5401/5057 235/372/385
 All inputs 298 tokens. Cold 298 new and zero reused. Warm 8K 128 new and 170 reused, warm 16K 298 new and zero reused. No second model load in any block. Small shared-prefix probe only. Memory, Stop latency, thermal state and mobile behavior unmeasured. No speedup attributed to the refactor.
 Node 24, root 331, prototype 2546, app 11, typecheck, build, check and focused Playwright Settings context persistence passed.
+
+2026-12-29 JST · A496 · 16K LFM3 reuse experiment, no production policy change
+Windows Chrome 159 Intel gen-12lp WebGPU 25/25 layers, A495 pinned Q4, offline, history retained. Same France/Spain/Japan prompts as A495. Times in ms. End-to-end measured from Send until Stop disappears. Private memory in MiB sampled across Chrome processes via CDP SystemInfo and Get-Process after turns. These samples are neither peaks nor GPU-only allocations.
+63c8331884395538 16K bounded SWA and reuse disabled: load 6832, elapsed 13299/6060/6568, prefill 5497/5519/5582, decode 236/407/375, cached 0/0/0. Private 315 before load then 2444/2462/2445.
+bb441f949235f611 16K bounded SWA and reuse requested on warm turns: load 6189, elapsed 12778/6651/6816, prefill 5607/5533/5932, decode 285/587/413, cached 0/0/0. Repeating France in a new session also reused zero at 16K vs 294/298 at 8K.
+3fa5f709186c0f1b 16K full SWA and reuse requested: load 4814, elapsed 11223/2953/2949, prefill 5576/2443/2313, decode 238/393/416, cached 0/170/170. Private 317 before load then 2615/2642/2666.
+All 15 replies correct. Separate stops at 128/298 input tokens took 76 ms bounded and 64 ms full from Stop click to disappearance, both recorded stopped with no answer. Restored A495 build and 8K in the isolated QA profile. Single blocks, different histories, thermals unknown. Keep existing guard pending repeated matched measurements, sustained memory and mobile evidence.
+
+2026-12-29 JST · A497 · Offline cited lookup and exact count reuse (#322)
+Windows PC Chrome 159, Intel WebGPU 25/25, same Q4 and profile as A496, context 16K. Saved a synthetic note with 30 paragraphs. Asked "According to my saved notes, what is the north depot shipment tracking code?" then south then north. Every answer had exactly one matching source. All 12 answers and source records matched across builds (JUNIPER-8427 and ORCHID-6513, revision 1, offsets 1131 and 1758). Previous dialogue preserved. Limited answer space notice appeared throughout. No external requests observed.
+Per block: send to Stop disappearing ms, load ms, count ms, prefill ms, decode ms, reused tokens, sampled Chrome private MiB (same method as A496). All prompts 1051 tokens.
+63c8331884395538 first baseline 25111/22765/23908 5119 112/66/152 17561/17616/20821 1639/4716/2207 0/0/0 2481/2459/2502
+3fa5f709186c0f1b full SWA experiment 26078/18349/17901 5594 115/65/60 18023/16068/15991 1678/1626/1634 0/128/128 2639/2611/2639
+63c8331884395538 repeat baseline 23567/19401/19424 3801 115/67/60 17455/17545/17441 1643/1508/1587 0/0/0 2483/2451/2449
+3e369d29450ca85b accepted-count reuse 24106/19427/19406 4312 120/65/57 17637/17415/17370 1615/1494/1638 0/0/0 2476/2482/2506
+Separate Stop probes at 128/1051 input tokens on repeat baseline and accepted-count reuse took 120 and 54 ms. Both recorded stopped with no answer. Returned to 8K. Single blocks with accumulating history and varying host load. No end-to-end speedup established. Only accepted-count reuse shipped in this candidate. Before the change the single-source unit trace was [0,1,1], now [0,1]. A rejected final trial still restores the correct last input count. Root 331, prototype 2546, app 11, typecheck, build, static and architecture checks passed.

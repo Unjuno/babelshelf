@@ -31,6 +31,8 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A497 | Reuse the exact count for an accepted evidence prompt | Preserve the selected prompt measurement after a rejected trial. Validate citations and stop on device. | See ADR-A497 and [test results](TEST-RESULTS.txt). |
+| A496 | Compare bounded and full sliding-window storage at 16K | Retain the 8K policy pending memory and sustained device evidence. | See ADR-A496 and [test results](TEST-RESULTS.txt). |
 | A495 | Keep context choices and prompt reuse guidance aligned | One engine catalog drives runtime and settings. Preserve long contexts and benchmark broader workloads before changing checkpoint policy. | See ADR-A495 and [test results](TEST-RESULTS.txt). |
 | A494 | Preserve CPU fallback reasons in mixed runs | Report bounded causes only for contributing CPU or mixed receipts. Keep GPU layer totals off mixed summaries. | See ADR-A494 and [test results](TEST-RESULTS.txt). |
 | A493 | Distinguish failed cache readback from quota errors | Preserve failed QA evidence and check device persistence separately. | See ADR-A493 and [test results](TEST-RESULTS.txt). |
@@ -278,6 +280,14 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A497 · Keep token counts local to evidence selection
+
+The selection loop already checks each proposed prompt and answer schema. Keep the accepted count alongside that exact pair until generation. If a subsequent trial is rejected for space, the runtime measurement refers to the rejected prompt. Count the accepted pair again in that case unless a later accepted trial supplies a fresh count. A general memoization layer would require tracking models, prompts, formats and invalidation across calls. This local change retains neither text nor runtime state after the operation. Retry and continuation prompts still have their own counts.
+
+## ADR-A496 · Separate cache requests from actual checkpoint reuse
+
+For the tested 16K configuration, enabling requests alone did not reuse input. Full sliding-window storage reused more tokens on closely related short questions than on the longer cited lookup. Chrome private memory rose in both experiments. Maintain the explicit context setting and existing memory guard. Reconsider only with sustained device measurements, cancellation and changed-source checks. See A496 and A497 in the test log.
 
 ## ADR-A495 · Explicit context capacity and reuse eligibility
 

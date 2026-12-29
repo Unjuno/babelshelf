@@ -1014,13 +1014,13 @@ test('one-source invalid citations retry as a bounded exact quote and retain can
 
 test('grounded answer counts and decodes the same source-bound schema on its first attempt',async()=>{
  const {createStructuredGrammar}=await import('../src/structured-grammar.ts');
- const note=createNote({body:'The workshop takes place in Cedar Hall.'}),ref={noteId:note.id,revision:1,start:0,end:note.revisions[0].body.length,quote:note.revisions[0].body};let calls=0,countFormat;
- const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},count:async(_messages,format)=>{countFormat=format;return {prompt_tokens:100};},generate:async(_messages,_budget,format)=>{
+ const note=createNote({body:'The workshop takes place in Cedar Hall.'}),ref={noteId:note.id,revision:1,start:0,end:note.revisions[0].body.length,quote:note.revisions[0].body};let calls=0,countFormat;const counts=[];
+ const runtime={...engine(),loaded:'test',manifest:{contextTokens:4096,models:[],runtime:{}},count:async(_messages,format)=>{counts.push(format.sourceCount);countFormat=format;return {prompt_tokens:100};},generate:async(_messages,_budget,format)=>{
   calls++;assert.deepEqual(format,{type:'grounded-answer',sourceCount:1});assert.deepEqual(countFormat,format);
   const text=JSON.stringify({status:'insufficient_evidence',answer:'No start time in these excerpts.',sources:[]}),grammar=createStructuredGrammar(format),state=grammar.advance(grammar.initial,new TextEncoder().encode(text));assert.ok(state&&grammar.complete(state));return {text};
  }};
  const result=await groundedAnswer({store:{all:async()=>[note],search:async()=>[ref]},engine:runtime},{model:'test',question:'What time does the workshop start?',scope:{kind:'knowledge'}});
- assert.equal(result.status,'insufficient_evidence');assert.deepEqual(result.sources,[]);assert.equal(result.checkedSources[0].noteId,note.id);assert.equal(calls,1);assert.equal(result.recovery,undefined);
+ assert.equal(result.status,'insufficient_evidence');assert.deepEqual(result.sources,[]);assert.equal(result.checkedSources[0].noteId,note.id);assert.equal(calls,1);assert.equal(result.recovery,undefined);assert.deepEqual(counts,[0,1]);
 });
 
 test('malformed-answer recovery can produce insufficient evidence through the actual constrained grammar',async()=>{
