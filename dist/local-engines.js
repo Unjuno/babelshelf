@@ -1,3 +1,10 @@
+// Custom models may also use smaller contexts than the pinned LFM3 models.
+export const LOCAL_TEXT_CONTEXT_OPTIONS=Object.freeze([2048,4096,8192,16384,32768]);
+export const LFM3_TEXT_CONTEXT_OPTIONS=Object.freeze([...LOCAL_TEXT_CONTEXT_OPTIONS,65536,131072,262144]);
+export const PINNED_LFM3_CONTEXTS=Object.freeze(LFM3_TEXT_CONTEXT_OPTIONS.filter(size=>size>=8192));
+export const LFM3_REUSE_LIMIT=8192;
+export const textContextOptions=engine=>engine==='wllama-lfm3'?LFM3_TEXT_CONTEXT_OPTIONS:LOCAL_TEXT_CONTEXT_OPTIONS;
+
 // App-owned adapters, not executable extensions supplied by a model package.
 const catalog=[
  {id:'webml-qwen35',role:'text',format:'GGUF',custom:true},

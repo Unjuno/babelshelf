@@ -2,7 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {hashLocalModel,localSpeechModelId,validateLocalModel,localTextContextOptions} from '../dist/local-models.js';
-import {eligibleTextEngine} from '../dist/local-engines.js';
+import {eligibleTextEngine,PINNED_LFM3_CONTEXTS,LFM3_REUSE_LIMIT} from '../dist/local-engines.js';
+
+test('pinned LFM3 choices retain the reuse boundary without removing smaller custom contexts',()=>{
+ assert.ok(Object.isFrozen(PINNED_LFM3_CONTEXTS));
+ assert.equal(LFM3_REUSE_LIMIT,8192);
+ assert.deepEqual(PINNED_LFM3_CONTEXTS,[8192,16384,32768,65536,131072,262144]);
+ assert.deepEqual(localTextContextOptions(4096,'wllama-lfm3'),[2048,4096]);
+});
 
 const digest='a'.repeat(64);
 const record=()=>({id:'local-'+digest,label:'My model',role:'text',engine:'webml-qwen35',revision:'sha256:'+digest,file:{bytes:1000,sha256:digest},contextTokens:2048,inspection:{format:'GGUF',version:3,bytes:1000,name:'My model',architecture:'qwen35',contextLength:4096,tokenizer:'gpt2',chatTemplate:true,tokenCount:1024,tensorCount:1,tensorTypes:[143],tensorExtentsChecked:true,dataOffset:512}});

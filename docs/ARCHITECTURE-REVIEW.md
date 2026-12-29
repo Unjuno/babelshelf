@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A495 | Keep context choices and prompt reuse guidance aligned | One engine catalog drives runtime and settings. Preserve long contexts and benchmark broader workloads before changing checkpoint policy. | See ADR-A495 and [test results](TEST-RESULTS.txt). |
 | A494 | Preserve CPU fallback reasons in mixed runs | Report bounded causes only for contributing CPU or mixed receipts. Keep GPU layer totals off mixed summaries. | See ADR-A494 and [test results](TEST-RESULTS.txt). |
 | A493 | Distinguish failed cache readback from quota errors | Preserve failed QA evidence and check device persistence separately. | See ADR-A493 and [test results](TEST-RESULTS.txt). |
 | A492 | Retain shell caches across first-install retries | Require in-place recovery in both desktop engines. Persistent Windows WebKit first-write failure remains open. | See ADR-A492 and [test results](TEST-RESULTS.txt). |
@@ -277,6 +278,12 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A495 · Explicit context capacity and reuse eligibility
+
+Use the existing engine catalog for context choices. The pinned LFM3 range excludes the smaller custom contexts. Preference validation, suggested corrections, manifest construction, the runtime and Settings now read that policy. Existing local model exports remain available. Keep the bounded developer test contexts separate because they cap test work. The adapter and the displayed explanation share the reuse threshold.
+
+A real Q4 sequence on Intel WebGPU reproduced the loss of cross-turn input reuse at 16K even for a short input. Explain the trade-off when selecting a context. Preserve user capacity, defaults and the memory guard. Enabling full sliding-window storage above 8K needs independent memory and cancellation evidence. See A495 for measured scope.
 
 ## ADR-A494 · A fallback explains the CPU portion of a mixed run
 

@@ -1,7 +1,7 @@
 import {SHA256} from './sha256.js';
 import {createStreamingSHA256} from './streaming-sha256.js';
 import {inspectGGUF} from './gguf-inspect.js';
-import {eligibleTextEngine} from './local-engines.js';
+import {eligibleTextEngine,textContextOptions} from './local-engines.js';
 
 export const MAX_LOCAL_MODEL_BYTES=8*1024*1024*1024;
 export const MAX_LOCAL_DECISION_BYTES=2*1024*1024*1024;
@@ -9,9 +9,8 @@ export const MAX_LOCAL_SPEECH_BYTES=2*1024*1024*1024;
 export const MAX_LOCAL_VISION_BYTES=2*1024*1024*1024;
 // Context is an explicit runtime choice. Larger values are not assumed to fit
 // every device; the caller must expose them as higher-memory options.
-export const LOCAL_TEXT_CONTEXT_OPTIONS=Object.freeze([2048,4096,8192,16384,32768]);
-export const LFM3_TEXT_CONTEXT_OPTIONS=Object.freeze([...LOCAL_TEXT_CONTEXT_OPTIONS,65536,131072,262144]);
-export function localTextContextOptions(contextLength,engine=''){const supported=engine==='wllama-lfm3'?LFM3_TEXT_CONTEXT_OPTIONS:LOCAL_TEXT_CONTEXT_OPTIONS;return supported.filter(size=>size<=contextLength);}
+export {LOCAL_TEXT_CONTEXT_OPTIONS,LFM3_TEXT_CONTEXT_OPTIONS} from './local-engines.js';
+export function localTextContextOptions(contextLength,engine=''){return textContextOptions(engine).filter(size=>size<=contextLength);}
 const defaultTextContext=(contextLength,engine='')=>{const choices=localTextContextOptions(contextLength,engine),target=engine==='wllama-lfm3'?8192:2048;return choices.filter(size=>size<=target).at(-1)??choices[0]??0;};
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join('|')===[...keys].sort().join('|');
 const fail=()=>{throw Error('Invalid local model record');};

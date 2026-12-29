@@ -3656,3 +3656,15 @@ Public delivery check against A492 6dbe7f3051b86e8a failed. Stable live 37c8e49d
 
 2026-12-28 JST · A494 · Mixed execution diagnostics (#322)
 Windows Node 24, shell 9c46cbbc8dbed044. Three regression cases failed before the change. Focused tests 27, root 330, prototype 2546, app 11, TypeScript, build and check passed. A React server render of TurnWorkSummary with synthetic WebGPU and CPU receipts showed the CPU-specific model-load failure and omitted 24/28 layers. Schedule rendering checked single and multiple causes and unknown-label suppression in the summary. Technical records retain original JSON. No real model benchmark or hardware claim.
+
+2026-12-29 JST · A495 · LFM3 context policy and real offline comparison (#322)
+Windows PC, Chrome 159.0.8154.113 headless, Intel gen-12lp adapter probe, WebGPU runtime reported 25/25 layers for all 18 answers. Default LFM3 1.7B QAD Q4_0, file SHA-256 identifier 43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452, 1049615680 bytes. Isolated profile, explicit shell update then offline runs, no external requests observed. Each block reopened Chrome and asked "What is the capital of France? Answer in one word." then Spain and Japan. Each answer checked against Paris, Madrid and Tokyo. 23 prior turns initially. Prior turns preserved across sends. File name, size and mtime unchanged across upgrade. Context restored to 8K.
+Build, context, send to Stop disappearing ms (France/Spain/Japan), first model load ms, prefill ms, decode ms
+9c46cbbc8dbed044 8K 11223/3485/2961 5371 5148/2550/2408 232/375/376
+9c46cbbc8dbed044 16K 10155/6055/6079 3997 5125/5246/5187 239/378/376
+9c46cbbc8dbed044 16K 10185/6034/6046 4081 5218/5369/5517 238/370/383
+9c46cbbc8dbed044 8K 10170/3457/2953 4272 5142/2578/2419 232/386/382
+63c8331884395538 8K 11195/3449/2932 5235 5199/2662/2231 235/387/370
+63c8331884395538 16K 10165/6035/6024 4202 5057/5401/5057 235/372/385
+All inputs 298 tokens. Cold 298 new and zero reused. Warm 8K 128 new and 170 reused, warm 16K 298 new and zero reused. No second model load in any block. Small shared-prefix probe only. Memory, Stop latency, thermal state and mobile behavior unmeasured. No speedup attributed to the refactor.
+Node 24, root 331, prototype 2546, app 11, typecheck, build, check and focused Playwright Settings context persistence passed.
