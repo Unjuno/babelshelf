@@ -84,7 +84,7 @@ export function bindRetriedSourceLabels(raw:unknown,evidence:readonly LabelledSo
   if(!(error instanceof InternalSourceLabelLeakError))throw error;
   // The normal binder has checked the schema and references before detecting the leak.
   const row=raw as {answer:string;sources:string[]};
-  if(row.sources.length<2)throw error;
+  if(!row.sources.length)throw error;
   const answer=row.answer.replace(/(?<![A-Za-z0-9_])S[1-9]\d*(?![A-Za-z0-9_])/gi,token=>{
    const index=row.sources.findIndex(label=>label.toUpperCase()===token.toUpperCase());
    if(mentionsLabel(userText,token))return token;

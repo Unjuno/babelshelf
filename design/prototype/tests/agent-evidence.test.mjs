@@ -311,6 +311,20 @@ test('covered search evidence is discarded only when its quote matches the read 
  assert.equal(agentAnswerEvidenceFromCalls([partial,read]).length,2,'retain conflicting partial range for canonical validation');
 });
 
+test('a retried single citation uses its displayed position only after binding the selected excerpt',()=>{
+ const evidence=['North','South'].map((quote,i)=>({label:'S'+(i+1),noteId:'note-'+i,revision:3,start:0,end:quote.length,quote}));
+ const row={status:'answered',answer:'South (excerpt S2).',sources:['S2']};
+ assert.throws(()=>bindSourceLabelAnswer(row,evidence),/internal source label/i);
+ const result=bindRetriedSourceLabels(row,evidence,'Which depot?');
+ assert.equal(result.answer,'South (excerpt [1]).');
+ assert.deepEqual(result.sources,[{noteId:'note-1',revision:3,start:0,end:5,quote:'South'}]);
+ for(const sources of [[],['S1'],['S3'],['S2','S2']]){
+  assert.throws(()=>bindRetriedSourceLabels({...row,sources},evidence,''),/internal source label|Invalid answer or sources/i);
+ }
+ assert.equal(bindRetriedSourceLabels(row,evidence,'What is S2?').answer,row.answer);
+ assert.throws(()=>bindRetriedSourceLabels({...row,answer:'S2: memory.read()'},evidence,''),/internal implementation/i);
+});
+
 test('repeated citation markers use the selected source order and preserve original immutable references',()=>{
  const evidence=['QUOKKA','BLUEBERRY'].map((quote,i)=>({label:'S'+(i+1),noteId:'note-'+i,revision:2,start:0,end:quote.length,quote}));
  const row={answer:'S1: QUOKKA. S2: BLUEBERRY.',sources:['S2','S1']};
