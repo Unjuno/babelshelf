@@ -52,7 +52,7 @@ function plannerGenerationMetrics(value:unknown){
  if(!metrics)return {};
  return Object.fromEntries(plannerMetricNames.filter(key=>metrics[key]!==undefined).map(key=>[key,metrics[key]]));
 }
-export type AgentPlannerContext={allowedTools:readonly AgentToolCapability[];history:readonly AgentPlannerHistoryEntry[];dispatchedToolCalls?:number;observedSources?:ReadonlyMap<number,readonly SourceRef[]>;observedWebSources?:ReadonlyMap<number,readonly WebSnapshot[]>;maxToolCalls?:number|null;userGuidance?:string;replyStyle?:ReplyStyle;queryRejected?:boolean;targetRejected?:boolean;historySelectorRejected?:boolean;deferredToolRejected?:boolean;nativeCallRejected?:boolean|'mixed-final'|'source-label-leak'|'implementation-leak';onPreview?:(text:string)=>void;onInference?:(metrics:PlannerInferenceMetrics)=>void};
+export type AgentPlannerContext={literalLookupTool?:string;allowedTools:readonly AgentToolCapability[];history:readonly AgentPlannerHistoryEntry[];dispatchedToolCalls?:number;observedSources?:ReadonlyMap<number,readonly SourceRef[]>;observedWebSources?:ReadonlyMap<number,readonly WebSnapshot[]>;maxToolCalls?:number|null;userGuidance?:string;replyStyle?:ReplyStyle;queryRejected?:boolean;targetRejected?:boolean;historySelectorRejected?:boolean;deferredToolRejected?:boolean;nativeCallRejected?:boolean|'mixed-final'|'source-label-leak'|'implementation-leak';onPreview?:(text:string)=>void;onInference?:(metrics:PlannerInferenceMetrics)=>void};
 function plannerVisibleTools(agent:AgentPlannerContext|undefined){
  if(!agent)return [];
  // The pinned runtime rejects tool_reference content and drops defer_loading.
@@ -369,7 +369,14 @@ function plannerInput(question:string,context:DialogueContext,attachments:{name:
  const replyWebSources=plannerReplyWebSources(agent,scope.inputs,true,replySources,webCatalog);
  const nativeToolIds=toolBudgetExhausted?[]:scope.toolIds;
  const tools=[...(agent?.allowedTools.filter(tool=>nativeToolIds?.includes(tool.id)).map(tool=>({type:'function' as const,function:{name:tool.id,description:(tool.usage||`Use ${tool.id}.`).slice(0,1000),parameters:tool.inputSchema?plannerInputSchema(tool.inputSchema):{type:'object',properties:{},additionalProperties:false}}}))??[]),...nativeFinalPlanTools(scope,[...replySources,...replyWebSources].map(source=>source.label),!!agent?.history.length)];
- return {operationalEvidence,messages:planDialogueMessages(question,context,attachments,agent,true,replySources,replyWebSources),format:{type:'native-tool-plan' as const,tools},scope,replySources,replyWebSources};
+ // Only the first plan after an audited, independently validated literal lookup
+ // can omit thinking. Later observations and repair attempts use normal planning.
+ const guide=agent?.history.length===1?agent.history[0]:undefined;
+ const direct=agent?.literalLookupTool;
+ const skipThinking=!!direct&&nativeToolIds?.includes(direct)&&guide?.tool===DEFERRED_TOOL_READ_SKILL_ID&&
+  guide.arguments.id===direct&&!guide.error&&!guide.resultOmitted&&guide.result!==undefined&&
+  !agent.nativeCallRejected&&!agent.historySelectorRejected&&!agent.deferredToolRejected&&!agent.queryRejected&&!agent.targetRejected;
+ return {operationalEvidence,messages:planDialogueMessages(question,context,attachments,agent,true,replySources,replyWebSources),format:{type:'native-tool-plan' as const,tools,...(skipThinking?{skipThinking:true}:{})},scope,replySources,replyWebSources};
 }
 export async function plannerContextFits(engine:TextEngine,question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[]=[],agent?:AgentPlannerContext){
  const {messages,format}=plannerInput(question,context,attachments,agent,engine.plannerProtocol==='native-tool-calls'),count=await engine.count(messages,format);
