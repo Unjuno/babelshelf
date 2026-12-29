@@ -1,4 +1,4 @@
-const CACHE='mlb-shell-a5d37032fec1457f'; // updated by scripts/check.mjs
+const CACHE='mlb-shell-da3cb6581ebc790b'; // updated by scripts/check.mjs
 const base=new URL('./',self.location.href);
 let cachePromise;const getCache=()=>cachePromise??=(caches.open(CACHE).catch(err=>{cachePromise=undefined;throw err;}));
 self.addEventListener('install',event=>event.waitUntil((async()=>{

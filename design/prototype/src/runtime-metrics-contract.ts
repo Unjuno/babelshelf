@@ -24,7 +24,7 @@ export function safeRuntimeLoadMetrics(value:unknown):RuntimeLoadMetrics|undefin
 }
 
 const metricNames=['countMs','visibleTextTtftMs','generationMs','generationTokensPerSecond','runtimeTtftMs','runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','decodePipelineDepth'] as const;
-const integerMetricNames=['runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens','requestedThreads','runtimeThreads','requestedBatchTokens','requestedMicroBatchTokens','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const;
+const integerMetricNames=['runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens','requestedThreads','runtimeThreads','requestedBatchTokens','requestedMicroBatchTokens','requestedCheckpointLimit','requestedCheckpointMinTokens','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const;
 const progressMetricNames=['runtimePrefillMs','runtimeDecodeMs','runtimeDecodeTokensPerSecond','runtimePromptTokens','runtimeCachedTokens','runtimeEvaluatedTokens','outputTokens'] as const;
 const runtimeKeys=new Set<string>([...metricNames,...integerMetricNames,'runtimePromptCacheMode','executionBackend','gpuFallbackReason','memoryBefore','memoryAfter']);
 export type RuntimeGenerationMetrics=Partial<Record<typeof metricNames[number]|typeof integerMetricNames[number],number>>&{
