@@ -156,11 +156,11 @@ test('prepared LFM runtime forwards only bounded streamed input counters',async(
  assert.deepEqual(seen,[{promptProcessedTokens:5,promptTotalTokens:20}]);
 });
 test('prepared runtime separates native prompt/decode timing and reports the verified GPU route without exposing metadata',async()=>{
- const f=fixture();f.adapter.info={requestedThreads:4,activeThreads:1,requestedBatchTokens:256,requestedMicroBatchTokens:64,actualGpuLayers:24,totalModelLayers:28,gpuLayerEvidence:'runtime-offload-log',context:{private:'hidden'},template:'hidden'};
+ const f=fixture();f.adapter.info={requestedThreads:4,activeThreads:1,requestedBatchTokens:256,requestedMicroBatchTokens:64,requestedCheckpointLimit:8,requestedCheckpointMinTokens:512,actualGpuLayers:24,totalModelLayers:28,gpuLayerEvidence:'runtime-offload-log',context:{private:'hidden'},template:'hidden'};
  const runtime=createLfmTextRuntime({adapter:f.adapter,manifest:f.manifest,backend:'webgpu',readFile:async()=>f.file,readAssets:()=>({local:{filesPresent:true}})});await runtime.load('local');
  f.adapter.generate=async()=>({text:'hello',inputTokens:120,timings:{prompt_ms:900,predicted_ms:80,predicted_per_second:25,prompt_n:120,cache_n:0,private:'hidden'}});
- assert.deepEqual((await runtime.generate([],16,'prose')).metrics,{runtimePrefillMs:900,runtimeDecodeMs:80,runtimeDecodeTokensPerSecond:25,runtimePromptTokens:120,runtimeEvaluatedTokens:120,runtimeCachedTokens:0,requestedThreads:4,runtimeThreads:1,requestedBatchTokens:256,requestedMicroBatchTokens:64,runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28,executionBackend:'webgpu'});
- f.adapter.info={requestedThreads:0,activeThreads:2.5,requestedBatchTokens:-1,requestedMicroBatchTokens:2.5};
+ assert.deepEqual((await runtime.generate([],16,'prose')).metrics,{runtimePrefillMs:900,runtimeDecodeMs:80,runtimeDecodeTokensPerSecond:25,runtimePromptTokens:120,runtimeEvaluatedTokens:120,runtimeCachedTokens:0,requestedThreads:4,runtimeThreads:1,requestedBatchTokens:256,requestedMicroBatchTokens:64,requestedCheckpointLimit:8,requestedCheckpointMinTokens:512,runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28,executionBackend:'webgpu'});
+ f.adapter.info={requestedThreads:0,activeThreads:2.5,requestedBatchTokens:-1,requestedMicroBatchTokens:2.5,requestedCheckpointLimit:-1,requestedCheckpointMinTokens:1.5};
  f.adapter.generate=async()=>({text:'hello',timings:{prompt_ms:-1,predicted_ms:NaN,predicted_per_second:Infinity,prompt_n:1.5,cache_n:-1}});
  assert.deepEqual((await runtime.generate([],16,'prose')).metrics,{executionBackend:'webgpu'});
 });

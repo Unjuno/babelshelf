@@ -143,6 +143,7 @@ export function DiagnosticsSettings(props:Props){
      {reportGpuHint&&<div className="capability-row"><span>GPU hint · browser</span><span>{reportGpuHint}</span></div>}
      {typeof reportLogicalProcessors==='number'&&<div className="capability-row"><span>Logical processors · browser</span><span>{reportLogicalProcessors}</span></div>}
      {typeof reportMemoryEstimate==='number'&&<div className="capability-row"><span>Memory estimate · browser</span><span>{reportMemoryEstimate.toLocaleString('en',{maximumFractionDigits:2})} GiB</span></div>}
+     {metrics?.requestedCheckpointLimit!==undefined&&metrics.requestedCheckpointMinTokens!==undefined&&<div className="capability-row"><span>Requested prompt checkpoints</span><span>Up to {metrics.requestedCheckpointLimit} · minimum step {metrics.requestedCheckpointMinTokens} tokens</span></div>}
      {batchInfo&&<div className="capability-row"><span>Requested batch · tokens</span><span>{batchInfo}</span></div>}
      {threadInfo&&<div className="capability-row"><span>Threads · runtime</span><span>{threadInfo}</span></div>}
      {typeof generation.runtimeMetrics?.runtimePrefillMs==='number'&&<div className="capability-row"><span>Prompt processing · runtime</span><span>{(generation.runtimeMetrics.runtimePrefillMs/1000).toFixed(2)} s</span></div>}
