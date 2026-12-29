@@ -22,6 +22,16 @@ test('completed runs report observed GPU layers and distinguish reuse requests f
  assert.match(markup,/0 reused tokens/);
  assert.match(markup,/Prompt reuse · Reuse requested/);
  assert.doesNotMatch(markup,/CPU\/WASM used/);
+ const mixed=render({measuredModelCalls:2,executionBackend:'mixed',runtimeObservedGpuLayers:25,runtimeObservedGpuTotalLayers:25,gpuFallbackReason:'webgpu-unavailable'});
+ assert.match(mixed,/Mixed · multiple routes/);
+ assert.match(mixed,/WebGPU unavailable · CPU\/WASM used for part of this run/);
+ assert.doesNotMatch(mixed,/25\/25 GPU layers/);
+ assert.match(render({measuredModelCalls:3,executionBackend:'mixed',gpuFallbackReason:'mixed'}),/Multiple fallback causes · CPU\/WASM used for part of this run/);
+ // The technical record preserves the original JSON. Only known labels belong in the summary.
+ const invalid=render({measuredModelCalls:2,executionBackend:'mixed',gpuFallbackReason:'private error'});
+ const summary=invalid.match(/<p aria-label="Model measurements">([^<]+)<\/p>/)?.[1];
+ assert.match(summary,/Mixed · multiple routes/);
+ assert.doesNotMatch(summary,/GPU fallback|private error/);
 });
 
 test('schedule run detail shows a rejected candidate, failure reason and model timing without opening JSON',()=>{

@@ -130,7 +130,14 @@ test('conflicting execution routes are reported as mixed without implying GPU la
   activity('dialogue.plan','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z','succeeded',{inference:{measuredModelCalls:1,executionBackend:'webgpu',runtimeObservedGpuLayers:24,runtimeObservedGpuTotalLayers:28}}),
   activity('knowledge.answer','2026-01-01T00:00:01.000Z','2026-01-01T00:00:02.000Z','succeeded',{inference:{measuredModelCalls:1,executionBackend:'cpu-wasm',gpuFallbackReason:'webgpu-model-load-failed'}}),
  ];
- assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:2,decisionChecks:0,measuredToolCalls:0,executionBackend:'mixed'});
+ assert.deepEqual(summarizeTurnWork(rows),{measuredModelCalls:2,decisionChecks:0,measuredToolCalls:0,executionBackend:'mixed',gpuFallbackReason:'webgpu-model-load-failed'});
+ assert.deepEqual(summarizeTurnWork([...rows].reverse()),summarizeTurnWork(rows));
+ const gpuOnly=structuredClone(rows);
+ gpuOnly[0].output.inference.gpuFallbackReason='webgpu-unavailable';
+ delete gpuOnly[1].output.inference.gpuFallbackReason;
+ assert.equal(summarizeTurnWork(gpuOnly).gpuFallbackReason,undefined);
+ delete gpuOnly[0].output.inference.executionBackend;
+ assert.equal(summarizeTurnWork(gpuOnly).gpuFallbackReason,undefined);
 });
 
 test('a failed generation still reports the backend confirmed by its completed model-load receipt',()=>{

@@ -28,7 +28,8 @@ export function addRuntimeExecution(total:RuntimeExecutionTotals,metrics:Partial
  if(isRuntimeExecutionBackend(backend)||backend==='mixed'){
   total.executionBackend=total.executionBackend&&total.executionBackend!==backend?'mixed':backend;
  }
- if(isRuntimeGpuFallbackReason(fallback)||fallback==='mixed'){
+ // Only a CPU receipt or a previously aggregated mixed route can attest a fallback.
+ if((backend==='cpu-wasm'||backend==='mixed')&&(isRuntimeGpuFallbackReason(fallback)||fallback==='mixed')){
   total.gpuFallbackReason=total.gpuFallbackReason&&total.gpuFallbackReason!==fallback?'mixed':fallback;
  }
  if(layers===null||available===null){

@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A494 | Preserve CPU fallback reasons in mixed runs | Report bounded causes only for contributing CPU or mixed receipts. Keep GPU layer totals off mixed summaries. | See ADR-A494 and [test results](TEST-RESULTS.txt). |
 | A493 | Distinguish failed cache readback from quota errors | Preserve failed QA evidence and check device persistence separately. | See ADR-A493 and [test results](TEST-RESULTS.txt). |
 | A492 | Retain shell caches across first-install retries | Require in-place recovery in both desktop engines. Persistent Windows WebKit first-write failure remains open. | See ADR-A492 and [test results](TEST-RESULTS.txt). |
 | A491 | Explain first-install failures and verify one-file offline repair | Keep storage readback after a failed WebKit installation open for device comparison. | See ADR-A491 and [test results](TEST-RESULTS.txt). |
@@ -276,6 +277,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A494 · A fallback explains the CPU portion of a mixed run
+
+The prior summary intentionally suppressed all mixed-route details to avoid attributing a GPU layer count to a whole run. That also discarded observed fallback causes requested by #322. Keep the layer restriction. Accept bounded causes only from CPU or already mixed receipts during aggregation. The shared chat and schedule formatter scopes them to part of a mixed run. A CPU choice alone never implies a fallback. No model, routing, persistence or performance policy changed.
 
 ## ADR-A493 · Cache write and readback share one success rule
 
