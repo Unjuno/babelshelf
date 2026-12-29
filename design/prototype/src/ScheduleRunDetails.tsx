@@ -56,11 +56,34 @@ function reasonLabel(reason:string){
  return labels[reason]??reason;
 }
 
+function RejectedDraft({text}:{text:string}){
+ if(!text.trim())return <><strong>Rejected draft</strong><div className="file-body">No candidate text was returned.</div></>;
+ if(!text.trimStart().startsWith('{'))return <><strong>Rejected draft</strong><div className="file-body">{text}</div></>;
+ // Stored model output may be truncated. Never treat its source labels as verified citations.
+ let prose:string|undefined;
+ try{
+  const draft=JSON.parse(text);
+  if(typeof draft?.answer==='string'&&draft.answer.trim())prose=draft.answer;
+ }catch{/* The technical record retains the original fragment. */}
+ return <details><summary>Rejected draft</summary>
+  {prose?<><p>Unverified model text. Source labels in this draft are not verified citations.</p><div className="file-body">{prose}</div></>
+   :<p>No readable answer was found. See the technical record for the original draft.</p>}
+ </details>;
+}
+
+function Diagnostic({data,previous=false}:{data:RunDiagnostic;previous?:boolean}){
+ return <div className={previous?undefined:'schedule-run-diagnostic'}>
+  <strong>{previous?'Check':'Why it did not complete'}</strong>
+  <p>{stageLabel(data.stage)} · {reasonLabel(data.reason)}</p>
+  {data.candidate!==undefined&&<RejectedDraft text={data.candidate}/>}
+ </div>;
+}
+
 function AttemptDetails({attempt,title}:{attempt:RunAttemptReceipt;title:string}){
  const metrics=metricSummary(attempt.inference??attempt.diagnostic?.inference);
  return <details className="schedule-run-attempt"><summary>{title} · {attempt.status}{attempt.error?` · ${attempt.error}`:''}</summary>
   {attempt.answer&&<div><strong>Answer</strong><div className="file-body">{attempt.answer}</div></div>}
-  {attempt.diagnostic&&<div><strong>Check</strong><p>{stageLabel(attempt.diagnostic.stage)} · {reasonLabel(attempt.diagnostic.reason)}</p>{attempt.diagnostic.candidate!==undefined&&<><strong>Rejected draft</strong><div className="file-body">{attempt.diagnostic.candidate||'No candidate text was returned.'}</div></>}</div>}
+  {attempt.diagnostic&&<Diagnostic data={attempt.diagnostic} previous/>}
   {metrics.length>0&&<p>{metrics.join(' · ')}</p>}
  </details>;
 }
@@ -75,7 +98,7 @@ export function ScheduleRunDetails({body}:{body:string}){
   {model&&<p>Model · {model.id}{model.runtime?` · ${model.runtime}`:''}</p>}
   {run.error&&<p role={run.status==='failed'?'alert':'status'}>{run.error}</p>}
   {run.answer&&<div><strong>Answer</strong><div className="file-body">{run.answer}</div></div>}
-  {run.diagnostic&&<div className="schedule-run-diagnostic"><strong>Why it did not complete</strong><p>{stageLabel(run.diagnostic.stage)} · {reasonLabel(run.diagnostic.reason)}</p>{run.diagnostic.candidate!==undefined&&<><strong>Rejected draft</strong><div className="file-body">{run.diagnostic.candidate||'No candidate text was returned.'}</div></>}</div>}
+  {run.diagnostic&&<Diagnostic data={run.diagnostic}/>}
   {metrics.length>0&&<p aria-label="Model measurements">{metrics.join(' · ')}</p>}
   {(run.sources?.length??0)>0&&<p>{run.sources!.length} saved source reference{run.sources!.length===1?'':'s'}</p>}
   {run.attemptHistory?.map((attempt,index)=><AttemptDetails key={`${attempt.attempt}-${index}`} attempt={attempt} title={`Previous attempt ${attempt.attempt}`}/>)}
