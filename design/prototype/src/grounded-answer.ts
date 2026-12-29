@@ -286,6 +286,7 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
  const answerFormat=(sourceCount:number):GenerationFormat=>mode==='chat'?'prose':{type:'grounded-answer',sourceCount};
  let messages=input([]),format=answerFormat(0);
  const initialTokens=(await checkedAnswerCount(engine,messages,format)).prompt_tokens;check();
+ let selectedPromptTokens:number|undefined=initialTokens;
  const availableOutputTokens=engine.manifest.contextTokens-initialTokens;
  if(availableOutputTokens<128){
   const operationResultCount=toolInfo.length+customResults.length+calculations.length+clockReadings.length;
@@ -321,19 +322,25 @@ export async function groundedAnswer(dependencies:GroundedAnswerDependencies,req
   const proposed=input(trial),trialFormat=answerFormat(trial.length),count=await checkedAnswerCount(engine,proposed,trialFormat);check();
   if(count.prompt_tokens+replyTokens>engine.manifest.contextTokens){
    const remaining=engine.manifest.contextTokens-count.prompt_tokens;
-   if(remaining<256)continue;
+   if(remaining<256){
+    // The last count now describes a rejected trial. Restore the selected
+    // input's measurement before generation unless a later trial fits.
+    if(evidence.length)selectedPromptTokens=undefined;
+    continue;
+   }
    // Reserve only a modest answer minimum while selecting evidence. Once the
    // source set is stable, allocate the largest response that still fits.
    replyTokens=Math.min(replyTokens,remaining);
   }
   evidence.push(candidate);messages=proposed;format=trialFormat;
+  selectedPromptTokens=count.prompt_tokens;
  }
  // A tool-selected source that cannot fit must not silently disappear from a
  // comparison or a generated note. Multiple excerpts from one revision may
  // still be reduced to the excerpts that fit.
  if(toolEvidence?.used&&toolEvidence.refs.some(ref=>!evidence.some(hit=>hit.noteId===ref.noteId&&hit.revision===ref.revision))&&!(toolEvidence.budgetExhausted&&evidence.length))throw Error('Context limit · fewer sources');
  if(inputReadings.some(ref=>!evidence.some(hit=>hit.noteId===ref.noteId)))throw Error('Context limit · fewer attachments');
- const finalPromptTokens=evidence.length?(await checkedAnswerCount(engine,messages,format)).prompt_tokens:initialTokens;check();
+ const finalPromptTokens=selectedPromptTokens??(await checkedAnswerCount(engine,messages,format)).prompt_tokens;check();
  replyTokens=Math.min(mode==='chat'?replyTokens:requestedReplyTokens,engine.manifest.contextTokens-finalPromptTokens);
  if(replyTokens<1)throw Error('Answer context limit · narrow the request and retry');
  if(!dialogueOnly&&!evidence.length&&!operationalEvidence)throw Error(hits.length?'Context limit':'No matching notes');
