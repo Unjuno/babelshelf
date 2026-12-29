@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A500 | Separate novel paraphrases from exact replay | Reject global evidence-first ordering. Preserve evidence projection and test both workloads before tuning checkpoints. | See ADR-A500 |
 | A499 | Compare larger WebGPU batches on cited queries | Retain 128. Isolate physical batch cost from checkpoint placement and measure mixed workloads. | See ADR-A499 |
 | A498 | Share the grounded response protocol | Keep task-specific context and one schema per outcome. Expand paired quality trials before claiming speed gains. | See ADR-A498 |
 | A497 | Reuse the exact count for an accepted evidence prompt | Preserve the selected prompt measurement after a rejected trial. Validate citations and stop on device. | See ADR-A497 and [test results](TEST-RESULTS.txt). |
@@ -282,6 +283,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A500 · Retain the grounded input order after replay regression
+
+Moving retrievalQuery behind evidence lengthens a common prefix for new phrasings of the same request. It also changed how much of an exact replay the pinned runtime reused. Repeated queries evaluated 124–128 tokens instead of four on the measured sequence. Keep the current order and avoid a second prompt format or a history-dependent dispatch rule. Compare novel phrasings, exact replays and changed evidence separately. Preserve the final user question and excerpt text independent of serialization order. A500 in TEST-RESULTS.txt records the rejected candidate.
 
 ## ADR-A499 · Keep 128 as the baseline after the 256 pilot
 
