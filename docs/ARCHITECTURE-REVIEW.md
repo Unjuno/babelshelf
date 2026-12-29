@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A499 | Compare larger WebGPU batches on cited queries | Retain 128. Isolate physical batch cost from checkpoint placement and measure mixed workloads. | See ADR-A499 |
 | A498 | Share the grounded response protocol | Keep task-specific context and one schema per outcome. Expand paired quality trials before claiming speed gains. | See ADR-A498 |
 | A497 | Reuse the exact count for an accepted evidence prompt | Preserve the selected prompt measurement after a rejected trial. Validate citations and stop on device. | See ADR-A497 and [test results](TEST-RESULTS.txt). |
 | A496 | Compare bounded and full sliding-window storage at 16K | Retain the 8K policy pending memory and sustained device evidence. | See ADR-A496 and [test results](TEST-RESULTS.txt). |
@@ -281,6 +282,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A499 · Keep 128 as the baseline after the 256 pilot
+
+A488 found that a smaller batch increased reuse on changed short questions. On A498's 973-token cited input the joint 256 setting instead reused 256 tokens versus 128 at 8K. At 16K both evaluated every token and the difference narrowed. Input shape matters. Neither changing both settings globally nor dispatching by context size alone is supported. Logical 256 with physical 128 retained the same reuse and nearly the same warm latency as 256/256. This supports testing checkpoint placement across shapes separately from GPU throughput. Require mixed prompt lengths, paired trials, memory peaks, Stop, answer and citation checks before changing defaults. See A499 in TEST-RESULTS.txt.
 
 ## ADR-A498 · One response protocol for grounded tasks
 
