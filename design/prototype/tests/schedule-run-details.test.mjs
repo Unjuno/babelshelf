@@ -13,6 +13,16 @@ const {ScheduleRunDetails}=exports;
 
 function body(run){return '# Execution\n\n```json\n'+JSON.stringify(run,null,2)+'\n```\n';}
 
+test('schedule measurements carry rounded milliseconds into the next second and minute',()=>{
+ const run={status:'succeeded',answer:'Done',attempt:1,startedAt:'2026-12-28T00:00:00Z'};
+ for(const [value,expected] of [[999.4,'999ms'],[999.6,'1.000s'],[1999.6,'2.000s'],[59999.6,'1m 0s'],[119999.6,'2m 0s']]){
+  const inference={measuredModelCalls:1,runtimePrefillMs:value,runtimeDecodeMs:value};
+  const report=renderToStaticMarkup(React.createElement(ScheduleRunDetails,{body:body({...run,inference})})).split('<summary>Technical record</summary>')[0];
+  assert.ok(report.includes('Input processing '+expected),String(value));
+  assert.ok(report.includes('Text generation '+expected),String(value));
+ }
+});
+
 test('completed runs report observed GPU layers and distinguish reuse requests from hits',()=>{
  const run={status:'succeeded',answer:'Paris',attempt:1,startedAt:'2026-12-28T00:00:00Z'};
  const render=inference=>renderToStaticMarkup(React.createElement(ScheduleRunDetails,{body:body({...run,inference})}));
