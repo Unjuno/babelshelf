@@ -400,15 +400,20 @@ test('one iOS offline handoff stores a local continuation marker and asks for on
  await expect(page.locator('.device-offline-test')).toContainText('Airplane Mode');
 });
 
-test('Windows installed-app restart guidance does not mention iOS actions',async({page})=>{
- await page.addInitScript(()=>{Object.defineProperty(navigator,'platform',{configurable:true,value:'Win32'});Object.defineProperty(navigator,'userAgent',{configurable:true,value:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/149.0.0.0 Safari/537.36'});Object.defineProperty(navigator,'standalone',{configurable:true,value:true});});
- await openApp(page);await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings'}).click();await openSettingsItem(page,'Developer');await expect(page.getByRole('region',{name:'Quick overview'})).toContainText('Installed-app Quick may include a one-run restart check');
- const guide=page.locator('details.device-test-steps').filter({hasText:'Test guide'});await guide.locator('summary').click();await expect(guide).toContainText('start from the installed app, not a browser tab');
- await page.getByRole('button',{name:'Run tests'}).click();
- await expect(page.getByText('Checks saved · model test after restart',{exact:true})).toBeVisible({timeout:30_000});
- const steps=page.locator('.device-offline-test');await expect(steps).toContainText('Disconnect the device from the network');await expect(steps).not.toContainText(/Airplane Mode|Home Screen/);
- const report=JSON.parse(await page.evaluate(()=>localStorage.getItem('babelshelf.device-test.report.v1')??'{}'));expect(report.manualSteps.join(' ')).toContain('installed app');expect(report.manualSteps.join(' ')).not.toMatch(/Airplane Mode|Home Screen|iPhone/);
-});
+for(const [device,platform,userAgent] of [
+ ['Windows','Win32','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/149.0.0.0 Safari/537.36'],
+ ['Android','Linux armv8l','Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/149.0.0.0 Mobile Safari/537.36']
+]){
+ test(`${device} installed-app restart guidance does not mention iOS actions`,async({page})=>{
+  await page.addInitScript(({platform,userAgent})=>{Object.defineProperty(navigator,'platform',{configurable:true,value:platform});Object.defineProperty(navigator,'userAgent',{configurable:true,value:userAgent});Object.defineProperty(navigator,'standalone',{configurable:true,value:true});},{platform,userAgent});
+  await openApp(page);await page.getByRole('button',{name:'Input',exact:true}).click();await page.getByRole('menuitem',{name:'Settings'}).click();await openSettingsItem(page,'Developer');await expect(page.getByRole('region',{name:'Quick overview'})).toContainText('Installed-app Quick may include a one-run restart check');
+  const guide=page.locator('details.device-test-steps').filter({hasText:'Test guide'});await guide.locator('summary').click();await expect(guide).toContainText('start from the installed app, not a browser tab');
+  await page.getByRole('button',{name:'Run tests'}).click();
+  await expect(page.getByText('Checks saved · model test after restart',{exact:true})).toBeVisible({timeout:30_000});
+  const steps=page.locator('.device-offline-test');await expect(steps).toContainText('Disconnect the device from the network');await expect(steps).not.toContainText(/Airplane Mode|Home Screen/);
+  const report=JSON.parse(await page.evaluate(()=>localStorage.getItem('babelshelf.device-test.report.v1')??'{}'));expect(report.manualSteps.join(' ')).toContain('installed app');expect(report.manualSteps.join(' ')).not.toMatch(/Airplane Mode|Home Screen|iPhone/);
+ });
+}
 
 test('a saved return check resumes after reload and leaves a copyable handoff',async({page,browserName})=>{
  await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{configurable:true,value:true}));
