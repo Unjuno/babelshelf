@@ -49,6 +49,11 @@ export function explicitCalculationInput(text:string):{expression:string;showExp
  // Its full grammar is bounded so a following save/delete action still routes
  // through the planner.
  const iconStripped=input.trim().replace(/^\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?\s*/u,'');
+ const arithmeticQuestion=iconStripped.match(/^what\s+is\s+([\d\s.+\-*/()×÷−eE]+?)\s*\?(?:\s+(?:please\s+)?(?:reply|answer)\s+with\s+(?:only\s+(?:the\s+)?number|(?:the\s+)?number\s+only)[.!?]?)?$/i);
+ if(arithmeticQuestion){
+  const expression=calculatorInput(arithmeticQuestion[1]);
+  return expression===null?null:{expression,showExpression:false};
+ }
  const numberOnly=iconStripped.match(/^(?:((?:please\s+)?(?:use\s+(?:the\s+)?calculator\s+to\s+)?(?:calculate|compute|evaluate|work\s+out))\s+)?([\d\s.+\-*/()×÷−eE]+?)(?:[.!?]?\s+|\s*&\s*)(?:please\s+)?(?:(?:answer|reply)\s+with\s+(?:the\s+)?(?:number|numeric answer|result|answer)\s+only|(?:give|return|show)\s+(?:just|only)\s+(?:the\s+)?(?:number|result|answer))[.!?]?$/i);
  if(numberOnly){
   const body=numberOnly[2].trim();
