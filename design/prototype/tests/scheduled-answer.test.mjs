@@ -75,6 +75,17 @@ test('a decorated English calculation with an explicit number-only response uses
  assert.equal(result.answer,'7');assert.equal(result.calculation.result,'7');assert.equal(f.calls,0);
  for(const suffix of ['save it','delete the note','store the answer'])assert.equal(explicitCalculationInput(`🧮 Calculate 3 + 4 & answer with the number only and ${suffix}`),null,suffix);
 });
+test('an English arithmetic question with a numeric-only reply skips Memory and inference',async()=>{
+ const f=run();f.dependencies.calculate=async expression=>makeDecimalReceipt(expression);
+ f.dependencies.store={all:async()=>{throw Error('Unexpected Memory read');},search:async()=>{throw Error('Unexpected Memory search');}};
+ for(const prompt of ['What is 3 + 3?','What is 3 + 3? Reply with only the number.','What is 3 + 3? Answer with the number only.']){
+  assert.deepEqual(explicitCalculationInput(prompt),{expression:'3 + 3',showExpression:false});
+  const result=await executeScheduledAnswer(f.dependencies,{prompt,model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
+  assert.equal(result.answer,'6');assert.equal(result.calculation.result,'6');
+ }
+ assert.equal(f.calls,0);
+ for(const prompt of ['What is the capital of Spain?','What is 3 + 3? Reply with only the number and save it.','What is 3 + 3? Search my notes.'])assert.equal(explicitCalculationInput(prompt),null);
+});
 test('a schedule prompt echo gets one bounded prose repair and keeps the generated answer',async()=>{
  let generations=0;const engine={loaded:'selected',manifest:{contextTokens:8192,maxOutputTokens:512,models:[{id:'selected',revision:'fixture'}],runtime:{revision:'fixture'}},count:async()=>({prompt_tokens:64}),generate:async(messages,_budget,format)=>{generations++;assert.equal(format,'prose');if(generations===2)assert.match(messages[0].content,/Do not quote, restate, or explain/);return {text:generations===1?'say hello briefly':'Hello! How can I help?',finishReason:'stop',outputTokens:4};}};
  const result=await executeScheduledAnswer({store:{all:async()=>{throw Error('Echo repair must not read Memory');},search:async()=>{throw Error('Echo repair must not search Memory');}},models:{text:async()=>engine}},{prompt:'say hello briefly',model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
