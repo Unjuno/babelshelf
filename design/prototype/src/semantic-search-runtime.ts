@@ -34,7 +34,7 @@ export function createSemanticSearchRuntime(knowledge:KnowledgeReader,modelId:st
    return semanticIndexStatus(current,records);
   },
   async index(signal?:AbortSignal,events?:Events){check();if(!backend.loaded)throw Error('Prepare and load the Search model first');const current=await sources(signal);return indexSemanticSources(current,options(signal,events));},
-  async search(query:string,limit=12,signal?:AbortSignal,events?:Events,sourceFilter?:(source:SemanticSearchSource)=>boolean,softCancel=false){check();if(!backend.loaded)throw Error('Prepare and load the Search model first');return searchSemanticSources(query,()=>sources(signal),options(signal,events,softCancel),{limit,sourceFilter});},
+  async search(query:string,limit=12,signal?:AbortSignal,events?:Events,sourceFilter?:(source:SemanticSearchSource)=>boolean,softCancel=false,onIndexState?:NonNullable<Parameters<typeof searchSemanticSources>[3]>['onIndexState']){check();if(!backend.loaded)throw Error('Prepare and load the Search model first');return searchSemanticSources(query,()=>sources(signal),options(signal,events,softCancel),{limit,sourceFilter,onIndexState});},
   async unload(signal?:AbortSignal){check();return backend.unload(signal);},
   async removeDerivedIndex(){check();await store.removeModel(modelRevision);},
   async close(){if(closed)return;closed=true;backend.close();await store.close();},

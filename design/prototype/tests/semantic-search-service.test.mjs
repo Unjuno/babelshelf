@@ -103,3 +103,18 @@ test('a build counts only notes with passages, matching the reopened index after
   }
  }finally{await store.close();await removeDatabase(name);}
 });
+
+test('reports an empty or stale index without returning an outdated quote',async()=>{
+ const name='semantic-status-'+crypto.randomUUID(),store=createSemanticIndexStore({name});
+ try{
+  const old=source(),edited=source({revision:2,body:'A seed needs a new location.'});
+  const options={modelRevision:'embed-r1',store,embed},states=[];
+  const search=live=>searchSemanticSources('seed',async()=>[live],options,{onIndexState:status=>states.push(status)});
+  assert.deepEqual(await search(old),[]);
+  await indexSemanticSources([old],options);
+  assert.deepEqual(await search(edited),[]);
+  await indexSemanticSources([edited],options);
+  assert.equal((await search(edited))[0].quote,edited.body);
+  assert.deepEqual(states,['empty','stale','current']);
+ }finally{await store.close();await removeDatabase(name);}
+});

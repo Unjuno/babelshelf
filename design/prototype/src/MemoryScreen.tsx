@@ -8,7 +8,7 @@ import {KeyboardInput,KeyboardTextarea} from './mobile';
 import {MemoryItem} from './MemoryItem';
 import {NoteSources} from './NoteSources';
 import {ScheduleRunDetails} from './ScheduleRunDetails';
-import type {MemorySemanticSearchState} from './use-memory-semantic-search';
+import type {SemanticMemorySearchState} from './memory-listing-state';
 
 export type MemoryScreenTarget={kind:'file'|'folder';value:string;label:string;revision?:number};
 type MemoryBreadcrumb={label:string;scope:MemoryScope;path:string};
@@ -24,7 +24,7 @@ type MemoryListView={
  canCreate:boolean;
  folders:MemoryFolder[];
  notes:NoteView[];
- semanticState:MemorySemanticSearchState;
+ semanticState:SemanticMemorySearchState;
  semanticRows:MemoryPassageResult[];
  showEmptyState:boolean;
 };
@@ -83,7 +83,7 @@ export function MemoryScreen({view,actions}:{view:MemoryScreenView;actions:Memor
   </main>;
  }
 
- const renderListing=()=> <>{view.folders.map(entry=><MemoryItem key={entry.scope+entry.path} label={entry.label} folder protectedItem={entry.protectedItem} onOpen={()=>actions.onOpenFolder(entry.scope,entry.path)} onActions={()=>actions.onTargetActions({kind:'folder',value:entry.path,label:entry.label})}/>)}{view.notes.map(note=><MemoryItem key={note.id} label={view.hasQuery?note.path:note.path.split('/').at(-1)!} folder={false} protectedItem={!!note.protected} pathProtected={!!note.managed} onOpen={()=>actions.onOpenNote(note.id,note.path)} onActions={()=>actions.onTargetActions({kind:'file',value:note.id,label:note.path.split('/').at(-1)!,revision:note.version})}/>)}{view.semanticState==='searching'&&<div className="source-revision" role="status">Searching saved passages…</div>}{view.semanticState==='not-ready'&&<div className="source-revision" role="status">Load the selected Search model and build its index to include meaning matches · showing word matches</div>}{view.semanticState==='error'&&<div className="source-revision" role="status">Semantic search unavailable · showing word matches</div>}{view.semanticRows.map(hit=><button className="source-link" key={hit.noteId} onClick={()=>actions.onOpenNote(hit.noteId,hit.path)}>{hit.path??'Saved file'}<span className="result-excerpt">{hit.quote}</span><small>Meaning match</small></button>)}{view.showEmptyState&&<div className="empty-state">No files</div>}</>;
+ const renderListing=()=> <>{view.folders.map(entry=><MemoryItem key={entry.scope+entry.path} label={entry.label} folder protectedItem={entry.protectedItem} onOpen={()=>actions.onOpenFolder(entry.scope,entry.path)} onActions={()=>actions.onTargetActions({kind:'folder',value:entry.path,label:entry.label})}/>)}{view.notes.map(note=><MemoryItem key={note.id} label={view.hasQuery?note.path:note.path.split('/').at(-1)!} folder={false} protectedItem={!!note.protected} pathProtected={!!note.managed} onOpen={()=>actions.onOpenNote(note.id,note.path)} onActions={()=>actions.onTargetActions({kind:'file',value:note.id,label:note.path.split('/').at(-1)!,revision:note.version})}/>)}{view.semanticState==='searching'&&<div className="source-revision" role="status">Searching saved passages…</div>}{view.semanticState==='not-ready'&&<div className="source-revision" role="status">Load the selected Search model and build its index to include meaning matches · showing word matches</div>}{view.semanticState==='stale'&&<div className="source-revision" role="status">Meaning matches may be incomplete · rebuild the Search index in Settings to include recent changes</div>}{view.semanticState==='empty-index'&&<div className="source-revision" role="status">Build the Search index in Settings to include meaning matches · showing word matches</div>}{view.semanticState==='error'&&<div className="source-revision" role="status">Semantic search unavailable · showing word matches</div>}{view.semanticRows.map(hit=><button className="source-link" key={hit.noteId} onClick={()=>actions.onOpenNote(hit.noteId,hit.path)}>{hit.path??'Saved file'}<span className="result-excerpt">{hit.quote}</span><small>Meaning match</small></button>)}{view.showEmptyState&&<div className="empty-state">No files</div>}</>;
 
  return <main className="secondary-screen">
   <div className="page-heading"><h1>Memory</h1><div className="memory-actions"><button className="quiet-button" aria-label="Open Trash" onClick={actions.onOpenTrash}>Trash{view.trashCount?` · ${view.trashCount}`:''}</button><button className="icon-button" aria-label="New file" title={view.scope==='root'?'Open a folder':'Add'} disabled={!view.canCreate} onClick={actions.onCreate}><Plus size={22}/></button></div></div>
