@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {webcrypto,createHash} from 'node:crypto';
 import {productWorker} from '../scripts/product-worker.mjs';
-import {HUGGINGFACE_MODEL_RANGE_BYTES} from '../design/prototype/src/huggingface-models.ts';
+import {MODEL_RANGE_BYTES,modelRanges,pinnedResumeOffset} from '../design/prototype/src/model-transfer.ts';
 const origin='http://localhost:4180',current='2222222222222222',previous='1111111111111111';
 
 test('cached dedicated and shared workers keep isolation across current, shared and historical assets without fetching',async()=>{
@@ -541,10 +541,30 @@ test('HF grants expire and cannot authorize mutable revisions, other endpoints, 
 });
 test('the GGUF downloader range size matches the service-worker exact-request grant ceiling',async()=>{
  const h=await harness(),weights='https://huggingface.co/owner/model/resolve/'+'a'.repeat(40)+'/model.gguf?download=true';
- assert.equal(HUGGINGFACE_MODEL_RANGE_BYTES,16*1024*1024);
- assert.equal(allowHF(h,weights,{range:`bytes=0-${HUGGINGFACE_MODEL_RANGE_BYTES-1}`}),true);
- assert.equal(allowHF(h,weights,{range:`bytes=${HUGGINGFACE_MODEL_RANGE_BYTES}-${2*HUGGINGFACE_MODEL_RANGE_BYTES-1}`}),true);
- assert.equal(allowHF(h,weights,{range:`bytes=0-${HUGGINGFACE_MODEL_RANGE_BYTES}`}),false);
+ assert.equal(MODEL_RANGE_BYTES,16*1024*1024);
+ assert.equal(allowHF(h,weights,{range:`bytes=0-${MODEL_RANGE_BYTES-1}`}),true);
+ assert.equal(allowHF(h,weights,{range:`bytes=${MODEL_RANGE_BYTES}-${2*MODEL_RANGE_BYTES-1}`}),true);
+ assert.equal(allowHF(h,weights,{range:`bytes=0-${MODEL_RANGE_BYTES}`}),false);
+});
+
+test('a torn Q4 transfer resumes on approved boundaries through the last short range',async()=>{
+ const h=await harness(),weights='https://huggingface.co/owner/model/resolve/'+'a'.repeat(40)+'/model.gguf?download=true';
+ const size=1049615680,committed=47*MODEL_RANGE_BYTES,torn=committed+1024;
+ assert.equal(pinnedResumeOffset(torn,size,false),0);
+ const offset=pinnedResumeOffset(torn,size,true);
+ assert.equal(offset,committed);
+ assert.throws(()=>[...modelRanges(size,torn)],/Invalid model range/);
+ let next=offset;
+ for(const {start,end,expected,request,range} of modelRanges(size,offset)){
+  assert.equal(start,next);
+  assert.equal(expected,Math.min(size-next,MODEL_RANGE_BYTES));
+  assert.equal(end,start+expected-1);
+  assert.equal(request,`bytes=${start}-${end}`);
+  assert.equal(range,`bytes ${start}-${end}/${size}`);
+  assert.equal(allowHF(h,weights,{range:request}),true);
+  next=end+1;
+ }
+ assert.equal(next,size);
 });
 
 test('controlled feedback forwards only the configured JSON POST while Online',async()=>{

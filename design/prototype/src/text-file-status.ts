@@ -1,5 +1,5 @@
 import {getLfm3TextManifest} from './lfm3-text-manifest.ts';
-import {pinnedResumeOffset} from './pinned-text-assets.ts';
+import {pinnedResumeOffset} from './model-transfer.ts';
 
 export type TextFileStatus={filesPresent?:boolean;statusError?:boolean;incompleteAssets?:number;expectedBytes?:number;partialBytes?:number};
 export type TextResume={model:string;retainedBytes:number;remainingBytes:number};

@@ -1,6 +1,7 @@
 // App-owned manifests only. This store grants neither model execution nor tool authority.
 // @ts-expect-error Shared cancellable streaming verifier is JavaScript.
 import {hashLocalModel} from '../../../dist/local-models.js';
+import {MODEL_RANGE_BYTES,modelRanges,isQuotaExceeded,pinnedResumeOffset} from './model-transfer.ts';
 import {storageBytes} from './device-storage.ts';
 import {createVerifiedOpfsSnapshotCache} from './verified-opfs-snapshot.ts';
 
@@ -10,18 +11,6 @@ type IO={directory:()=>Promise<FileSystemDirectoryHandle>;fetch:typeof fetch;wri
 export type PinnedAssetProgress=(bytes:number,total:number,phase?:'downloading'|'verifying',path?:string)=>void;
 type Progress=PinnedAssetProgress;
 class PinnedAssetVerificationError extends Error {constructor(){super('Asset verification failed');}}
-function isQuotaExceeded(error:unknown){return !!error&&typeof error==='object'&&((error as {name?:unknown}).name==='QuotaExceededError'||/would cause the application to exceed its storage quota/i.test(String((error as {message?:unknown}).message??'')));}
-// Large pinned files are fetched in bounded, durable ranges. Closing each range
-// commits it to OPFS, so a later attempt can continue after the last full range.
-const resumableRangeBytes=16*1024*1024;
-/** A direct writer may leave a torn tail. A whole-file writer can only
- * resume a fully committed, aligned range. Neither proves content identity. */
-export function pinnedResumeOffset(size:number,expected:number,directWriter:boolean){
- if(!Number.isSafeInteger(expected)||expected<=resumableRangeBytes||
-    !Number.isSafeInteger(size)||size<=0||size>=expected)return 0;
- const aligned=size-size%resumableRangeBytes;
- return directWriter||size===aligned?aligned:0;
-}
 function quotaFailure(cause:unknown,retained=0,expected=0){
  const prefix='The browser stopped accepting model data. Its effective storage limit can be lower than the estimate.';
  const detail=retained>0?' Completed download ranges remain · '+storageBytes(retained)+' saved · '+storageBytes(expected-retained)+' left for this file.':'';
@@ -110,7 +99,7 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
     // A single-file GGUF remains identifiable by its pinned size and digest
     // even if the user renamed it. Multi-file packages still require names.
     if(!matches.length&&pins.files.length===1&&localFiles.length===1&&pin.path.toLowerCase().endsWith('.gguf')&&localFiles[0].name.toLowerCase().endsWith('.gguf'))matches.push(localFiles[0]);
-    if(!matches.length&&pin.bytes>resumableRangeBytes){
+    if(!matches.length&&pin.bytes>MODEL_RANGE_BYTES){
       if(!allowNetwork)throw Error('Downloads are off');
       stopped(signal);const directory=await io.directory();stopped(signal);const handle=await directory.getFileHandle(pin.sha256,{create:true});stopped(signal);
       let existing=await handle.getFile(),offset=existing.size;
@@ -124,9 +113,8 @@ export function createPinnedAssetStore(manifest:Manifest,io:IO){
       }
       progress(offset,pin.bytes,'downloading');
       downloadedAssets++;
-      try{while(offset<pin.bytes){
-       const start=offset,end=Math.min(pin.bytes-1,start+resumableRangeBytes-1),expected=end-start+1,range=`bytes ${start}-${end}/${pin.bytes}`;
-       stopped(signal);const response=await io.fetch(pin.url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{Range:`bytes=${start}-${end}`}});stopped(signal);
+      try{for(const {start,end,expected,request,range} of modelRanges(pin.bytes,offset)){
+       stopped(signal);const response=await io.fetch(pin.url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{Range:request}});stopped(signal);
        if(!response.ok){await response.body?.cancel().catch(()=>{});const failure=response.headers.get('x-babelshelf-failure');throw Error(failure==='network'?'Network request failed · retry model preparation':failure==='offline'?'Downloads are off':`Model download failed · HTTP ${response.status}`);}
        if(response.status!==206||!response.body){await response.body?.cancel().catch(()=>{});throw Error('Resumable model download requires range requests');}
        const reader=response.body.getReader();

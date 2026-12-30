@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A508 | Align downloader, resume and worker contracts | Share range construction and storage error detection. Keep the two write lifecycles separate. | See ADR-A508 |
 | A507 | Reduce repeated input when switching literal tools | Align the offered and accepted tool set for the first lookup. Preserve repair and ordinary planning. | See ADR-A507 |
 | A506 | Reduce generation for independent literal tool reports | Use the validated receipt path only on the initial plan after the matching guide. Retain ordinary planning for repairs. | See ADR-A506 |
 | A505 | Keep long planner reuse and correct duration carry | Reject global step 128 after tool replay regression. Keep rounding local to the schedule report. | See ADR-A505 |
@@ -290,6 +291,12 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A508 · Share model transfer boundaries
+
+The setup estimate and text status imported the entire pinned asset store for one pure calculation. Two writers built inclusive HTTP ranges separately and a third literal in the worker allowed them. Keep those decisions in model-transfer.ts. Generate the worker ceiling from the same constant and test it against a fixed 16 MiB compatibility boundary, resumed ranges and the final short request. Changing the persisted alignment requires explicit migration review. Keep the GGUF parser's own header budget independent.
+
+A shared download manager would couple temporary Hugging Face staging and rollback to the pinned store's durable writes and verification. Share only the calculation and quota classification. The existing owners retain network approval, cancellation, cleanup, progress and retries. Removing the shared policy would spread these calculations back across the worker, two stores and two UI estimates. See A508 in TEST-RESULTS.txt.
 
 ## ADR-A507 · Scope the first literal lookup catalog
 
