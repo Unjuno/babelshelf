@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A507 | Reduce repeated input when switching literal tools | Align the offered and accepted tool set for the first lookup. Preserve repair and ordinary planning. | See ADR-A507 |
 | A506 | Reduce generation for independent literal tool reports | Use the validated receipt path only on the initial plan after the matching guide. Retain ordinary planning for repairs. | See ADR-A506 |
 | A505 | Keep long planner reuse and correct duration carry | Reject global step 128 after tool replay regression. Keep rounding local to the schedule report. | See ADR-A505 |
 | A504 | Scope single-fact guidance to balanced dialogue | Preserve explicit requests and evidence prompts. Check mixed checkpoint effects separately. | See ADR-A504 |
@@ -289,6 +290,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A507 · Scope the first literal lookup catalog
+
+A506 left the full catalog in every prompt. Alternating two schemas still required about 1,123 new tokens per warm call. Reuse the same eligibility decision in plannerInput. Keep the approved guide reader and requested tool from the visible set and place common terminal actions first. Apply this scope to both individual and batched proposals. Recompute the validation scope alongside the format when context fitting changes history. This avoids an extra dispatcher and keeps the existing rejection and repair path. A regression test proposes an enabled clock outside the focused catalog and requires recovery without clock execution. Ordinary turns, exhausted budgets and repairs keep their existing behavior. See A507 in TEST-RESULTS.txt for limits.
 
 ## ADR-A506 · Limit the LFM3 template change to independent literal lookups
 

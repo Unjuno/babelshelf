@@ -367,15 +367,21 @@ function plannerInput(question:string,context:DialogueContext,attachments:{name:
  if(!nativeToolProtocol)return {operationalEvidence,messages:planDialogueMessages(question,context,attachments,agent),format,scope,replySources:[] as LabelledSource[],replyWebSources:[] as LabelledWebSource[]};
  const replySources=plannerReplySources(agent,scope.inputs,true,sourceCatalog);
  const replyWebSources=plannerReplyWebSources(agent,scope.inputs,true,replySources,webCatalog);
- const nativeToolIds=toolBudgetExhausted?[]:scope.toolIds;
- const tools=[...(agent?.allowedTools.filter(tool=>nativeToolIds?.includes(tool.id)).map(tool=>({type:'function' as const,function:{name:tool.id,description:(tool.usage||`Use ${tool.id}.`).slice(0,1000),parameters:tool.inputSchema?plannerInputSchema(tool.inputSchema):{type:'object',properties:{},additionalProperties:false}}}))??[]),...nativeFinalPlanTools(scope,[...replySources,...replyWebSources].map(source=>source.label),!!agent?.history.length)];
  // Only the first plan after an audited, independently validated literal lookup
  // can omit thinking. Later observations and repair attempts use normal planning.
  const guide=agent?.history.length===1?agent.history[0]:undefined;
  const direct=agent?.literalLookupTool;
- const skipThinking=!!direct&&nativeToolIds?.includes(direct)&&guide?.tool===DEFERRED_TOOL_READ_SKILL_ID&&
+ const skipThinking=!!direct&&!toolBudgetExhausted&&scope.toolIds?.includes(direct)&&guide?.tool===DEFERRED_TOOL_READ_SKILL_ID&&
   guide.arguments.id===direct&&!guide.error&&!guide.resultOmitted&&guide.result!==undefined&&
   !agent.nativeCallRejected&&!agent.historySelectorRejected&&!agent.deferredToolRejected&&!agent.queryRejected&&!agent.targetRejected;
+ // Keep the guide available for re-reading. Limit dispatch and the schema
+ // catalog together, retaining all permitted terminal actions.
+ if(skipThinking)scope.toolIds=scope.toolIds?.filter(id=>id===direct||id===DEFERRED_TOOL_READ_SKILL_ID);
+ const nativeToolIds=toolBudgetExhausted?[]:scope.toolIds;
+ const callable=agent?.allowedTools.filter(tool=>nativeToolIds?.includes(tool.id)).map(tool=>({type:'function' as const,function:{name:tool.id,description:(tool.usage||`Use ${tool.id}.`).slice(0,1000),parameters:tool.inputSchema?plannerInputSchema(tool.inputSchema):{type:'object',properties:{},additionalProperties:false}}}))??[];
+ const terminal=nativeFinalPlanTools(scope,[...replySources,...replyWebSources].map(source=>source.label),!!agent?.history.length);
+ // Keep the shared prefix stable across different literal lookup schemas.
+ const tools=skipThinking?[...terminal,...callable]:[...callable,...terminal];
  return {operationalEvidence,messages:planDialogueMessages(question,context,attachments,agent,true,replySources,replyWebSources),format:{type:'native-tool-plan' as const,tools,...(skipThinking?{skipThinking:true}:{})},scope,replySources,replyWebSources};
 }
 export async function plannerContextFits(engine:TextEngine,question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[]=[],agent?:AgentPlannerContext){
@@ -404,7 +410,7 @@ export async function plannerContextFits(engine:TextEngine,question:string,conte
 export async function planDialogue(engine:TextEngine,question:string,context:DialogueContext,attachments:{name:string;kind:string;status:string}[]=[],agent?:AgentPlannerContext):Promise<DialoguePlan>{
  const direct=plainConversationRoute(question,attachments);if(direct)return direct;
  engine=engine.pin?.()??engine;
- const input=plannerInput(question,context,attachments,agent,engine.plannerProtocol==='native-tool-calls'),{scope}=input;let {messages,format,replySources,replyWebSources,operationalEvidence}=input;
+ const input=plannerInput(question,context,attachments,agent,engine.plannerProtocol==='native-tool-calls');let {scope,messages,format,replySources,replyWebSources,operationalEvidence}=input;
  let promptTokens=0,countMs=0;
  const report=(metrics:PlannerInferenceMetrics)=>{
   try{agent?.onInference?.(metrics);}catch{/* Observers cannot replace a result or its failure. */}
@@ -429,7 +435,7 @@ export async function planDialogue(engine:TextEngine,question:string,context:Dia
    const {result:_result,...entry}=history[index];
    const discovery=compactDiscoveryResult(history[index],agent.allowedTools);
    history[index]={...entry,...(discovery?{result:discovery}:{}),resultOmitted:'omitted from this planner prompt to fit the selected model context'};
-   ({messages,format,replySources,replyWebSources,operationalEvidence}=plannerInput(question,context,attachments,{...agent,history},engine.plannerProtocol==='native-tool-calls',input.replySources,input.replyWebSources));
+   ({scope,messages,format,replySources,replyWebSources,operationalEvidence}=plannerInput(question,context,attachments,{...agent,history},engine.plannerProtocol==='native-tool-calls',input.replySources,input.replyWebSources));
    await countPrompt(messages);maxOutputTokens=outputBudget();
    if(maxOutputTokens){fits=true;break;}
   }
