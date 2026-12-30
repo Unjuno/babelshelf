@@ -11,7 +11,7 @@ const guidance:Record<ReplyStyle,string>={
  concise:'Prefer a brief answer while preserving necessary context.',
  detailed:'Give a thorough, well-organized answer with supporting explanation and useful context when the request allows it.',
 };
-const explicitLongRequest=/(?:\bin detail\b|\bdetailed\b|\bcomprehensive\b|\bthorough\b|\bstep[- ]by[- ]step\b|\blong[- ]form\b|\bwrite (?:me )?a story\b|\b(?:\d+|two|three|four|five|several) paragraphs?\b|詳しく|詳細に|詳細な|網羅的|徹底的|段階的に|長文|物語|\d+段落)/u;
+const explicitLongRequest=/(?:\bin detail\b|\bdetailed\b|\bcomprehensive\b|\bthorough\b|\bstep[- ]by[- ]step\b|\blong[- ]form\b|\bwrite (?:me )?a story\b|^\s*(?:please\s+)?(?:write|compose|create|invent)\s+(?:(?:a|an)\s+)?[1-9]\d*-word\s+(?:(?:short|brief|long|detailed|original|creative|fictional)\s+)*(?:story|poem|fictional dialogue)\b|\b(?:\d+|two|three|four|five|several) paragraphs?\b|詳しく|詳細に|詳細な|網羅的|徹底的|段階的に|長文|物語|\d+段落)/u;
 const analyticalRequest=/(?:\b(?:analy[sz](?:e|es|ed|ing)|analysis|evaluat(?:e|es|ed|ing|ion)|review|compare|comparison|assess|pros and cons|trade[- ]offs?|implications)\b|分析|比較|比べ|評価|レビュー|検討|考察|長所と短所|利点と欠点|トレードオフ)/iu;
 const additionalStage=/(?:\bthen\b|\bafterwards\b|\bfollowed by\b|その後|そのあと|続けて|その上で)/iu;
 // Shared by request formatting and the narrow greeting grammar. Modifiers do

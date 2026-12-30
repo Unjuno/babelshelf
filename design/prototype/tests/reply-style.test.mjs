@@ -33,6 +33,8 @@ test('dialogue output budgets allow complete answers by default and obey explici
  assert.deepEqual(dialogueOutputLimits('balanced','Analyze the design.',900),{total:900,segment:900},'analysis output remains bounded by available context');
  assert.deepEqual(dialogueOutputLimits('concise','Explain this in detail.',8192),{total:8192,segment:8192},'an explicit long request takes precedence over the concise preference');
  assert.deepEqual(dialogueOutputLimits('balanced','Write two paragraphs.',8192),{total:8192,segment:8192},'an explicit paragraph count is treated as a length request');
+ assert.deepEqual(dialogueOutputLimits('concise','Write a 250-word short story about a lighthouse keeper.',4096),{total:4096,segment:4096});
+ assert.deepEqual(dialogueOutputLimits('concise','Who wrote the 250-word story?',4096),{total:256,segment:256});
  assert.deepEqual(dialogueOutputLimits('detailed','簡潔に一言で答えて',4096),{total:256,segment:256},'an explicit short request takes precedence over the detailed preference');
  for(const question of ['Write two sentences about a blue lantern.','Write exactly two sentences.','Use a two-sentence answer.','二文で答えて。','2文で説明して。'])assert.deepEqual(dialogueOutputLimits('balanced',question,4096),{total:256,segment:256},question);
  assert.deepEqual(dialogueOutputLimits('detailed','Explain this in detail.',600),{total:600,segment:600},'available context remains the hard upper bound');
