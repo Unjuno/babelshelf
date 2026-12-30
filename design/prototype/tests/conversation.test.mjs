@@ -342,6 +342,7 @@ test('plain original writing stays a conversation even when a small planner woul
  assert.deepEqual(await planDialogue(shouldNotPlan,'Compose a poem about rain.',context),{action:'chat',query:''});
  assert.deepEqual(await planDialogue(shouldNotPlan,'Write a long fictional story about a blue lantern in ten paragraphs.',context),{action:'chat',query:''});
  assert.deepEqual(await planDialogue(shouldNotPlan,'Write a two-sentence story about a blue lantern.',context),{action:'chat',query:''});
+ assert.deepEqual(await planDialogue(shouldNotPlan,'Write a 250-word short story about a lighthouse keeper who rescues a stranded sailor.',context),{action:'chat',query:''});
  assert.deepEqual(await planDialogue(shouldNotPlan,'Write a long fictional story about a blue lantern in ten paragraphs.',{...context,currentFile:{noteId:'n',revision:1}}),{action:'chat',query:''});
  const planned={...engine(),generate:async()=>({text:'{"action":"answer","query":"garden","target":"knowledge"}'})};
  assert.equal((await planDialogue(planned,'Write a note about our meeting',context)).target,'knowledge');

@@ -37,7 +37,7 @@ export function plainConversationRoute(question:string,attachments:readonly unkn
  const sourceReferent=requestNamesAnswerSource(question);
  // Small text models can misroute a plainly original writing request into a
  // knowledge search. This narrow grammar contains no file or memory verbs.
- if(!sourceReferent&&/^(?:please\s+)?(?:write|compose|create|invent)\s+(?:(?:one|a|an|some|short|brief|long|detailed|original|creative|fictional|(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)-sentence)\s+)*(?:sentence|poem|story|joke|haiku|fictional dialogue)\b/i.test(question.trim()))return {action:'chat',query:''};
+ if(!sourceReferent&&/^(?:please\s+)?(?:write|compose|create|invent)\s+(?:(?:one|a|an|some|short|brief|long|detailed|original|creative|fictional|(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)-(?:sentence|word))\s+)*(?:sentence|poem|story|joke|haiku|fictional dialogue)\b/i.test(question.trim()))return {action:'chat',query:''};
  // Match only explicit Japanese original-writing requests with no source
  // referent. A request about a note, current file or attachment still needs
  // the planner and the usual evidence boundary.
