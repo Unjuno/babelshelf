@@ -34,3 +34,32 @@ test('explicit calculator wording keeps parentheses offline without a model',asy
  const failed=page.locator('.sent-message').last();await expect(failed).toContainText('Cannot divide by zero');await expect(failed.locator('.reply-text')).toHaveCount(0);
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('1 / 0');
 });
+
+test('an English arithmetic question completes offline from Schedule and sends the numeric result',async({page,context})=>{
+ const prompt='What is 3 + 3? Reply with only the number.';
+ const button=(name:string)=>page.getByRole('button',{name,exact:true});
+ const navigate=async(name:string)=>{
+  await button('Input').click();
+  await page.getByRole('menuitem',{name,exact:true}).click();
+ };
+ await page.goto('/');
+ await prepareOfflineShell(page);
+ await context.setOffline(true);
+ await page.reload();
+ await navigate('Schedule');
+ await button('New schedule').click();
+ await page.getByRole('textbox',{name:'Schedule prompt',exact:true}).fill(prompt);
+ await page.getByRole('dialog').getByRole('button',{name:'Save',exact:true}).click();
+
+ const row=page.locator('.schedule-row').filter({hasText:prompt});
+ await row.getByRole('button',{name:/Schedule actions/}).click();
+ await button('Run now').click();
+ await expect(row).toContainText('Completed');
+ const actions=page.getByRole('dialog',{name:'Schedule'});
+ if(await actions.isVisible())await actions.getByRole('button',{name:'Close',exact:true}).click();
+ await button('Input').click();
+ await button('Input').click();
+ await navigate('Notifications');
+ await page.getByRole('button',{name:/^Succeeded · What is 3 \+ 3\?/}).click();
+ await expect(page.getByRole('dialog').getByText('6',{exact:true})).toBeVisible();
+});
