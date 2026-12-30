@@ -64,7 +64,7 @@ const assistantAnswerQuestion=/^(?:what (?:was|is) (?:the |your )?(?:answer|resp
 /** Exact answer recall is a local dialogue read; do not spend inference to copy a bounded completed answer. */
 function previousAssistantAnswer(question:string,prior:Dialogue,hasInputs:boolean){
  const last=prior.turns.at(-1),text=question.trim();
- if(hasInputs||prior.currentFile||!last?.answer?.trim()||last.answer.length>1000)return null;
+ if(hasInputs||!last?.answer?.trim()||last.answer.length>1000)return null;
  if(/\b(?:partial|incomplete|interrupted|stopped|failed|error|not enough evidence|timed out|model not prepared)\b/iu.test(last.status??''))return null;
  const recallQuestion=text.replace(/[.!?]\s+(?:reply|respond|answer)\s+(?:(?:with|in)\s+)?(?:(?:just|only)\s+)?(?:(?:the|a|one|its)\s+)?(?:name|answer|result|value|number|city|phrase|sentence)(?:\s+only)?[.!?]?$/iu,'').trim();
  if(!assistantAnswerQuestion.test(recallQuestion))return null;
