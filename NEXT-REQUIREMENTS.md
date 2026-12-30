@@ -73,6 +73,16 @@ Settings → Developer.
 
 Use [REMAINING-GATES.md](docs/REMAINING-GATES.md) for evidence needed and [IMPLEMENTATION-PLAN.md](docs/IMPLEMENTATION-PLAN.md) for flow-level checks. Fix a concrete unmet requirement or demonstrated defect; do not repeat passing samples or add tests merely to increase counts. The whole objective remains active until each requirement is verified at matching scope; the visual/UI baseline, documentation, green unit suites or a single model/device success are insufficient on their own.
 
+## Native iOS and Android after Web acceptance
+
+First close the existing PWA release gates on the exact Web artifact. The native track starts after that checkpoint and reuses the local data and inference contracts where the device can run them. Compare platform integration choices against an installed real-model flow before selecting an architecture.
+
+- Verify each signed build on its intended device and OS, including first install, explicit model preparation, offline cold launch, answer, Stop, update and recovery. A Web or emulator pass does not count as the native result.
+- Verify explicit transfer through the supported backup format using disposable data. Preserve note originals, revisions, source references and conflict rules. Browser-origin storage and native app storage are separate until a tested transfer proves otherwise.
+- Record the selected distribution channel, package identity, signing requirements and user-visible installation steps for each OS before publishing packages. The download page should point to verified releases, show prerequisites and version information, and distinguish browser installation from a native download.
+
+Packaging architecture, signing ownership and distribution channels are open decisions. Keep links and availability claims out of the download page until the corresponding packages and installation instructions have been verified.
+
 ## Invariants
 
 No cloud/LAN inference, personal-data upload, silent acquisition, account/sync service, database reset or unauthorized model overwrite/delete. Preserve IDs, all original revisions/paths, withdrawal state, protected roots and maximum five stored folder levels. Check the actual SW build without deleting existing browser data. Keep meaningful focused commits and use the authorized GitHub PR workflow; merge only after exact-head CI and the full quality workflow pass. Site deployment remains separately gated by current real-model and physical-device acceptance; preserve local data and the public audience.
