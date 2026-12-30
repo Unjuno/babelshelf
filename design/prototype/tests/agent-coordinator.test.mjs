@@ -179,6 +179,7 @@ function engine(plans){
  return {manifest:{contextTokens:4096},count:async messages=>({prompt_tokens:Math.ceil(JSON.stringify(messages).length/4)}),generate:async()=>({text:queue.shift()??'{}'})};
 }
 function context(currentFile){return {summary:'',recent:[],refs:[],turnCount:0,...(currentFile?{currentFile}:{})};}
+const clockPackage={definition:clock.definition,entry:'Tools/time.now/tool.ts',sources:[{path:'Tools/time.now/SKILL.md',body:'Read the device clock.'},{path:'Tools/time.now/tool.ts',body:'Trusted clock.'}],run:clock.run};
 function input(plans,overrides={}){
  const operations=[],calls=[];
  const base={engine:engine(plans),model:'local-text',question:'When is the meeting?',context:context(),attachments:[],enabledTools:['memory.search'],builtinPackages,maxToolCalls:3,maxResultChars:8000,readToolSources:async()=>[],search:async query=>{calls.push(['search',query]);return [{noteId:'meeting',revision:2,start:0,end:12,quote:'Monday at 10',title:'Notes/meeting.md'}];},views:async()=>[],ensureCustomRuntime:async()=>{},check:()=>{},signal:new AbortController().signal,trace:async(tool,details,work)=>{operations.push({tool,details});return work();}};
@@ -321,7 +322,6 @@ test('source capacity returns partial work without executing another tool or los
 });
 
 test('agent selects the registered device clock and retains its result for answering',async()=>{
- const clockPackage={definition:clock.definition,entry:'Tools/time.now/tool.ts',sources:[{path:'Tools/time.now/SKILL.md',body:'Read the device clock.'},{path:'Tools/time.now/tool.ts',body:'Trusted clock.'}],run:clock.run};
  const {value,operations}=input([JSON.stringify({action:'tool',query:'time.now',body:'{}'}),JSON.stringify({action:'answer',query:'What time is it?',target:'knowledge'})],{question:'What time is it?',enabledTools:['time.now'],builtinPackages:[clockPackage]});
  const result=await coordinateAgentTurn(value);assert.equal(result.final.action,'answer');assert.equal(result.calls.length,1);
  assert.equal(agentClockReadingsFromCalls(result.calls)[0].source,'device-clock');assert.ok(operations.some(item=>item.tool==='time.now'));
@@ -1131,9 +1131,10 @@ test('a native literal report needs a matching audited scalar result before skip
  const {createCustomToolPackageFiles}=await import('../src/custom-tool-package.ts');
  const files=createCustomToolPackageFiles({id:'user.lookup',title:'Lookup',instructions:'Look up the given query.',capabilities:[],code:'({input})=>({value:input.query})'});
  const question='Call user.lookup with {"query":"cobalt"} and report the result.';
- for(const [query,overrides,direct,repeat=false] of [
+ for(const [query,overrides,direct,repeat=false,rejected=false] of [
   ['cobalt',{},true],
   ['cobalt',{},true,true],
+  ['cobalt',{},true,false,true],
   ['other',{},false,true],
   ['other',{},false],
   ['cobalt',{userGuidance:'Explain your answer.'},false],
@@ -1141,15 +1142,21 @@ test('a native literal report needs a matching audited scalar result before skip
   ['cobalt',{context:context({noteId:'other',revision:2})},false],
  ]){
   const plans=[JSON.stringify({action:'tool',query:'user.lookup',body:JSON.stringify({query})})];
+  if(rejected)plans.unshift(JSON.stringify({action:'tool',query:'time.now',body:'{}'}));
   if(repeat)plans.unshift(JSON.stringify({action:'tool',query:'tools.read-skill',body:JSON.stringify({id:'user.lookup'})}));
   const {value}=input(plans,{
-   question,enabledTools:['user.lookup'],builtinPackages:[],readToolSources:async()=>files,...overrides
+   question,maxToolCalls:4,enabledTools:['user.lookup','time.now'],builtinPackages:[clockPackage],readToolSources:async()=>files,...overrides
   });
   value.engine.plannerProtocol='native-tool-calls';
   const generate=value.engine.generate;
   let calls=0;
   value.engine.generate=async(...args)=>{
-   assert.equal(args[2]?.skipThinking,calls===0&&!Object.keys(overrides).length?true:undefined);
+   const focused=calls===0&&!Object.keys(overrides).length;
+   assert.equal(args[2]?.skipThinking,focused?true:undefined);
+   const names=args[2].tools.map(tool=>tool.function.name);
+   if(focused)assert.deepEqual(names.filter(name=>!name.startsWith('finish_')).sort(),['tools.read-skill','user.lookup']);
+   else assert.ok(names.includes('time.now'));
+   assert.ok(names.some(name=>name.startsWith('finish_')));
    if(++calls>plans.length)throw Error('Planner continued');
    return generate(...args);
   };
