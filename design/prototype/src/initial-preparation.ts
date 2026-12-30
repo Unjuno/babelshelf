@@ -1,7 +1,7 @@
 import {getQwen3TextManifest} from './qwen3-text-manifest.ts';
 import {getLfm3TextManifest,lfm3RuntimeBytes} from './lfm3-text-manifest.ts';
 import type {TextResume} from './text-file-status.ts';
-import {pinnedResumeOffset} from './pinned-text-assets.ts';
+import {pinnedResumeOffset} from './model-transfer.ts';
 import {decisionManifest} from './decision-assets.ts';
 import {capabilityState} from './local-capabilities.ts';
 import {isOnnxText} from './text-model-manifest.ts';

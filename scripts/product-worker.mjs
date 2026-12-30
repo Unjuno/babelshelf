@@ -1,8 +1,10 @@
 // Generated offline app worker; model/data stores are outside this module.
+import {MODEL_RANGE_BYTES} from '../design/prototype/src/model-transfer.ts';
 import {readAppNetworkAccess} from '../dist/connection-policy.js';
 import {recoveryDocument,recoveryCSP} from './product-recovery.mjs';
 export const requiresOfflineInstall=file=>file.shell===true||!Array.isArray(file.roles)||file.roles.length===0;
 export function productWorker({build,files,remote,feedbackEndpoint=""}){return `const BUILD=${JSON.stringify(build)},CACHE='babelshelf-product-'+BUILD,FILES=${JSON.stringify(files)},REMOTE=${JSON.stringify(remote)};
+const MODEL_RANGE_BYTES=${MODEL_RANGE_BYTES};
 const FEEDBACK=${JSON.stringify(feedbackEndpoint)};
 const readAppNetworkAccess=${readAppNetworkAccess.toString()};
 const RECOVERY_DOCUMENT=${JSON.stringify(recoveryDocument)},RECOVERY_CSP=${JSON.stringify(recoveryCSP)};
@@ -58,7 +60,7 @@ function hfRequestAllowed(raw,range){
   if(!new RegExp('^/'+repo+'/resolve/[a-f0-9]{40}/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+$').test(url.pathname))return false;
   if(url.pathname.endsWith('/config.json'))return url.search===''&&range==='';
   const match=/^bytes=(\d+)-(\d+)$/.exec(range),start=match?Number(match[1]):NaN,end=match?Number(match[2]):NaN;
-  const boundedRange=range===''||!!match&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>=start&&end-start+1<=16777216;
+  const boundedRange=range===''||!!match&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>=start&&end-start+1<=MODEL_RANGE_BYTES;
   return url.pathname.toLowerCase().endsWith('.gguf')&&url.search==='?download=true'&&boundedRange;
  }catch{return false;}
 }

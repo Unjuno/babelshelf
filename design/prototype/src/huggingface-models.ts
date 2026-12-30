@@ -1,6 +1,7 @@
 // @ts-expect-error Shared bounded GGUF parser is JavaScript.
 import {inspectGGUF} from '../../../dist/gguf-inspect.js';
 import {eligibleTextEngine} from '../../../dist/local-engines.js';
+import {MODEL_RANGE_BYTES,modelRanges,isQuotaExceeded} from './model-transfer.ts';
 import {fetchHuggingFace} from './huggingface-network.ts';
 import {rememberFailedStaging,forgetFailedStaging,acquireStagingLease,forgetStagingLease} from './staging-cleanup.ts';
 export type HuggingFaceModelFile={path:string;bytes:number};
@@ -20,7 +21,7 @@ function selectedModelUrl(repository:HuggingFaceRepository,file:HuggingFaceModel
 // Reject unsupported packages before creating a staging file or fetching weights.
 // The same container parser and adapter rules also check the complete local file.
 export async function inspectHuggingFaceModel(repository:HuggingFaceRepository,file:HuggingFaceModelFile,{signal,fetcher=fetchHuggingFace}:{signal?:AbortSignal;fetcher?:typeof fetch}={}){
- const url=selectedModelUrl(repository,file),limit=16*1024*1024;
+ const url=selectedModelUrl(repository,file),limit=MODEL_RANGE_BYTES;
  signal?.throwIfAborted();
  const inspection=await inspectGGUF({size:file.bytes,slice(start:number,end:number){return {async arrayBuffer(){
   if(start!==0||end>limit||end>file.bytes||end<24)throw Error('Model header exceeds inspection budget');
@@ -43,9 +44,6 @@ export async function inspectHuggingFaceModel(repository:HuggingFaceRepository,f
  return inspection;
 }
 export function validateHuggingFaceRepo(value:string){if(!repoPattern.test(value))throw Error('Enter a public Hugging Face model ID');return value;}
-// The product service worker grants exact GGUF range requests only up to 16 MiB.
-// Keep downloader chunks inside that same bound so each approved request can pass.
-export const HUGGINGFACE_MODEL_RANGE_BYTES=16*1024*1024;
 function retryDelay(signal:AbortSignal|undefined,ms:number){return new Promise<void>((resolve,reject)=>{const done=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);},abort=()=>{done();reject(signal?.reason??new DOMException('Aborted','AbortError'));},timer=setTimeout(()=>{done();resolve();},ms);signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();});}
 export async function findHuggingFaceModels(repoInput:string,{signal,fetcher=fetchHuggingFace}:{signal?:AbortSignal;fetcher?:typeof fetch}={}):Promise<HuggingFaceRepository>{
  const repo=validateHuggingFaceRepo(repoInput),encoded=repo.split('/').map(segment).join('/');signal?.throwIfAborted();
@@ -78,13 +76,13 @@ export async function downloadHuggingFaceModel(repository:HuggingFaceRepository,
   const saved=markers(),locks=globalThis.navigator?.locks;if(saved&&locks)releaseLease=await acquireStagingLease(name,saved,locks);
   signal?.throwIfAborted();
   const handle=await staging.getFileHandle(name,{create:true});created=true;writer=await handle.createWritable();
-  for(let start=0;start<file.bytes;start+=HUGGINGFACE_MODEL_RANGE_BYTES){
-   const end=Math.min(file.bytes-1,start+HUGGINGFACE_MODEL_RANGE_BYTES-1),expected=end-start+1,range=`bytes ${start}-${end}/${file.bytes}`;let complete=false;
+  for(const {start,expected,request,range} of modelRanges(file.bytes)){
+   let complete=false;
    for(let attempt=0;!complete;attempt++){
     signal?.throwIfAborted();let reader:ReadableStreamDefaultReader<Uint8Array>|undefined,retryable=false;
     const onAbort=()=>{void reader?.cancel().catch(()=>{});};
     try{
-     const response=await fetcher(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',headers:{Range:`bytes=${start}-${end}`}});
+     const response=await fetcher(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',headers:{Range:request}});
      if(response.status===429||response.status>=500){await response.body?.cancel().catch(()=>{});throw Object.assign(Error(`Model server error · ${response.status}`),{retryable:true});}
      if(response.status!==206||!response.body){await response.body?.cancel().catch(()=>{});throw Error('Model download requires range requests');}
      if(response.headers.get('content-range')!==range){await response.body.cancel().catch(()=>{});throw Error('Model range changed · refresh the repository');}
@@ -102,5 +100,5 @@ export async function downloadHuggingFaceModel(repository:HuggingFaceRepository,
   signal?.throwIfAborted();await writer.close();writer=undefined;
   const staged=await handle.getFile();if(staged.size!==file.bytes)throw Error('Model size verification failed');
   return {file:staged,source:{provider:'huggingface',repo:repository.repo,revision:repository.revision,file:file.path,license:repository.license},remove:cleanup};
- }catch(error){try{await writer?.abort();}catch{}const value=error as Error;const quota=value?.name==='QuotaExceededError'||/would cause the application to exceed its storage quota/i.test(value?.message??'');try{await cleanup();}catch{throw new StagingCleanupError((quota?'Not enough browser storage':'Model download failed')+' · temporary file not removed'+(cleanupRecorded?'':' · retry before closing'),cleanup);}if(quota)throw Error('Not enough browser storage · free space and try again');throw error;}
+ }catch(error){try{await writer?.abort();}catch{}const quota=isQuotaExceeded(error);try{await cleanup();}catch{throw new StagingCleanupError((quota?'Not enough browser storage':'Model download failed')+' · temporary file not removed'+(cleanupRecorded?'':' · retry before closing'),cleanup);}if(quota)throw Error('Not enough browser storage · free space and try again');throw error;}
 }
