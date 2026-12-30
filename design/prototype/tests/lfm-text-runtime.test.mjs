@@ -159,6 +159,19 @@ test('prepared LFM runtime forwards only bounded streamed input counters',async(
  assert.equal((await f.runtime.generate([],16,'prose',undefined,value=>seen.push(value))).text,'answer');
  assert.deepEqual(seen,[{promptProcessedTokens:5,promptTotalTokens:20}]);
 });
+test('interrupted generation forwards the loaded backend instead of adapter progress claims',async()=>{
+ const f=fixture(),seen=[];
+ f.adapter.preflightBackend=async route=>{if(route==='webgpu'){const error=Error('WebGPU unavailable');error.code='webgpu_unavailable';throw error;}};
+ const runtime=createLfmTextRuntime({adapter:f.adapter,manifest:f.manifest,backend:'auto',readFile:async()=>f.file,readAssets:()=>({local:{filesPresent:true}})});
+ await runtime.load('local');
+ f.adapter.generate=async(_messages,options)=>{
+  options.onGenerationProgress({runtimeMetrics:{runtimePrefillMs:90,runtimeCachedTokens:4,executionBackend:'webgpu',private:'drop'}});
+  throw Error('Stopped');
+ };
+ await assert.rejects(runtime.generate([],16,'prose',undefined,progress=>seen.push(progress)),/Stopped/);
+ assert.deepEqual(seen,[{runtimeMetrics:{runtimePrefillMs:90,runtimeCachedTokens:4,executionBackend:'cpu-wasm',gpuFallbackReason:'webgpu-unavailable'}}]);
+});
+
 test('prepared runtime separates native prompt/decode timing and reports the verified GPU route without exposing metadata',async()=>{
  const f=fixture();f.adapter.info={requestedThreads:4,activeThreads:1,requestedBatchTokens:256,requestedMicroBatchTokens:64,requestedCheckpointLimit:8,requestedCheckpointMinTokens:512,actualGpuLayers:24,totalModelLayers:28,gpuLayerEvidence:'runtime-offload-log',context:{private:'hidden'},template:'hidden'};
  const runtime=createLfmTextRuntime({adapter:f.adapter,manifest:f.manifest,backend:'webgpu',readFile:async()=>f.file,readAssets:()=>({local:{filesPresent:true}})});await runtime.load('local');
