@@ -22,5 +22,5 @@ const stable=isDeepStrictEqual(live,await manifest());
 const exact=isDeepStrictEqual(live,candidate);
 const mismatches=results.filter(result=>!result.match);
 const pass=stable&&exact&&serviceWorker.match&&!mismatches.length;
-console.log(JSON.stringify({pass,candidate:candidate.build,live:live.build,stable,exact,serviceWorker,checked:results.length,mismatches},null,2));
+console.log(JSON.stringify({pass,candidate:candidate.build,live:live.build,stable,exact,serviceWorker,manifestEntries:live.files.length,runtimeParts:results.length-live.files.length,checked:results.length,mismatches},null,2));
 if(!pass)process.exitCode=1;
