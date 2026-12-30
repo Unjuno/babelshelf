@@ -31,6 +31,7 @@ Historical local branch refs and worktrees remain, including detached and dirty 
 
 | Priority | Candidate | Evidence / intended change | State |
 |---|---|---|---|
+| A509 | Cover chunked runtime delivery | Check each part and its position alongside the full asset. Preserve canonical offline checks. | See ADR-A509 |
 | A508 | Align downloader, resume and worker contracts | Share range construction and storage error detection. Keep the two write lifecycles separate. | See ADR-A508 |
 | A507 | Reduce repeated input when switching literal tools | Align the offered and accepted tool set for the first lookup. Preserve repair and ordinary planning. | See ADR-A507 |
 | A506 | Reduce generation for independent literal tool reports | Use the validated receipt path only on the initial plan after the matching guide. Retain ordinary planning for repairs. | See ADR-A506 |
@@ -291,6 +292,10 @@ These are measurement tasks, not approved parameter changes. Keep the current sa
 - **ADR-A24 · 2026-11-29 · Give fan navigation one UI owner.** `FanNavigation.tsx` owns menu state, destination focus and labels, touch/pen hold-slide gestures, delayed compatibility-click suppression, keyboard movement, and blur/page lifecycle reset listeners. `Prototype.tsx` supplies the current page, unread count, shared Input button ref, keyboard dismissal and existing `navigate()` callback; that callback remains authoritative for editor approval, page state and screen resets. The inline gesture handlers, refs, tab registry and markup were removed. A new keyboard regression check exposed and fixed repeated keyboard dismissal while an already-open menu moves focus. No route, data or persistence contract changed. Product browser acceptance passed 11/11 on rebuilt shell `95ffa74ac6e6ff8d`; root static/architecture checks passed with zero source cycles.
 
 - **ADR-A25 · 2026-11-29 · Keep conversation deletion rules and its clock in the domain owner.** `KnowledgeStore.deleteConversation()` previously changed the active replacement's `updatedAt` with an ambient `new Date()` after calling `deleteConversationSession()`, so the persistent operation owned a second copy of domain behavior and the timestamp could not be controlled by the caller. The domain function now owns the replacement timestamp rule and validates an explicit `now`; the UI passes the same operation timestamp convention used by create/switch/rename. IndexedDB transaction boundaries and serialized fields are unchanged. Unit/store coverage verifies the supplied time and replacement choice.
+
+## ADR-A509 · Verify delivery and installed bytes at their actual paths
+
+A local v429 mirror passed whole-file inventory yet failed real preparation because eight part URLs were absent. Count each request in the existing shared inspection used by direct Node and browser checks. Check every part against its size and digest, then compare its position with the verified whole. Keep the whole-file check so a missing file cannot pass on valid parts alone. Offline inspection still reads only canonical installed paths. A separate public-only checker would leave browser validation incomplete. See A509 in TEST-RESULTS.txt.
 
 ## ADR-A508 · Share model transfer boundaries
 
