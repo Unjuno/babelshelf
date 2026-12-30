@@ -35,7 +35,7 @@ export type RuntimeGenerationMetrics=Partial<Record<typeof metricNames[number]|t
  memoryAfter?:Record<string,number>;
 };
 /** Validated prompt-processing counters emitted while a supported runtime is streaming. */
-export type RuntimeGenerationProgress={promptProcessedTokens?:number;promptTotalTokens?:number;runtimeMetrics?:Pick<RuntimeGenerationMetrics,typeof progressMetricNames[number]|'runtimePromptCacheMode'>};
+export type RuntimeGenerationProgress={promptProcessedTokens?:number;promptTotalTokens?:number;runtimeMetrics?:Pick<RuntimeGenerationMetrics,typeof progressMetricNames[number]|'runtimePromptCacheMode'|'executionBackend'|'gpuFallbackReason'|'runtimeObservedGpuLayers'|'runtimeObservedGpuTotalLayers'>};
 export function safeRuntimeGenerationProgress(value:unknown):RuntimeGenerationProgress|undefined{
  if(!value||typeof value!=='object'||Array.isArray(value))return;
  const source=value as Record<string,unknown>,processed=source.promptProcessedTokens,total=source.promptTotalTokens,result:RuntimeGenerationProgress={};
@@ -48,7 +48,9 @@ export function safeRuntimeGenerationProgress(value:unknown):RuntimeGenerationPr
   }
   // Metadata by itself cannot extend the inactivity timer.
   if(Object.keys(runtimeMetrics).length){
-   if(candidate.runtimePromptCacheMode)runtimeMetrics.runtimePromptCacheMode=candidate.runtimePromptCacheMode;
+   for(const key of ['runtimePromptCacheMode','executionBackend','gpuFallbackReason','runtimeObservedGpuLayers','runtimeObservedGpuTotalLayers'] as const){
+    if(candidate[key]!==undefined)Object.assign(runtimeMetrics,{[key]:candidate[key]});
+   }
    result.runtimeMetrics=runtimeMetrics;
   }
  }
