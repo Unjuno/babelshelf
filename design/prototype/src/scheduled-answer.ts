@@ -3,6 +3,7 @@ import type {InferenceMeasurements} from './inference-measurements-contract.ts';
 import {generationReachedLimit,type TextRuntime} from './text-inference-contract.ts';
 import type {RunDiagnostic} from './task-run-contract.ts';
 import type {ReplyStyle} from './reply-style-contract.ts';
+import {firstSentenceOnly,requestsOneSentence} from './reply-style.ts';
 import {observeInference} from './inference-measurements.ts';
 import {hasInternalImplementationLeak} from './agent-evidence.ts';
 import {formatCalculation} from './calculation-action.ts';
@@ -52,7 +53,8 @@ async function scheduledConversation(engine:TextRuntime,input:{question:string;m
     throw Error('Response exceeded model output limit');
    }
    const parsed=scheduledProse(result.text,question);
-    if(parsed.answer&&!isSchedulePromptEcho(parsed.answer,question))return {answer:parsed.answer,sources:[],model:modelInfo,inference};
+   const answer=requestsOneSentence(question)?firstSentenceOnly(parsed.answer):parsed.answer;
+   if(answer&&!isSchedulePromptEcho(parsed.answer,question)&&!isSchedulePromptEcho(answer,question))return {answer,sources:[],model:modelInfo,inference};
    const reason=parsed.reason||'prompt-echo';
    if(attempt===1)throw new ScheduleAnswerError('Could not verify a schedule answer · edit the prompt and retry',{stage:'answer-validation',reason:reason==='prompt-echo'?'prompt-echo-after-repair':reason,candidate:parsed.candidate||candidate,model:modelInfo,inference:{...inference}});
   }

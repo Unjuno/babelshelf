@@ -14,6 +14,14 @@ test('short source-free greeting schedules use one prose answer and never inspec
  assert.equal(result.answer,'Hello!');assert.deepEqual(result.sources,[]);assert.equal(loads,1);assert.equal(generations,1);assert.equal(counts,1);
  assert.equal(isSourceFreeConversationRequest('What time does the workshop start?'),false,'general factual questions may still need saved knowledge');
 });
+test('source-free schedules use the shared one-sentence format only when requested',async()=>{
+ const text='Hello! How can I help you today?';
+ const engine={loaded:'selected',manifest:{contextTokens:8192,maxOutputTokens:512,models:[],runtime:{}},count:async()=>({prompt_tokens:64}),generate:async()=>({text,finishReason:'stop',outputTokens:9})};
+ const dependencies={store:{},models:{text:async()=>engine}};
+ const answer=async prompt=>(await executeScheduledAnswer(dependencies,{prompt,model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''})).answer;
+ assert.equal(await answer('Say hello in one short sentence.'),'Hello!');
+ assert.equal(await answer('Say hello briefly.'),text);
+});
 test('unambiguous public capital questions use source-free prose while personal questions stay grounded',()=>{
  assert.equal(isSourceFreeConversationRequest('What is the capital of France?'),true);
  assert.equal(isSourceFreeConversationRequest('What is the capital of France? Reply in one short sentence.'),true);
@@ -126,7 +134,7 @@ test('standalone source-free schedule questions use prose conversation answering
   const engine={loaded:'selected',manifest:{contextTokens:8192,maxOutputTokens:512,models:[{id:'selected',revision:'fixture'}],runtime:{revision:'fixture'}},count:async()=>({prompt_tokens:64}),generate:async(messages,_budget,format)=>{calls++;assert.equal(format,'prose');assert.equal(messages.at(-1).content,prompt);return {text:prompt==='海について一文'?'海は地球上で最も広大な水域です。波や潮があり、多様な生物がいます。':'A verified generated sentence.',finishReason:'stop',outputTokens:12};}};
   const store={all:async()=>{throw Error('A standalone source-free schedule must not read Memory');},search:async()=>{throw Error('A standalone source-free schedule must not search Memory');}};
   const result=await executeScheduledAnswer({store,models:{text:async()=>engine}},{prompt,model:'selected',signal:new AbortController().signal,replyStyle:'balanced',userGuidance:''});
-  assert.equal(result.answer,prompt==='海について一文'?'海は地球上で最も広大な水域です。波や潮があり、多様な生物がいます。':'A verified generated sentence.');assert.deepEqual(result.sources,[]);assert.equal(calls,1);assert.equal(isSourceFreeConversationRequest(prompt),true);
+  assert.equal(result.answer,prompt==='海について一文'?'海は地球上で最も広大な水域です。':'A verified generated sentence.');assert.deepEqual(result.sources,[]);assert.equal(calls,1);assert.equal(isSourceFreeConversationRequest(prompt),true);
  }
 });
 test('schedule questions about saved sources keep the evidence-aware path',()=>{
