@@ -31,10 +31,19 @@ for(const path of await readdir(client,{recursive:true})){
 }
 
 const worker=`const routes=new Map(${JSON.stringify([...routes])});
+function isolated(response){
+ const headers=new Headers(response.headers);
+ headers.set('Cross-Origin-Opener-Policy','same-origin');
+ headers.set('Cross-Origin-Embedder-Policy','require-corp');
+ return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
 export default {
  async fetch(request,env){
   const url=new URL(request.url),route=routes.get(url.pathname);
-  if(!route||!['GET','HEAD'].includes(request.method))return env.ASSETS.fetch(request);
+  if(!route||!['GET','HEAD'].includes(request.method)){
+   const response=await env.ASSETS.fetch(request);
+   return isolated(response);
+  }
   url.pathname=route.asset;
   const response=await env.ASSETS.fetch(new Request(url,{method:request.method}));
   if(response.status!==200)return new Response(null,{status:response.status});
@@ -45,7 +54,7 @@ export default {
   headers.set('content-type','application/wasm');
   headers.set('content-length',String(route.bytes));
   const body=request.method==='HEAD'?null:response.body.pipeThrough(new DecompressionStream('gzip'));
-  return new Response(body,{headers});
+  return isolated(new Response(body,{headers}));
  }
 };
 `;
