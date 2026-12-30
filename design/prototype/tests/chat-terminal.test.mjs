@@ -65,6 +65,10 @@ test('a question about the immediately preceding assistant answer uses that exch
  const question='What was the answer you just gave me? Reply with the number.';
  const intent=resolveSubmittedTurnIntent({question,literalRequest:null,hasAttachments:false,hasCurrentInputReadings:false,prior,attachments:[]});
  assert.deepEqual(intent.previousAnswer,{turn,index:0,answer:'2'});
+ const withOpenFile={...prior,currentFile:{noteId:'unrelated-file',revision:2}};
+ const recall=(hasAttachments)=>resolveSubmittedTurnIntent({question:'What was your last response? Reply with the answer only.',literalRequest:null,hasAttachments,hasCurrentInputReadings:false,prior:withOpenFile,attachments:[]});
+ assert.deepEqual(recall(false).previousAnswer,{turn,index:0,answer:'2'});
+ assert.equal(recall(true).previousAnswer,null);
  assert.deepEqual(intent.request,{action:'chat',query:question});
  assert.deepEqual(intent.context,{summary:'',recent:[turn],refs:[],turnCount:1});
  const messages=dialogueAnswerMessages(question,intent.context);
