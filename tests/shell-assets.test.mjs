@@ -42,3 +42,23 @@ test('delivery checks every runtime part and its position even with a valid whol
  file.parts[0].path='../outside';
  await assert.rejects(check(),/Invalid shell asset path/);
 });
+
+test('delivery limits overlapping file checks and reports in manifest order',async t=>{
+ let active=0,peak=0;
+ const server=createServer((req,res)=>{
+  active++;peak=Math.max(peak,active);
+  setTimeout(()=>{res.end(req.url);active--;},req.url==='/one'?40:5);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>server.close());
+ const base='http://127.0.0.1:'+server.address().port+'/';
+ const files=['one','two','three'].map(name=>({path:'./'+name,bytes:name.length+1,sha256:createHash('sha256').update('/'+name).digest('hex')}));
+ const serial=await inspectShellAssets({base,files,transport:true});
+ assert.equal(peak,1);
+ peak=0;
+ const parallel=await inspectShellAssets({base,files,transport:true,concurrency:2});
+ assert.deepEqual(parallel,serial);
+ assert.ok(parallel.every(receipt=>receipt.match));
+ assert.equal(peak,2);
+ await assert.rejects(inspectShellAssets({base,files,concurrency:5}),/Invalid shell verification concurrency/);
+});

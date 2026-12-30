@@ -25,7 +25,7 @@ const live=await manifest();
 const [serviceWorker]=await inspectShellAssets({base,transport:false,files:[
  {path:'./sw.js',bytes:worker.length,sha256:createHash('sha256').update(worker).digest('hex')}
 ]});
-const results=await inspectShellAssets({base,files:live.files,transport:true});
+const results=await inspectShellAssets({base,files:live.files,transport:true,concurrency:4});
 const stable=isDeepStrictEqual(live,await manifest());
 const exact=isDeepStrictEqual(live,candidate);
 const mismatches=results.filter(result=>!result.match);
